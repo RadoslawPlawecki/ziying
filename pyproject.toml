@@ -1,6 +1,6 @@
 [project]
 name = "ziying"
-version = "0.5.0"
+version = "0.6.0"
 description = "Ziying 字影: a local memory-palace app for learning hanzi (guests, places, spots, objects, scenes) with spaced repetition"
 authors = [{ name = "Radosław Pławecki" }]
 license = "MIT"
@@ -12,6 +12,9 @@ dependencies = [
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.55.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/RadoslawPlawecki/ziying"
 
 [project.scripts]
 ziying = "ziying.cli:main"

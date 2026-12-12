@@ -67,7 +67,7 @@ describe('resolution', () => {
     const r = apply({ mode: 'dark', darkTheme: 'neon', uiFont: 'Comic Sans' }, false, html)
     apply({ mode: 'dark', darkTheme: 'neon', uiFont: 'Comic Sans' }, false, html)
     expect(r.appearance).toEqual({ ...DEFAULT_APPEARANCE, mode: 'dark' })
-    expect(attrs()).toEqual(['dunhuang', 'dark'])
+    expect(attrs()).toEqual(['xuan', 'dark'])
     expect(html.dataset.uiFont).toBe('source-sans-3')
     expect(warn).toHaveBeenCalledTimes(2) // once for the theme, once for the font, not again
   })
@@ -126,7 +126,7 @@ describe('no flash on start', () => {
   it('the inline script comes first in <head> and sets the attributes from the stored copy, before React', () => {
     const tags = appearanceHead()
     expect(tags.map((t) => [t.tag, t.injectTo])).toEqual([['script', 'head-prepend'], ['style', 'head-prepend'], ['link', 'head']])
-    expect(tags[2].attrs).toMatchObject({ rel: 'icon', href: iconOf('sky', 'light') })
+    expect(tags[2].attrs).toMatchObject({ rel: 'icon', href: iconOf('xuan', 'light') })
     expect(tags[1].children).toContain("[data-theme='ink'][data-mode='dark']")
 
     fakeSystem(true)
@@ -140,10 +140,10 @@ describe('no flash on start', () => {
   it('without a stored copy (first start) it uses the defaults', () => {
     fakeSystem(false)
     new Function(bootScript())()
-    expect([...attrs(), html.dataset.uiFont, html.dataset.sceneFont]).toEqual(['sky', 'light', 'source-sans-3', 'same'])
+    expect([...attrs(), html.dataset.uiFont, html.dataset.sceneFont]).toEqual(['xuan', 'light', 'source-sans-3', 'same'])
     localStorage.setItem(STORAGE_KEY, '{not json')
     fakeSystem(true)
     new Function(bootScript())()
-    expect(attrs()).toEqual(['dunhuang', 'dark'])
+    expect(attrs()).toEqual(['xuan', 'dark'])
   })
 })

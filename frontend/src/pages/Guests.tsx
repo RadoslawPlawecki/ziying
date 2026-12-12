@@ -1,69 +1,86 @@
-import CardsNav, { TabIntro } from '../components/CardsNav'
-import EmptyState from '../components/EmptyState'
-import { useCallback, useEffect, useState } from 'react'
+/* Guests: one per pinyin initial. Rows are read-only; Enter or a click opens the edit dialog. */
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, CATEGORIES, type Category, type Guest } from '../api'
-import EditCell, { LevelCell } from '../components/EditCell'
-import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
-import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
-import { emptyFilter, FilterBar, passes, StatusPill } from '../components/ItemFilters'
-import { AddField, LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useAddRow, useHighlight, useLevelSort } from '../components/ListTools'
+import { refreshCounts } from '../App'
+import EmptyState from '../components/EmptyState'
+import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
+import Icon from '../components/Icon'
+import ItemDialog from '../components/ItemDialog'
+import { ITEM_STATUS, itemStatus, statusLabel } from '../components/ItemFilters'
+import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
+import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
+import { AddField, useAddRow } from '../components/ListTools'
 import { CategorySelect } from '../components/Pickers'
+import { compare, matches, useFoldState, useListView } from '../listState'
 import { useLabels, useSettings } from '../settings'
 
-export default function GuestsPage() {
+const FILTER_KEYS = ['level', 'status', 'category', 'used']
+const DEFAULTS = { group: 'category', sort: 'initial' }
+const USED: [string, string][] = [['used', 'Used by characters'], ['unused', 'Not used yet']]
+
+export default function GuestsPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
   const { categoryLabel } = useSettings()
   const [rows, setRows] = useState<Guest[] | null>(null)
-  const [f, setF] = useState(() => emptyFilter(['category']))
-  const [groupBy, setGroupBy] = useState<GroupBy>('category-level')
-  const folded = useFolded()
   const [err, setErr] = useState('')
-  const [sort, setSort, toggleSort] = useLevelSort('guests')
-  const hl = useHighlight(rows !== null)
-
+  const [view, setView] = useListView('/library/guests', params, FILTER_KEYS, DEFAULTS)
+  const fold = useFoldState(`guests-${view.group}`)
+  const [editing, setEditing] = useState<number | null>(() => Number(params.get('open')) || null)
+  const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Guest[]>('/api/content/guests').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
   const add = useAddRow({ initial: '', name: '', category: '', level: '' }, {
     toast: (g: Guest) => `${L.t('guest')} ${g.initial} ${g.name ?? ''} added`.trim(),
     undo: (g: Guest) => api.del(`/api/content/guests/${g.id}`),
-    onAdded: (g: Guest) => { setF(emptyFilter(['category'])); hl.flash(g.id); load() },
-    onUndone: () => load(),
+    onAdded: (g: Guest) => { setView({ q: '', filters: {} }); setFocusKey(`r:${g.id}`); load(); refreshCounts() },
+    onUndone: () => { load(); refreshCounts() },
   })
-
-  const update = async (g: Guest, patch: Record<string, unknown>) => {
-    setErr('')
-    try {
-      await api.put(`/api/content/guests/${g.id}`, patch)
-      load()
-    } catch (e) { setErr(`${g.initial}: ${(e as Error).message}`); throw e }
-  }
   const create = () => add.submit((v) => api.post<Guest>('/api/content/guests', { ...v, level: v.level ? Number(v.level) : null }))
-  const [deleting, setDeleting] = useState<Guest | null>(null)
 
-  if (!rows) return <div className="page"><p className={err ? 'error' : 'muted'}>{err || 'Loading…'}</p></div>
-  const shown = rows.filter((g) => passes(f, g, [g.initial, g.name, g.notes]) && (!f.category || (f.category === 'none' ? !g.category : g.category === f.category)))
-  const byCategory = (list: Guest[]): Group<Guest>[] => [
-    { key: 'none', title: 'No category yet (needs attention)', rows: list.filter((g) => !g.category) },
-    ...CATEGORIES.map((c) => ({ key: c, title: categoryLabel(c) ?? c, rows: list.filter((g) => g.category === c) })),
-  ].filter((g) => g.rows.length > 0)
-  const levels = (list: Guest[]) => sortLevelGroups(byLevel(list, (g) => g.level_effective), sort)
-  // outer groups, and (for the two-step choices) how each one is split again
-  const [outer, inner]: [(l: Guest[]) => Group<Guest>[], ((l: Guest[]) => Group<Guest>[]) | null] =
-    groupBy === 'category-level' ? [byCategory, levels]
-      : groupBy === 'level-category' ? [levels, byCategory]
-        : groupBy === 'category' ? [byCategory, null]
-          : groupBy === 'level' ? [levels, null]
-            : [(l) => [{ key: 'all', title: '', rows: sortByLevel(l, (g) => g.level_effective, sort) }], null]
-  const groups = outer(shown)
+  const catName = (c: string) => (c === 'none' ? 'No category yet' : categoryLabel(c as Category) ?? c)
+  const fields: FilterField[] = useMemo(() => [
+    levelField(rows ?? [], (g) => g.level_effective),
+    { key: 'category', label: 'Category', values: [...CATEGORIES.map((c) => [c, categoryLabel(c) ?? c] as [string, string]), ['none', 'No category yet']] },
+    { key: 'status', label: 'Status', values: ITEM_STATUS.map(([k, l]) => [k, l] as [string, string]) },
+    { key: 'used', label: 'Used', values: USED },
+  ], [rows, categoryLabel])
+  const f = view.filters
+  const shown = useMemo(() => (rows ?? []).filter((g) =>
+    matches(view.q, [g.initial, g.name, g.notes])
+    && levelPasses(f.level, g.level_effective)
+    && (!f.category || (f.category === 'none' ? !g.category : g.category === f.category))
+    && (!f.status || itemStatus(g) === f.status)
+    && (!f.used || (f.used === 'used') === (g.used_by ?? 0) > 0)), [rows, view.q, f])
+  const sorted = useMemo(() => {
+    const key: Record<string, (g: Guest) => unknown> = {
+      initial: (g) => g.initial, name: (g) => g.name, level: (g) => g.level_effective, used: (g) => g.used_by ?? 0,
+    }
+    const k = key[view.sort] ?? key.initial
+    return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
+  }, [shown, view.sort, view.dir])
+  const groups: ListGroup<Guest>[] = useMemo(() => {
+    if (view.group === 'category') {
+      const order = ['none', ...CATEGORIES]
+      return groupRows(sorted, (g) => g.category ?? 'none', catName, (a, b) => order.indexOf(a) - order.indexOf(b))
+    }
+    if (view.group === 'level') return groupRows(sorted, (g) => String(g.level_effective ?? 'none'), (k) => (k === 'none' ? 'No level yet' : `Level ${k}`), levelOrder('asc'))
+    return [{ key: 'all', label: '', count: sorted.length, rows: sorted }]
+  }, [sorted, view.group]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const g = rows?.find((x) => x.id === editing)
   return (
     <div className="page">
-      <CardsNav current="/guests" />
-      <TabIntro>
-      One {L.lc('guest')} per pinyin initial. Every {L.lc('guest')} needs an initial, a name and a category, and gets a{' '}
-      {L.kind('guest')} card. The fourth category’s name is set in Settings.
-      </TabIntro>
+      <LibraryHeader title={L.t('guests')}
+        line={<>One {L.lc('guest')} per pinyin initial, with a name and a category. Each gets a {L.kind('guest')} card.</>}
+        primary={<button type="button" className="btn primary" onClick={() => add.first.current?.focus()}><Icon name="plus" />New {L.lc('guest')}</button>} />
       {err && <p className="error">{err}</p>}
+      {rows && rows.length > 0 && (
+        <ListToolbar view={view} setView={setView} fields={fields}
+          groups={[{ id: 'none', label: 'None' }, { id: 'category', label: 'Category' }, { id: 'level', label: 'Level' }]}
+          sorts={[{ id: 'initial', label: 'Initial' }, { id: 'name', label: 'Name' }, { id: 'level', label: 'Level' }, { id: 'used', label: 'Used by' }]}
+          shown={shown.length} total={rows.length} noun={L.lc('guest')} nouns={L.lc('guests')} placeholder="Search initial, name or notes…"
+          onFold={(all) => fold.setAll(all ? groups.map((x) => x.key) : [])} allFolded={groups.every((x) => !fold.isOpen(x.key))} />
+      )}
       <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add a ${L.lc('guest')}`}>
         <AddField name="initial" error={add.errors.initial}>
           <input ref={add.first} {...add.input('initial', 'Initial')} placeholder="Initial (f-)" onChange={(e) => add.set('initial', e.target.value)} />
@@ -77,85 +94,44 @@ export default function GuestsPage() {
         <AddField name="level" error={add.errors.level} className="narrow">
           <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
         </AddField>
-        <button className="btn primary" disabled={add.busy || !add.values.initial.trim() || !add.values.name.trim() || !add.values.category}>Add {L.lc('guest')}</button>
+        <button className="btn" disabled={add.busy || !add.values.initial.trim() || !add.values.name.trim() || !add.values.category}>Add {L.lc('guest')}</button>
         {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
-      <FilterBar f={f} setF={setF} shown={shown.length} total={rows.length} noun={L.lc('guest')} nouns={L.lc('guests')}
-                 placeholder="Search initial, name or notes…">
-        <label>Category
-          <select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
-            <option value="">Any</option>
-            {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
-            <option value="none">No category yet</option>
-          </select>
-        </label>
-      </FilterBar>
-      <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['category-level', 'Category, then level'], ['level-category', 'Level, then category'], ['category', 'Category'], ['level', 'Level'], ['none', 'None']]} />
-        <LevelSortSelect value={sort} onChange={setSort} />
-        {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
-      </div>
-      {shown.length === 0 && <EmptyState title={`No ${L.lc('guests')} match these filters`} />}
-      <div className="table-scroll">
-        <table className="data-table editable guests-table">
-          <colgroup>
-            <col className="w-key" /><col className="w-name" /><col className="w-category" /><col className="w-level" />
-            <col className="w-used" /><col className="w-card" /><col className="w-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Initial</th><th>Name</th><th>Category</th><LevelHeader dir={sort} onToggle={toggleSort} />
-              <th className="num">Used by</th><th>Card</th><th><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          {groups.map((grp) => (
-            <tbody key={`${groupBy}-${grp.key}`} className="group">
-              {groupBy !== 'none' && <GroupHeaderRow title={grp.title} n={grp.rows.length} cols={7} open={folded.isOpen(grp.key)} onToggle={() => folded.toggle(grp.key)} />}
-              {folded.isOpen(grp.key) && (inner
-                ? inner(grp.rows).map((sub) => {
-                    const k = `${grp.key}:${sub.key}`
-                    return [
-                      <GroupHeaderRow key={k} sub title={sub.title} n={sub.rows.length} cols={7} open={folded.isOpen(k)} onToggle={() => folded.toggle(k)} />,
-                      ...(folded.isOpen(k) ? sub.rows.map((g) => <Row key={g.id} g={g} hl={hl} update={update} load={load} onDelete={setDeleting} nested={2} />) : []),
-                    ]
-                  })
-                : grp.rows.map((g) => <Row key={g.id} g={g} hl={hl} update={update} load={load} onDelete={setDeleting} nested={groupBy !== 'none' ? 1 : 0} />))}
-            </tbody>
-          ))}
-        </table>
-      </div>
-      {deleting && (
-        <DeleteDialog what={`${L.lc('guest')} ${deleting.initial}`} keyText={deleting.initial} suspended={!!deleting.card_suspended}
-                      onClose={() => setDeleting(null)}
-                      onSuspend={async () => { await api.post(`/api/content/guests/${deleting.id}/suspend`, { suspended: true }); load() }}
-                      onDelete={async () => { await api.del(`/api/content/guests/${deleting.id}`); load() }} />
+      {!rows && !err && <p className="muted">Loading…</p>}
+      {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('guests')} yet`}>Add one above, or import them in <a href="#/import">Import and backup</a>.</EmptyState>}
+      {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('guests')} onClear={() => setView({ q: '', filters: {} })} />}
+      {shown.length > 0 && (
+        <GroupedList label={L.t('guests')} groups={groups} grouped={view.group !== 'none'} fold={fold}
+          columns="3.5rem minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(0, 1.6fr)" focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          rowKey={(x) => x.id} onOpen={(x) => setEditing(x.id)} rowClass={(x) => (x.card_suspended ? 'is-suspended' : undefined)}
+          renderRow={(x) => {
+            const st = itemStatus(x)
+            return (
+              <>
+                <span className="cell-key k-guest">{x.initial}</span>
+                <span className="cell-main">{x.name ?? <span className="muted">no name yet</span>}</span>
+                <span className="cell-sub muted">{x.category ? categoryLabel(x.category) : 'No category'}</span>
+                <span className="cell-meta">
+                  <span className="meta-plain muted">{x.level_effective != null ? `Level ${x.level_effective}` : 'No level'}</span>
+                  <span className="meta-plain muted">{x.used_by ?? 0} used</span>
+                  <StatusChip status={st} label={statusLabel(st)} />
+                </span>
+              </>
+            )
+          }} />
+      )}
+      {g && (
+        <ItemDialog entity="guests" id={g.id} title={`${L.lc('guest')} ${g.initial}`} keyText={g.initial} suspended={!!g.card_suspended}
+          usedBy={g.used_by ?? 0} usedHref={`#/library/characters?guest_id=${g.id}`} onClose={() => setEditing(null)} onSaved={load}
+          initial={{ initial: g.initial, name: g.name ?? '', category: g.category ?? '', level: g.level != null ? String(g.level) : '', notes: g.notes ?? '' }}
+          fields={[
+            { key: 'initial', label: 'Initial', required: true },
+            { key: 'name', label: 'Name', required: true },
+            { key: 'category', label: 'Category', required: true, render: (v, set) => <CategorySelect label="Category" value={v as Category | ''} onChange={set} /> },
+            { key: 'level', label: g.level_from_characters != null ? `Level (from its characters: ${g.level_from_characters})` : 'Level', kind: 'level' },
+            { key: 'notes', label: 'Notes', kind: 'notes' },
+          ]} />
       )}
     </div>
-  )
-}
-
-function Row({ g, hl, update, load, onDelete, nested }: {
-  g: Guest; hl: ReturnType<typeof useHighlight>; update: (g: Guest, p: Record<string, unknown>) => Promise<void>; load: () => void; onDelete: (g: Guest) => void; nested: 0 | 1 | 2
-}) {
-  const used = g.used_by ?? 0
-  return (
-    <tr ref={hl.ref(g.id)} className={[g.card_suspended ? 'is-suspended' : '', hl.cls(g.id)].filter(Boolean).join(' ') || undefined}>
-      <td className={nested === 2 ? 'nested deep' : nested ? 'nested' : ''}><EditCell label={`Initial of ${g.initial}`} value={g.initial} onSave={(v) => update(g, { initial: v })} /></td>
-      <td><EditCell label={`Name of ${g.initial}`} value={g.name} onSave={(v) => update(g, { name: v })} invalid={g.missing.includes('name')} /></td>
-      <td>
-        <CategorySelect className="cell-select" label={`Category of ${g.initial}`} value={g.category ?? ''} onChange={(c) => { update(g, { category: c }).catch(() => {}) }} />
-      </td>
-      <td><LevelCell item={g} name={g.initial} onSave={(level) => update(g, { level })} /></td>
-      <td className="num">{used > 0 ? <a href={`#/characters?guest_id=${g.id}`} title="Show these characters">{used}</a> : used}</td>
-      <td><StatusPill r={g} /></td>
-      <td>
-        <div className="row-actions">
-          <SuspendButton entity="guests" id={g.id} suspended={!!g.card_suspended} onDone={load} small />
-          <MoreMenu label={`More actions for ${g.initial}`}>
-            <DeleteMenuItem onClick={() => onDelete(g)} disabledReason={used > 0 ? 'Used by characters' : undefined} />
-          </MoreMenu>
-        </div>
-      </td>
-    </tr>
   )
 }

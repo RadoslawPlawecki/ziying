@@ -19,8 +19,9 @@ from pathlib import Path
 
 # user_version of the v0.5 schema. Databases of v0.1 (user_version 1-5) are upgraded by migrate_to_v6(),
 # v0.2 databases (6) by migrate_to_v7(), which adds words, and v0.3/v0.4 ones (7) by migrate_to_v8(), which adds
-# the session phases and the typed keyword / pinyin of the review log.
-SCHEMA_VERSION = 8
+# the session phases and the typed keyword / pinyin of the review log. v0.5 databases (8) only get their
+# settings migrated to v9: the old default themes count as unset, so they move to the new default, Xuan.
+SCHEMA_VERSION = 9
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 GUEST_CATEGORIES = ("male", "female", "fictional", "custom")
@@ -313,6 +314,10 @@ def init_db(conn: sqlite3.Connection) -> None:
             from .settings import migrate_appearance
 
             migrate_appearance(conn)  # the theme and fonts of earlier versions, once
+            if has_content_tables(conn) and version < 9:
+                from .settings import migrate_default_themes
+
+                migrate_default_themes(conn)
             bad = conn.execute("PRAGMA foreign_key_check").fetchall()
             if bad:
                 raise RuntimeError(f"Upgrade would break {len(bad)} references; nothing was changed")

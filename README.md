@@ -83,8 +83,11 @@ Guests, places and objects have their own cards and an optional level. Created f
 editor, they get the character's level, which you can change in the same form; left empty, an item
 takes the lowest level of the characters that use it.
 
-Characters, guests, places and objects share one **Cards** entry in the sidebar, with a tab for each.
-Guests, places, objects and words can also be added from the **add row** above their list: `Enter` adds,
+The sidebar has Dashboard, Review (with the number of cards due), Levels and a foldable **Library** section:
+Characters, Words, Guests, Places and Objects, each with its count. Old `#/cards`, `#/characters`, `#/guests`…
+addresses lead to `#/library/…`. Guest and object rows open a small edit dialog (`Enter` or a click);
+characters, words and places open their page.
+Guests, places, objects and words can also be added from the **add row** under their toolbar: `Enter` adds,
 the row empties (level included) and the cursor goes back to its first field, the new row is highlighted
 and scrolled into view, and a message offers **Undo** for 5 seconds (for a place also **Open**). A problem
 is shown under the field that caused it, and what you typed stays.
@@ -97,7 +100,7 @@ several readings (多音字: 吐, 肚, 干) are listed with their glosses and no
 Changing pinyin or tone by hand re-attaches the matching recording; you can use your own file or remove it.
 The stroke-order GIF is made in the browser from the stroke data and previewed; both are stored on Save.
 Objects get a GIF the same way. **Characters → Generate missing audio and GIFs** fills in older items
-and lists the 多音字 that need your choice. Audio and GIF are never required.
+and lists the 多音字 that need your choice (it is in the ⋯ menu of the Characters page). Audio and GIF are never required.
 
 **Typing a hanzi fills in what it can**: the keyword (the dictionary's first meaning), pinyin and tone
 (when there is one reading), the guest and place its initial and final point to (only ones you already
@@ -105,12 +108,18 @@ created), and the level of the last character you saved. Filled-in fields are ma
 **Save and add next** (`Ctrl+Enter`) saves and opens an empty form for the next character; **Save and close**
 (`Ctrl+S`) returns to the list. A short message at the bottom confirms the save, with a link to the character.
 
-**Filters.** Characters can be filtered by level, tone, guest, place, object, status (new, learning, in
-review, mastered, suspended, needs attention) and missing audio or GIF; the filters stay in the address.
-Guests, places and objects have search, level, status and "used by characters" filters of their own.
-Every list, and the Levels view, sorts by **level ↑ or ↓** (the *Sort* menu or a click on the Level column
-header), keeping the lesson order within a level; each list remembers its choice. Guests, places and objects
-follow the lesson order of the first character that uses them, unused ones last.
+**Lists.** Every library list has a search field, **Filter** (pick a field, then a value; it becomes a chip
+you can change or remove; works from the keyboard) and **Display** (group by, sort field and direction,
+visible columns, fold or unfold every group). Characters filter by level, tone, guest, place, object, status
+(new, learning, in review, mastered, suspended, needs attention) and audio or GIF; guests, places and objects
+by level, status and "used by characters" (and their own extras). The search, filters, grouping and sort are
+kept in the address, so a reload or a shared link shows the same list. Groups have sticky headers and remember
+whether they are folded. `J`/`K` (or `↓`/`↑`) move through the rows, `Enter` opens one. Lists over 300 rows
+draw only what is on screen.
+
+**Keyboard everywhere:** `G` then `D` Dashboard, `R` Review, `L` Levels, `C` Characters, `W` Words, `U` Guests,
+`P` Places, `O` Objects, `S` Settings; `[` folds the sidebar; `/` or `Ctrl+K` opens **search** across characters,
+words, guests, places and objects (at most five of each). None of them act while you type or during a review.
 
 **A place's spots** are shown read-only. **Edit spots** turns all five into fields; **Save spots** (`Ctrl+Enter`)
 stores them together, **Cancel** (`Esc`) drops the changes. Nothing is saved on its own: while there are
@@ -203,18 +212,27 @@ rating, `Ctrl+S` = never show again, `Esc` ends the session. On the dashboard, `
 ## Levels
 
 Levels are your own numbers, without an upper limit; a level appears as soon as an item uses it and can
-be given a title. Sessions can cover one level, a range, "up to level N" or all, combined with card types
+be given a title. The **Levels** page lists each level with its characters, mastered bar and a **Review N**
+button (N = cards due; "Up to date" when none; `R` on a focused level header does the same). Inside an open
+level, a first row shows each card kind's new / learning / in review / mastered counts, then its characters
+and words. Levels with nothing due start folded; the current level (the lowest one not fully mastered) starts
+open. Sessions can cover one level, a range, "up to level N" or all, combined with card types
 and modes (due, overdue, new). New cards come in order: level, position in the level, then guest → place →
 object → scene read → scene write → word; by default only from the lowest level that still has new cards
 (separately for words and for the other cards). Each level also shows its words: locked, new, learning and mature.
 
 ## Progress
 
-Nothing distracts during a review except the progress bar. The dashboard shows a **daily goal** ring
-(default 50 reviews), the **streak** of study days on which the goal was met, **mastered characters**
-(every card in review with an interval of at least 21 days; total, this week, per level), a 16-week
-**activity heatmap** of points per day (one column per week, Monday to Sunday) (hover or click a day for its points and reviews) and **milestones** (100/250/500/1000 mastered, 7/30/100-day streaks, a level fully
-mastered, 100/250/500 words learned), each shown once after a session and listed on the dashboard.
+Nothing distracts during a review except the progress bar. The dashboard is a grid of tiles: **Today** (a
+brush ring of today's reviews, cards due now, new today and *Review all due*; its ⋯ menu starts sessions by
+card type or level), **Streak**, **Characters mastered**, the **Activity** heatmap, **This week** (reviews,
+recall, typical answer time, per active day, active days, points; with the change against the 7 days before
+once there are two weeks of reviews), **Next 7 days** (⋯: 14 or 30 days, 12 weeks), **Current level**,
+**Words**, **Milestones** and **Recent sessions**. Today's goal is every due card. The **streak** counts study
+days; a character is **mastered** when every card of it is in review with an interval of at least 21 days.
+The 16-week **activity heatmap** shows points per day (one column per week, Monday to Sunday; hover or click a
+day). **Milestones** (100/250/500/1000 mastered, 7/30/100-day streaks, a level fully mastered, 100/250/500 words
+learned) are shown once after a session and listed on the dashboard.
 **Words learned** counts word cards in review with an interval of at least the mastered threshold; word
 reviews count towards the daily goal like any other review.
 
@@ -250,14 +268,15 @@ add another algorithm, implement `scheduler/base.py`'s `Scheduler` protocol and 
 - **Mode:** Light, Dark or System (the default). System follows your computer's light or dark setting and
   switches live; the page says which mode it is in now. A button at the bottom of the sidebar cycles
   Light → Dark → System.
-- **Light theme:** the theme used whenever the app is light (default: Sky after rain).
-- **Dark theme:** the theme used whenever the app is dark (default: Dunhuang).
+- **Light theme:** the theme used whenever the app is light (default: Xuan paper 宣纸).
+- **Dark theme:** the theme used whenever the app is dark (default: Ink night 墨夜).
 
 So with System, Ink and seal as the light theme and Dunhuang as the dark one, you get paper and ink by day
 and the Dunhuang cave at night. Each theme has a light and a dark version:
 
 | Theme | Character |
 | --- | --- |
+| Xuan 宣纸 / 墨夜 | rice paper and vermilion by day, ink by night; brush marks and a seal; titles in Barlow Condensed |
 | Focus | neutral: warm paper by day, graphite at night |
 | Sky after rain 雨过天青 | the pale celadon of Song dynasty Ru ware; calm and airy |
 | Ink and seal 墨与朱 | a scholar's desk: paper, black ink, a cinnabar seal; an ink stone at night |
@@ -267,7 +286,8 @@ and the Dunhuang cave at night. Each theme has a light and a dark version:
 
 Themes change colours only: layout, sizes and keyboard behaviour are the same in all of them. The rating
 buttons look the same in every theme, so their meaning never changes. Guest, place and object labels have
-their own colours. The logo (字影 in the sidebar and the icon in the browser tab) takes the theme's accent. Every colour comes from one file, `frontend/src/theme/themes.ts`. A test checks the
+their own colours. The logo is a seal 印章 (字影 on the theme's accent) in the sidebar and in the browser tab.
+Upgrading from 0.5 moves the old default themes (Sky after rain, Dunhuang) to Xuan; a theme you chose yourself stays. Every colour comes from one file, `frontend/src/theme/themes.ts`. A test checks the
 contrast of every theme and version: body text at least 7:1, secondary text, links, category colours and
 button text at least 4.5:1, focus ring at least 3:1. The page never flashes the wrong theme on start: a small
 script in `index.html` applies your last choice before anything is drawn.
@@ -283,9 +303,8 @@ lack some of these letters.
 
 **Background patterns:** each theme has a quiet, tone-on-tone motif in its accent colour, drawn from simple
 lines: Sky after rain 冰裂纹 crackle, Ink and seal 回纹 meander, Dunhuang 祥云 cloud scrolls, Blue and white 缠枝 scrolling
-vines, and a faint 米字格 grid in Focus and Classic. It appears only in the sidebar, the dashboard's top band,
-empty states, the session-summary banner and a place's header, fading out towards the content in the sidebar
-and the dashboard band. It never appears behind review cards, ratings, inputs, tables, lists or text you read.
+vines, a faint 米字格 grid in Focus and Classic, and paper grain (ink speckle at night) in Xuan. It appears only
+in the sidebar, the dashboard's Today tile, empty states, the session-summary banner and a place's header. It never appears behind review cards, ratings, inputs, tables, lists or text you read.
 Settings → Appearance → Background patterns: **On** (default), **Subtle** (half as strong) or **Off**. Patterns
 are switched off when your system asks for more contrast. A test checks the contrast of text over the pattern at
 its strongest.
@@ -344,8 +363,9 @@ uv run ziying rebuild
 
 **Settings → Sources and licences** shows every text in full: CC-CEDICT (CC BY-SA 4.0, attribution to
 MDBG and the CC-CEDICT contributors), the Arphic Public License of the stroke data, MIT for Hanzi Writer,
-gifenc and gifuct-js, the public-domain status of the recordings, the SIL Open Font License 1.1 of the bundled
-fonts (Source Sans 3, Inter, IBM Plex Sans, Literata and Source Serif 4; each licence also sits next to its
+gifenc, gifuct-js, perfect-freehand, TanStack Virtual and the Octicons GitHub mark, the public-domain status of
+the recordings, the SIL Open Font License 1.1 of the bundled fonts (Source Sans 3, Inter, IBM Plex Sans, Literata,
+Source Serif 4 and Barlow Condensed, the last used only for titles and big numbers in Xuan; each licence also sits next to its
 files in `frontend/src/assets/fonts/`), and Ziying's own MIT licence (`LICENSE.md`).
 Downloaded data is never committed to the repository.
 
@@ -361,7 +381,12 @@ npm run fonts                    # copies the bundled fonts from their @fontsour
 npm run screenshots -- <url> <dir> [font ...]   # every theme and version, against a scratch copy
 npm run screenshots:patterns -- <url> <dir>    # patterns On/Off in every variant + contrast check (empty scratch folder)
 npm run screenshots:v05 -- <url> <dir>         # sessions, summaries, add rows, spots, heatmap (empty scratch folder)
+node tools/ui-walkthrough.mjs <url> ../artifacts/ui-overhaul   # v0.6 walkthrough + screenshots (empty scratch folder)
 ```
+
+`tests/test_design_rules.py` checks the design rules a machine can: no gradients, no backdrop filters, no blurred
+shadows over 8 px, no purple theme tokens and no emoji in navigation. The sidebar's GitHub
+link comes from `[project.urls] Repository` in `pyproject.toml` (`GET /api/about`) and is hidden without it.
 
 Font files are allowed only in `frontend/src/assets/fonts/`, each with its licence; the repository scan
 (`tests/test_names.py`, `tests/test_fonts.py`) checks this and that no CJK font is present.

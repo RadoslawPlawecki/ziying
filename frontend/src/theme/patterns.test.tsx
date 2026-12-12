@@ -19,11 +19,21 @@ const rel = (f: string) => relative(SRC, f).replace(/\\/g, '/')
 describe('motifs', () => {
   it('each theme has the motif of the spec', () => {
     const motifs = Object.fromEntries(THEMES.map((t) => [t.id, THEME_PATTERNS[t.id]?.motif]))
-    expect(motifs).toEqual({ sky: 'crackle', ink: 'meander', dunhuang: 'clouds', porcelain: 'vines', focus: 'grid', classic: 'grid' })
+    expect(motifs).toEqual({ xuan: 'grain', sky: 'crackle', ink: 'meander', dunhuang: 'clouds', porcelain: 'vines', focus: 'grid', classic: 'grid' })
+    expect(THEME_PATTERNS.xuan.darkMotif).toBe('speckle')
+  })
+
+  it('the paper grain is a static, fixed-seed noise: no animation, no picture, no colour of its own', () => {
+    for (const name of ['grain', 'speckle'] as const) {
+      const svg = tileSvg(TILES[name])
+      expect(svg).toMatch(/<feTurbulence[^>]*seed='\d+'[^>]*stitchTiles='stitch'/)
+      expect(svg).not.toMatch(/#[0-9a-f]{3,6}|<image|<text|animate/i)
+    }
   })
 
   it('tiles are 24-48 px with 1-1.5 px lines, drawn in currentColor', () => {
     for (const [name, t] of Object.entries(TILES)) {
+      if (t.raw) continue // the paper grain, above
       expect(t.size, name).toBeGreaterThanOrEqual(24)
       expect(t.size, name).toBeLessThanOrEqual(48)
       expect(t.stroke, name).toBeGreaterThanOrEqual(1)
@@ -47,7 +57,8 @@ describe('motifs', () => {
       for (const m of ['light', 'dark'] as const) {
         const block = css.split('\n').find((l) => l.startsWith(`[data-theme='${t.id}'][data-mode='${m}']`))!
         expect(block).toContain(`--pattern-opacity: ${THEME_PATTERNS[t.id].opacity[m]};`)
-        expect(block).toContain(`--pattern-size: ${TILES[THEME_PATTERNS[t.id].motif].size}px;`)
+        const p = THEME_PATTERNS[t.id]
+        expect(block).toContain(`--pattern-size: ${TILES[m === 'dark' && p.darkMotif ? p.darkMotif : p.motif].size}px;`)
         expect(block).toContain('--pattern-tile: url("data:image/svg+xml,')
       }
   })
@@ -72,19 +83,19 @@ describe('where patterns appear', () => {
   it('only the allowed places use it: never review cards, ratings, inputs, editors, tables or lists', () => {
     const importers = (component: string) => sources
       .filter((f) => new RegExp(`import \\w+ from '[./]+(components/)?${component}'`).test(readFileSync(f, 'utf8'))).map(rel).sort()
-    // the sidebar (App), the dashboard band, the session-summary banner, a place's header, and empty states
-    expect(importers('PatternSurface')).toEqual(['App.tsx', 'components/EmptyState.tsx', 'pages/Dashboard.tsx', 'pages/Places.tsx', 'pages/Summary.tsx'])
+    // the sidebar, the dashboard's Today tile, the session-summary banner, a place's header, and empty states
+    expect(importers('PatternSurface')).toEqual(['components/EmptyState.tsx', 'components/Sidebar.tsx', 'pages/Dashboard.tsx', 'pages/Places.tsx', 'pages/Summary.tsx'])
     expect(importers('EmptyState')).toEqual(['pages/Characters.tsx', 'pages/Dashboard.tsx', 'pages/Guests.tsx', 'pages/Levels.tsx',
       'pages/Objects.tsx', 'pages/Places.tsx', 'pages/Words.tsx'])
   })
 
-  it('PatternSurface marks its element; the fade goes towards the content', () => {
+  it('PatternSurface marks its element', () => {
     const { container } = render(<>
-      <PatternSurface as="aside" fade="right" className="sidebar" aria-label="x"><b>a</b></PatternSurface>
+      <PatternSurface as="aside" className="sidebar" aria-label="x"><b>a</b></PatternSurface>
       <EmptyState title="No cards yet">Add some.</EmptyState>
     </>)
     const aside = container.querySelector('aside')!
-    expect(aside.className).toBe('pattern-surface fade-right sidebar')
+    expect(aside.className).toBe('pattern-surface sidebar')
     expect(aside.getAttribute('aria-label')).toBe('x')
     expect(container.querySelector('.pattern-surface.empty-state')!.textContent).toBe('No cards yetAdd some.')
   })

@@ -15,8 +15,8 @@ export function editHref(c: IncorrectCard): string {
   if (c.character_id) return `#/characters/${c.character_id}`
   if (c.word_id) return `#/words/${c.word_id}`
   if (c.place_id) return `#/places/${c.place_id}`
-  if (c.guest_id) return `#/guests?highlight=${c.guest_id}`
-  return `#/objects?highlight=${c.object_id}`
+  if (c.guest_id) return `#/library/guests?highlight=${c.guest_id}`
+  return `#/library/objects?highlight=${c.object_id}`
 }
 
 function RatingBreakdown({ counts, total }: { counts: Record<string, number>; total: number }) {

@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fontCss, SCENE_FONTS, UI_FONTS } from './fonts'
+import { DISPLAY_FONTS, fontCss, SCENE_FONTS, UI_FONTS } from './fonts'
 import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, faviconSvg, THEMES, themeCss, TOKENS } from './themes'
 
 const SRC = join(__dirname, '..')
@@ -16,8 +16,8 @@ function files(dir: string): string[] {
 }
 
 describe('theme registry', () => {
-  it('has six families, each with a light and a dark variant that define every token', () => {
-    expect(THEMES.map((t) => t.id)).toEqual(['focus', 'sky', 'ink', 'dunhuang', 'porcelain', 'classic'])
+  it('has seven families, each with a light and a dark variant that define every token', () => {
+    expect(THEMES.map((t) => t.id)).toEqual(['xuan', 'focus', 'sky', 'ink', 'dunhuang', 'porcelain', 'classic'])
     const problems: string[] = []
     for (const t of THEMES)
       for (const v of ['light', 'dark'] as const) {
@@ -25,11 +25,22 @@ describe('theme registry', () => {
         for (const k of Object.keys(t[v])) if (!(TOKENS as readonly string[]).includes(k)) problems.push(`${t.id} ${v}: unknown token ${k}`)
       }
     expect(problems).toEqual([])
-    expect([DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]).toEqual(['sky', 'dunhuang'])
+    expect([DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]).toEqual(['xuan', 'xuan'])
   })
 
   it('keeps the spec values, stroke-current = accent and a heatmap that ends in the accent', () => {
-    const focus = THEMES[0]
+    const xuan = THEMES[0]
+    // the starting points of the v0.6 spec; changed: Ink night's button fill #D9472A -> #DB5035 (dark text 4.24 ->
+    // 4.52:1) and Xuan paper's warning text #94600F -> #8B5A0E (4.46 -> 4.51:1 on the page; Hard keeps #94600F)
+    expect([xuan.light.bg, xuan.light.surface, xuan.light['surface-2'], xuan.light.border, xuan.light.text,
+      xuan.light['text-secondary'], xuan.light.accent, xuan.light['accent-fill'], xuan.light['on-accent'], xuan.light['ink-strong']])
+      .toEqual(['#F4EAD3', '#FBF4E4', '#EEE0C2', '#D8C6A2', '#1E1915', '#5A4E41', '#B0301A', '#BC3519', '#FBF4E4', '#15110E'])
+    expect([xuan.dark.bg, xuan.dark.surface, xuan.dark['surface-2'], xuan.dark.border, xuan.dark.text,
+      xuan.dark['text-secondary'], xuan.dark.accent, xuan.dark['accent-fill'], xuan.dark['on-accent'], xuan.dark['ink-strong']])
+      .toEqual(['#15110E', '#1F1915', '#2A221C', '#3B3029', '#F3E9D6', '#BCAE97', '#E8603D', '#DB5035', '#1A1411', '#FFF6E6'])
+    // the heatmap: five steps from surface-2 to vermilion, no other hue
+    for (const v of ['light', 'dark'] as const) expect(xuan[v]['heatmap-0']).toBe(xuan[v]['surface-2'])
+    const focus = THEMES[1]
     expect([focus.light.bg, focus.light.surface, focus.light.text, focus.light['text-secondary'], focus.light.accent])
       .toEqual(['#f7f6f3', '#ffffff', '#1b1c1f', '#55585f', '#c8431b'])
     expect([focus.dark.bg, focus.dark.surface, focus.dark.text, focus.dark['text-secondary'], focus.dark.accent])
@@ -49,12 +60,12 @@ describe('theme registry', () => {
     expect(css).toContain('--chevron: url("data:image/svg+xml,')
   })
 
-  it('the logo takes the accent: the sidebar mark and the tab icon (字 in on-accent on an accent tile)', () => {
-    const css = readFileSync(join(SRC, 'index.css'), 'utf8')
-    expect(css).toMatch(/\.brand-mark \{[^}]*color: var\(--accent\)/)
+  it('the tab icon is the seal: 字影 in on-accent on a tile in the button fill', () => {
     for (const t of THEMES) for (const v of ['light', 'dark'] as const) {
       const svg = faviconSvg(t[v])
-      expect(svg).toContain(`fill='${t[v].accent}'`)
+      expect(svg).toContain('字影')
+      expect(svg).not.toContain('<filter') // the roughened edge is for the sidebar seal only
+      expect(svg).toContain(`fill='${t[v]['accent-fill']}'`)
       expect(svg).toContain(`fill='${t[v]['on-accent']}'`)
     }
   })
@@ -79,12 +90,12 @@ describe('theme registry', () => {
     expect(hits).toEqual([])
   })
 
-  it('no component sets a font family directly: only --font-ui, --font-scene and --font-hanzi', () => {
+  it('no component sets a font family directly: only --font-ui, --font-scene, --font-hanzi and --font-display', () => {
     const hits: string[] = []
     for (const f of files(SRC)) {
       if (!/\.(tsx|css)$/.test(f) || f.includes(join('assets', 'fonts'))) continue
       readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
-        if (/font-family:(?!\s*var\(--font-(ui|scene|hanzi)\))|fontFamily/.test(line)) hits.push(`${relative(SRC, f)}:${i + 1}: ${line.trim()}`)
+        if (/font-family:(?!\s*var\(--font-(ui|scene|hanzi|display)\))|fontFamily/.test(line)) hits.push(`${relative(SRC, f)}:${i + 1}: ${line.trim()}`)
       })
     }
     expect(hits).toEqual([])
@@ -93,11 +104,12 @@ describe('theme registry', () => {
 
   it('bundles the files of every font the registry names, each with its licence', () => {
     const css = readFileSync(join(SRC, 'assets', 'fonts', 'fonts.css'), 'utf8')
-    for (const f of [...UI_FONTS, ...SCENE_FONTS].filter((x) => x.dir)) {
+    for (const f of [...UI_FONTS, ...SCENE_FONTS, ...DISPLAY_FONTS].filter((x) => x.dir)) {
       for (const w of f.weights!) for (const subset of ['latin', 'latin-ext'])
         expect(css).toContain(`url('./${f.dir}/${f.dir}-${subset}-${w}-normal.woff2')`)
       expect(statSync(join(SRC, 'assets', 'fonts', f.dir!, 'LICENSE.txt')).size).toBeGreaterThan(1000)
     }
     expect(css).toContain('font-display: swap')
+    expect(fontCss()).toContain("[data-theme='xuan'] { --font-display: 'Barlow Condensed', var(--font-ui); }")
   })
 })

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { api } from './api'
-import { inCards, lastCardsTab } from './components/CardsNav'
-import UiIcon from './components/Icon'
-import ModeToggle from './components/ModeToggle'
-import PatternSurface from './components/PatternSurface'
+import { useCallback, useEffect, useState } from 'react'
+import { api, type SidebarCounts } from './api'
+import CommandSearch from './components/CommandSearch'
+import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
 import ToastHost from './components/Toast'
+import { installShortcuts } from './keyboard'
+import { documentTitle, navItems, redirectOf } from './nav'
+import { useLabels } from './settings'
 import DashboardPage from './pages/Dashboard'
 import ReviewPage from './pages/Review'
 import SummaryPage from './pages/Summary'
@@ -25,8 +26,17 @@ export interface Route { path: string; params: URLSearchParams }
 function parseHash(): Route {
   const raw = window.location.hash.replace(/^#/, '') || '/'
   const [path, query] = raw.split('?')
+  const moved = redirectOf(path || '/')
+  if (moved) {
+    // an old address (the Cards tabs): show the library page and put its address in place, query and all
+    window.history?.replaceState?.(null, '', `#${moved}${query ? `?${query}` : ''}`)
+    return { path: moved, params: new URLSearchParams(query || '') }
+  }
   return { path: path || '/', params: new URLSearchParams(query || '') }
 }
+
+/** Ask the sidebar to count again (after adding, deleting or answering). */
+export function refreshCounts() { window.dispatchEvent(new Event('ziying:counts')) }
 
 export function navigate(to: string) {
   window.location.hash = to
@@ -39,73 +49,12 @@ export function setLeaveGuard(g: (() => boolean) | null) { leaveGuard = g }
 /** May the current page be left? Asks the guard, if there is one. */
 export function canLeave(): boolean { return !leaveGuard || leaveGuard() }
 
-/** Simple line icons (currentColor), shown alone when the sidebar is collapsed. */
-const ICONS: Record<string, string> = {
-  dashboard: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
-  levels: 'M4 20h4V10H4zm6 0h4V4h-4zm6 0h4v-7h-4z',
-  cards: 'M8 3h11a1 1 0 0 1 1 1v13M5 7h10a1 1 0 0 1 1 1v12H5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z',
-  attention: 'M12 3 2 21h20zm0 6v6m0 2v2',
-  import: 'M12 3v12m0 0-4-4m4 4 4-4M4 17v4h16v-4',
-  settings: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9 4-2-1 .5-2.5-2-2L15 7l-1-2h-4L9 7l-2.5-.5-2 2L5 11l-2 1 2 1-.5 2.5 2 2L9 17l1 2h4l1-2 2.5.5 2-2L19 13z',
-}
-
-function Icon({ name }: { name: string }) {
-  return (
-    <svg className="nav-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={ICONS[name]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-const narrow = () => window.matchMedia?.('(max-width: 900px)').matches ?? false
-
-export function Sidebar({ route, attention }: { route: Route; attention: number }) {
-  const [collapsed, setCollapsed] = useState(narrow)
-  useEffect(() => {
-    const mq = window.matchMedia?.('(max-width: 900px)')
-    if (!mq) return
-    const on = () => setCollapsed(mq.matches)
-    mq.addEventListener?.('change', on)
-    return () => mq.removeEventListener?.('change', on)
-  }, [])
-  const items: [string, string, string][] = [
-    ['/', 'Dashboard', 'dashboard'],
-    ['/levels', 'Levels', 'levels'],
-    [lastCardsTab(), 'Cards', 'cards'],
-    ...(attention > 0 ? [['/attention', `Needs attention (${attention})`, 'attention'] as [string, string, string]] : []),
-    ['/import', 'Import and backup', 'import'],
-    ['/settings', 'Settings', 'settings'],
-  ]
-  const active = (to: string) =>
-    to === '/' ? route.path === '/' || route.path.startsWith('/summary') : inCards(to) ? inCards(route.path) : route.path.startsWith(to)
-  return (
-    <PatternSurface as="aside" fade="right" className={`sidebar${collapsed ? ' collapsed' : ''}`}>
-      <div className="sidebar-head">
-        <a className="brand" href="#/" aria-label="Ziying, dashboard">
-          <span className="brand-mark" lang="zh-CN">字影</span><span className="nav-text">Ziying</span>
-        </a>
-        <button className="btn ghost icon-btn collapse-toggle" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'}
-                onClick={() => setCollapsed((c) => !c)}>
-          <UiIcon name={collapsed ? 'chevrons-right' : 'chevrons-left'} />
-        </button>
-      </div>
-      <nav aria-label="Main">
-        {items.map(([to, label, icon]) => (
-          <a key={to} href={`#${to}`} className={active(to) ? 'active' : ''} aria-current={active(to) ? 'page' : undefined}
-             title={collapsed ? label : undefined}>
-            <Icon name={icon} />
-            <span className="nav-text">{label}</span>
-          </a>
-        ))}
-      </nav>
-      <div className="sidebar-foot"><ModeToggle /></div>
-    </PatternSurface>
-  )
-}
-
 export default function App() {
+  const L = useLabels()
   const [route, setRoute] = useState<Route>(parseHash)
-  const [attention, setAttention] = useState(0)
+  const [counts, setCounts] = useState<SidebarCounts | null>(null)
+  const [collapsed, setCollapsed] = useState(isNarrow)
+  const [searching, setSearching] = useState(false)
   useEffect(() => {
     const on = (e: HashChangeEvent) => {
       if (!canLeave()) {
@@ -120,16 +69,35 @@ export default function App() {
     window.addEventListener('beforeunload', unload)
     return () => { window.removeEventListener('hashchange', on); window.removeEventListener('beforeunload', unload) }
   }, [])
+  const loadCounts = useCallback(() => { api.get<SidebarCounts>('/api/sidebar').then(setCounts).catch(() => {}) }, [])
   useEffect(() => {
     if (route.path === '/review') return
-    api.get<{ total: number }>('/api/needs-attention').then((r) => setAttention(r.total)).catch(() => {})
+    loadCounts()
     window.scrollTo?.(0, 0)
-  }, [route.path])
+  }, [route.path, loadCounts])
   useEffect(() => {
-    const on = () => { api.get<{ total: number }>('/api/needs-attention').then((r) => setAttention(r.total)).catch(() => {}) }
-    window.addEventListener('ziying:attention', on)
-    return () => window.removeEventListener('ziying:attention', on)
+    window.addEventListener('ziying:attention', loadCounts)
+    window.addEventListener('ziying:counts', loadCounts)
+    return () => { window.removeEventListener('ziying:attention', loadCounts); window.removeEventListener('ziying:counts', loadCounts) }
+  }, [loadCounts])
+  useEffect(() => {
+    const mq = window.matchMedia?.(NARROW)
+    if (!mq) return
+    const on = () => setCollapsed(mq.matches)
+    mq.addEventListener?.('change', on)
+    return () => mq.removeEventListener?.('change', on)
   }, [])
+  useEffect(() => { document.title = documentTitle(route.path, L.t) }, [route.path, L])
+  useEffect(() => installShortcuts({
+    disabled: () => window.location.hash.startsWith('#/review'),
+    openSearch: () => setSearching(true),
+    toggleSidebar: () => setCollapsed((c) => !c),
+    go: (key) => {
+      const item = navItems(L.t).find((n) => n.key === key)
+      if (item) navigate(item.href)
+      return !!item
+    },
+  }), [L])
 
   const p = route.path
   const seg = p.split('/')
@@ -138,14 +106,14 @@ export default function App() {
   else if (p.startsWith('/summary/')) page = <SummaryPage id={Number(seg[2])} />
   else if (p === '/characters/new') page = <CharacterEditor id={null} prefill={route.params.get('hanzi') ?? undefined} />
   else if (p.startsWith('/characters/')) page = <CharacterEditor id={Number(seg[2])} />
-  else if (p === '/characters') page = <CharactersPage params={route.params} />
+  else if (p === '/library/characters') page = <CharactersPage params={route.params} />
   else if (p === '/words/new') page = <WordEditor id={null} />
   else if (p.startsWith('/words/')) page = <WordEditor id={Number(seg[2])} />
-  else if (p === '/words') page = <WordsPage />
-  else if (p === '/guests') page = <GuestsPage />
+  else if (p === '/library/words') page = <WordsPage params={route.params} />
+  else if (p === '/library/guests') page = <GuestsPage params={route.params} />
   else if (p.startsWith('/places/')) page = <PlaceDetail id={Number(seg[2])} />
-  else if (p === '/places') page = <PlacesPage />
-  else if (p === '/objects') page = <ObjectsPage />
+  else if (p === '/library/places') page = <PlacesPage params={route.params} />
+  else if (p === '/library/objects') page = <ObjectsPage params={route.params} />
   else if (p === '/attention') page = <NeedsAttentionPage />
   else if (p === '/import') page = <ImportPage />
   else if (p === '/settings/licences') page = <LicencesPage />
@@ -155,9 +123,10 @@ export default function App() {
 
   if (p === '/review') return <div className="app app-review"><main>{page}</main></div>
   return (
-    <div className="app">
-      <Sidebar route={route} attention={attention} />
+    <div className={collapsed ? 'app side-collapsed' : 'app'}>
+      <Sidebar path={p} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />
       <main>{page}</main>
+      {searching && <CommandSearch onClose={() => setSearching(false)} />}
       <ToastHost />
     </div>
   )

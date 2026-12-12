@@ -636,6 +636,76 @@ def activity_stats(conn: sqlite3.Connection, settings: dict[str, Any], now: date
     return {"days": days, "answers": answers, "recall": (recalled / answers) if answers else None, "median_think_ms": median}
 
 
+def _window_stats(conn: sqlite3.Connection, settings: dict[str, Any], start: datetime, end: datetime) -> dict[str, Any]:
+    """Reviews between two instants: how many, the share recalled, the median thinking time, reviews per day
+    with at least one review, and points."""
+    rows = conn.execute(f"SELECT rating, think_ms, reviewed_at, {POINTS_SQL} AS pts FROM review_log "
+                        "WHERE reviewed_at >= ? AND reviewed_at < ?", (iso(start), iso(end))).fetchall()
+    n = len(rows)
+    times = sorted(r["think_ms"] for r in rows if r["think_ms"] is not None)
+    median = None
+    if times:
+        mid = len(times) // 2
+        median = times[mid] if len(times) % 2 else (times[mid - 1] + times[mid]) // 2
+    active_days = len({_local_study_date(settings, r["reviewed_at"]) for r in rows})
+    return {
+        "reviews": n,
+        "recall": (sum(1 for r in rows if r["rating"] > 1) / n) if n else None,
+        "median_think_ms": median,
+        "per_active_day": (n / active_days) if active_days else None,
+        "active_days": active_days,
+        "points": sum(r["pts"] for r in rows),
+    }
+
+
+def week_stats(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The last 7 study days (today included) and the 7 before them, from the review log. `previous` is None
+    when there was no review in those 7 days: there is then nothing honest to compare with. `mastered` counts
+    characters mastered in each window among those still mastered (the mastery table keeps the current state)."""
+    end = study_day_start(settings, now) + timedelta(days=1)
+    start = end - timedelta(days=7)
+    before = start - timedelta(days=7)
+    current = _window_stats(conn, settings, start, end)
+    previous = _window_stats(conn, settings, before, start)
+
+    def mastered_between(a: datetime, b: datetime) -> int:
+        return conn.execute("SELECT COUNT(*) FROM mastery WHERE mastered_at >= ? AND mastered_at < ?", (iso(a), iso(b))).fetchone()[0]
+
+    current["mastered"] = mastered_between(start, end)
+    previous["mastered"] = mastered_between(before, start)
+    return {"current": current, "previous": previous if previous["reviews"] else None}
+
+
+def current_level(conn: sqlite3.Connection) -> dict[str, Any] | None:
+    """The lowest level with a character that is not mastered yet; None when there are no characters (or every
+    one is mastered: then the highest level, so the tile still shows where you are)."""
+    rows = conn.execute(
+        "SELECT ch.level AS level, COUNT(*) AS n, COUNT(m.character_id) AS mastered FROM character ch "
+        "LEFT JOIN mastery m ON m.character_id = ch.id GROUP BY ch.level ORDER BY ch.level"
+    ).fetchall()
+    if not rows:
+        return None
+    r = next((r for r in rows if r["mastered"] < r["n"]), rows[-1])
+    return {"level": r["level"], "characters": r["n"], "mastered": r["mastered"]}
+
+
+def sidebar_counts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
+    """The numbers beside the sidebar items: cards due now (review and learning) and the size of each list."""
+    settings = get_settings(conn)
+    active = f"c.suspended = 0 AND {ready_sql(settings)}"
+    one = lambda sql, *a: conn.execute(sql, a).fetchone()[0]  # noqa: E731
+    return {
+        "due": one(f"SELECT COUNT(*) FROM card c WHERE {active} AND (c.state IN ('learning','relearning') "
+                   "OR (c.state = 'review' AND c.due_at <= ?))", iso(now)),
+        "characters": one("SELECT COUNT(*) FROM character"),
+        "words": one("SELECT COUNT(*) FROM word"),
+        "guests": one("SELECT COUNT(*) FROM guest"),
+        "places": one("SELECT COUNT(*) FROM place"),
+        "objects": one("SELECT COUNT(*) FROM object"),
+        "attention": sum(one(f"SELECT COUNT(*) FROM {t} WHERE missing IS NOT NULL") for t in ("guest", "place", "object", "character")),
+    }
+
+
 def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     settings = get_settings(conn)
     now_s = iso(now)
@@ -711,6 +781,8 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "milestones": milestones(conn),
         "forecast": forecast_days,
         "activity": activity_stats(conn, settings, now),
+        "week": week_stats(conn, settings, now),
+        "current_level": current_level(conn),
         "by_kind": by_kind,
         "levels": levels,
     }
@@ -726,9 +798,13 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
         r["number"]: {"number": r["number"], "title": r["title"], "notes": r["notes"]}
         for r in conn.execute("SELECT * FROM level ORDER BY number")
     }
+    mastered_days = float(settings["mastered_interval_days"])
+
     def counts() -> dict[str, Any]:
         return {"cards_total": 0, "due_today": 0,
-                "states": {"new": 0, "learning": 0, "young": 0, "mature": 0, "suspended": 0, "paused": 0, "locked": 0}}
+                "states": {"new": 0, "learning": 0, "young": 0, "mature": 0, "suspended": 0, "paused": 0, "locked": 0},
+                # the summary chips of the Levels page: review = in review below the mastered interval
+                "progress": {"new": 0, "learning": 0, "review": 0, "mastered": 0}}
 
     for lvl in levels.values():
         lvl.update(characters=0, mastered=0, words=0, cards={}, by_kind={}, **counts())
@@ -759,6 +835,13 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
             blocked = "locked" if r["kind"] == "word_read" else "paused"
             target["states"][blocked if not r["ready"] and not r["suspended"] else _state_bucket(r)] += 1
             target["due_today"] += due
+            if not r["suspended"]:
+                if r["state"] == "new":
+                    target["progress"]["new"] += 1
+                elif r["state"] in ("learning", "relearning"):
+                    target["progress"]["learning"] += 1
+                else:
+                    target["progress"]["mastered" if (r["interval_days"] or 0) >= mastered_days else "review"] += 1
     # what a session would offer right now (due and learning cards, new cards within today's limits): when it is
     # 0 the review buttons are switched off, so a finished level does not look like it still has work
     def available(flt: dict[str, Any]) -> int:

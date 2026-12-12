@@ -1,8 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { api, KINDS, type Dashboard, type ForecastDay, type HeatDay, type Kind, type Rating, type SessionScope } from '../api'
 import { navigate } from '../App'
+import { BrushRing } from '../components/Brush'
 import EmptyState from '../components/EmptyState'
+import Icon, { type IconName } from '../components/Icon'
+import { MoreMenu } from '../components/ItemActions'
 import PatternSurface from '../components/PatternSurface'
+import { Modal } from '../components/Pickers'
 import { formatDate, formatDateTime, formatDayMonth, formatDayOfMonth, formatMonth, formatNumber, formatWeekday, plural } from '../format'
 import { useLabels, type Labels } from '../settings'
 
@@ -80,25 +84,6 @@ export function ScopePicker({ levels, initialLevel }: { levels: number[]; initia
 
 interface SessionRow { id: number; started_at: string; reviewed: number; filter_json: string }
 
-/** Today's goal is every due card: the ring fills as reviews are done, the centre counts the cards left. */
-export function GoalRing({ done, left }: { done: number; left: number }) {
-  const r = 52
-  const c = 2 * Math.PI * r
-  const frac = left === 0 ? (done > 0 ? 1 : 0) : done / (done + left)
-  return (
-    <div className="goal-ring" role="img" aria-label={left ? `Today: ${plural(left, 'card')} left, ${plural(done, 'review')} done` : 'Today: nothing left to review'}>
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <circle className="ring-track" cx="60" cy="60" r={r} />
-        <circle className="ring-fill" cx="60" cy="60" r={r} strokeDasharray={`${c * frac} ${c}`} transform="rotate(-90 60 60)" />
-      </svg>
-      <div className="ring-text">
-        <div className="ring-value">{formatNumber(left)}</div>
-        <div className="tiny muted">left</div>
-      </div>
-    </div>
-  )
-}
-
 /** Points per day for the last 16 weeks: columns are weeks (Monday on top). Hover, focus or click
  *  a day to read its points and reviews. */
 export const HEAT_WEEKS = 16
@@ -128,7 +113,7 @@ export function heatGrid(days: HeatDay[], weeks = HEAT_WEEKS): { weeks: { start:
   return { weeks: cols.map(({ start, days: ds }) => ({ start, days: ds })), months }
 }
 
-export function Heatmap({ days, activity, longestStreak }: { days: HeatDay[]; activity?: Dashboard['activity']; longestStreak?: number }) {
+export function Heatmap({ days, activity, longestStreak, stats = true }: { days: HeatDay[]; activity?: Dashboard['activity']; longestStreak?: number; stats?: boolean }) {
   const L = useLabels()
   const [picked, setPicked] = useState<HeatDay | null>(null)
   if (!days.length) return null
@@ -139,7 +124,7 @@ export function Heatmap({ days, activity, longestStreak }: { days: HeatDay[]; ac
   const shown = picked ?? days[days.length - 1]
   const total = days.reduce((s, d) => s + d.points, 0)
   return (
-    <div className="activity-grid">
+    <div className={stats ? 'activity-grid' : 'activity-grid solo'}>
     <div className="heatmap-wrap">
       <div className="heatmap-frame">
         <div className="heat-months" aria-hidden="true">
@@ -168,7 +153,7 @@ export function Heatmap({ days, activity, longestStreak }: { days: HeatDay[]; ac
         <span>Fewer points</span>{[0, 1, 2, 3, 4].map((l) => <span key={l} className={`heat h${l}`} aria-hidden="true" />)}<span>More</span>
       </div>
     </div>
-    <ActivityStats days={days} activity={activity} longestStreak={longestStreak} />
+    {stats && <ActivityStats days={days} activity={activity} longestStreak={longestStreak} />}
     <p className="tiny muted activity-note">
       A review earns 1–4 points by its rating: {([1, 2, 3, 4] as Rating[]).map((r) => `${L.rating(r)} ${r}`).join(', ')}.
     </p>
@@ -200,21 +185,27 @@ function ActivityStats({ days, activity, longestStreak }: { days: HeatDay[]; act
 }
 
 const FORECAST_KEY = 'ziying-forecast-days'
-const FORECAST_RANGES: [number, string][] = [[7, '7 days'], [14, '14 days'], [30, '30 days'], [84, '12 weeks']]
+export const FORECAST_RANGES: [number, string][] = [[7, '7 days'], [14, '14 days'], [30, '30 days'], [84, '12 weeks']]
 
-/** Review cards due per day, for a range the user picks (remembered); 12 weeks are shown per week. */
-function Forecast({ initial }: { initial: ForecastDay[] }) {
+/** The forecast range the user picked last (7 days at first). */
+export function useForecastRange(): [number, (n: number) => void] {
   const [range, setRange] = useState(() => {
-    try { const v = Number(window.localStorage?.getItem(FORECAST_KEY)); return FORECAST_RANGES.some(([n]) => n === v) ? v : 14 } catch { return 14 }
+    try { const v = Number(window.localStorage?.getItem(FORECAST_KEY)); return FORECAST_RANGES.some(([n]) => n === v) ? v : 7 } catch { return 7 }
   })
-  const [days, setDays] = useState<ForecastDay[]>(initial)
+  const set = (n: number) => { setRange(n); try { window.localStorage?.setItem(FORECAST_KEY, String(n)) } catch { /* private mode */ } }
+  return [range, set]
+}
+
+/** Review cards due per day for the chosen range; 12 weeks are shown per week. */
+export function Forecast({ initial, range }: { initial: ForecastDay[]; range: number }) {
+  const [days, setDays] = useState<ForecastDay[]>(initial.slice(0, range))
   useEffect(() => {
-    try { window.localStorage?.setItem(FORECAST_KEY, String(range)) } catch { /* private mode */ }
-    if (range === initial.length) { setDays(initial); return }
+    if (range <= initial.length) { setDays(initial.slice(0, range)); return }
     let live = true
     api.get<ForecastDay[]>(`/api/forecast?days=${range}`).then((d) => { if (live) setDays(d) }).catch(() => {})
     return () => { live = false }
   }, [range, initial])
+  if (!days.length) return null
   const weekly = range > 30
   // under each bar the day of the month (a week: its first day); the month in a row below, where it starts
   const bars = weekly
@@ -229,38 +220,63 @@ function Forecast({ initial }: { initial: ForecastDay[] }) {
   const every = bars.length > 16 ? 5 : 1 // 30 bars: a number under every fifth
   const month = (i: number) => (i === 0 || formatMonth(bars[i].date) !== formatMonth(bars[i - 1].date) ? formatMonth(bars[i].date) : '')
   const max = Math.max(1, ...bars.map((b) => b.count))
-  const total = bars.reduce((s, b) => s + b.count, 0)
   return (
-    <>
-      <div className="block-head">
-        <h2>Reviews due</h2>
-        <label className="inline-select">
-          <span className="muted">next</span>
-          <select value={range} onChange={(e) => setRange(Number(e.target.value))} aria-label="Range of the forecast">
-            {FORECAST_RANGES.map(([n, l]) => <option key={n} value={n}>{l}</option>)}
-          </select>
-        </label>
-      </div>
-      <p className="tiny muted">{plural(total, 'review')} in the next {FORECAST_RANGES.find(([n]) => n === range)?.[1]}{weekly ? ', one bar per week' : ''}. {weekly ? 'This week' : 'Today'} includes overdue cards.</p>
-      <div className={`forecast${bars.length > 14 ? ' dense' : ''}`} role="img" aria-label={`Reviews due: ${bars.map((b) => b.title).join('; ')}`}>
-        {bars.map((b, i) => (
-          <div key={b.key} className="fc-col" title={b.title}>
-            <div className="fc-val">{b.count || ''}</div>
-            <div className="fc-bar" style={{ height: `${(b.count / max) * 100}%` }} />
-            <div className={`fc-day${i === 0 ? ' now' : ''}`}>{i % every === 0 ? formatDayOfMonth(b.date) : '\u00a0'}</div>
-            <div className="fc-month">{month(i) || '\u00a0'}</div>
-          </div>
-        ))}
-      </div>
-    </>
+    <div className={`forecast${bars.length > 14 ? ' dense' : ''}`} role="img" aria-label={`Reviews due: ${bars.map((b) => b.title).join('; ')}`}>
+      {bars.map((b, i) => (
+        <div key={b.key} className="fc-col" title={b.title}>
+          <div className="fc-val">{b.count || ''}</div>
+          <div className="fc-bar" style={{ height: `${(b.count / max) * 100}%` }} />
+          <div className={`fc-day${i === 0 ? ' now' : ''}`}>{i % every === 0 ? formatDayOfMonth(b.date) : '\u00a0'}</div>
+          <div className="fc-month">{month(i) || '\u00a0'}</div>
+        </div>
+      ))}
+    </div>
   )
 }
+
+/** A dashboard tile: a header row (16 px icon, title, an optional quiet link or ⋯ menu), then its content. */
+function Tile({ icon, title, link, menu, className, children, pattern }: {
+  icon: IconName; title: string; link?: { href: string; label: string }; menu?: ReactNode; className?: string; children: ReactNode; pattern?: boolean
+}) {
+  const head = (
+    <div className="tile-head">
+      <Icon name={icon} />
+      <h2 className="tile-title">{title}</h2>
+      {link && <a className="tile-link" href={link.href}>{link.label}</a>}
+      {menu && <MoreMenu label={`More for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
+    </div>
+  )
+  return pattern
+    ? <PatternSurface as="section" className={`dtile ${className ?? ''}`} aria-label={title}>{head}{children}</PatternSurface>
+    : <section className={`dtile ${className ?? ''}`} aria-label={title}>{head}{children}</section>
+}
+
+/** The change against the 7 days before, only when both weeks have real numbers. */
+function Delta({ now, before, better = 'up', format = (n: number) => formatNumber(Math.abs(n)) }: {
+  now: number | null | undefined; before: number | null | undefined; better?: 'up' | 'down'; format?: (n: number) => string
+}) {
+  if (now == null || before == null) return null
+  const d = now - before
+  if (Math.abs(d) < 1e-9) return <span className="delta same" title="Same as the 7 days before">±0</span>
+  const good = better === 'up' ? d > 0 : d < 0
+  return (
+    <span className={`delta ${good ? 'good' : 'bad'}`} title={`vs the 7 days before (${format(before)})`}>
+      {d > 0 ? '+' : '−'}{format(d)}
+    </span>
+  )
+}
+
+const seconds = (ms: number | null | undefined) => (ms == null ? null : ms / 1000)
+const fmtSeconds = (s: number) => `${s < 10 ? s.toFixed(1) : Math.round(s)} s`
+const pct = (r: number | null | undefined) => (r == null ? null : Math.round(r * 100))
 
 export default function DashboardPage() {
   const L = useLabels()
   const [d, setD] = useState<Dashboard | null>(null)
   const [sessions, setSessions] = useState<SessionRow[]>([])
   const [err, setErr] = useState('')
+  const [range, setRange] = useForecastRange()
+  const [byLevel, setByLevel] = useState(false)
 
   const load = () => api.get<Dashboard>('/api/dashboard').then(setD).catch((e) => setErr(String(e.message)))
   useEffect(() => {
@@ -281,142 +297,164 @@ export default function DashboardPage() {
     ['scene_read,scene_write', ['scene_read', 'scene_write'], `${L.t('scene')} review`],
     ['word_read', ['word_read'], L.kind('word_read')],
   ]
+  const canStart = d.due_now > 0 || d.new_today > 0 || d.new_words_today > 0
+  const wk = d.week.current
+  const prev = d.week.previous
+  const cl = d.current_level
+  const rangeLabel = FORECAST_RANGES.find(([n]) => n === range)?.[1] ?? `${range} days`
 
   return (
-    <div className="page">
-      <PatternSurface as="header" fade="down" className="page-band">
+    <div className="page dash">
+      <header className="dash-head">
         <h1>Dashboard</h1>
-        <p className="muted band-sub">{formatWeekday(new Date())}, {formatDate(new Date())}</p>
-      </PatternSurface>
+        <p className="muted">{formatWeekday(new Date())}, {formatDate(new Date())}</p>
+      </header>
       {empty && (
         <EmptyState title="No cards yet">
-          Add characters in <a href="#/characters">Characters</a> or import a JSON or CSV file in{' '}
+          Add characters in <a href="#/library/characters">Characters</a> or import a JSON or CSV file in{' '}
           <a href="#/import">Import and backup</a>.
         </EmptyState>
       )}
       {d.needs_attention > 0 && (
         <div className="callout">
-          <b>{plural(d.needs_attention, 'item')} from an earlier version need attention.</b> Their cards are paused until they are
-          complete. <a href="#/attention">Complete them</a>.
+          <b>{plural(d.needs_attention, 'item')} need attention.</b> Their cards are paused until they are complete.{' '}
+          <a href="#/attention">Complete them</a>.
         </div>
       )}
 
-      <section className="hero">
-        <div className="hero-main">
-          <div className="big-number">{formatNumber(d.due_now)}</div>
-          <div className="muted">cards due now</div>
-          <div className="hero-sub">
-            {d.overdue > 0 && <span className="pill warn">{formatNumber(d.overdue)} overdue</span>}
-            <span className="pill">{formatNumber(d.new_today)} new to learn today</span>
-            {d.new_words_today > 0 && <span className="pill">{plural(d.new_words_today, `new ${L.lc('word')}`, `new ${L.lc('words')}`)}</span>}
-            {d.learning > 0 && <span className="pill">{formatNumber(d.learning)} in learning</span>}
-          </div>
-          <button className="btn primary big" disabled={d.due_now === 0 && d.new_today === 0 && d.new_words_today === 0} onClick={() => startReview({ mode: 'due' })}>
-            Review all due <kbd>Enter</kbd>
-          </button>
-        </div>
-        <div className="progress-panel">
-          <div className="goal">
-            <GoalRing done={d.goal.done} left={d.goal.left} />
-            <div>
-              <div className="stat-title">Today</div>
-              <div>{d.goal.left ? `${plural(d.goal.done, 'review')} done · ${plural(d.goal.left, 'card')} left` : d.goal.done ? `All due cards done · ${plural(d.goal.done, 'review')}` : 'Nothing due today'}</div>
-              <div className="muted">{plural(d.new_introduced_today, 'new card')} learned today</div>
-              <div className="muted">{plural(d.points_today, 'point')} today · {formatNumber(d.points_total)} in total</div>
-            </div>
-          </div>
-          <div className="stat-grid">
-            <div className="tile">
-              <div className="tile-value">{plural(d.streak.current, 'day')}</div>
-              <div className="tile-label">Current streak · longest {plural(d.streak.longest, 'day')}</div>
-            </div>
-            <div className="tile">
-              <div className="tile-value">{formatNumber(d.mastered.total)}</div>
-              <div className="tile-label">Characters mastered · {formatNumber(d.mastered.this_week)} this week</div>
-            </div>
-            <div className="tile">
-              <div className="tile-value">{formatNumber(d.words_learned)}</div>
-              <div className="tile-label">{L.t('words')} learned{d.locked_words ? ` · ${formatNumber(d.locked_words)} locked` : ''}</div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="card-block">
-        <h2>Activity</h2>
-        <Heatmap days={d.heatmap} activity={d.activity} longestStreak={d.streak.longest} />
-      </section>
-
-      <section className="card-block">
-        <h2>Start a session</h2>
-        <div className="session-buttons">
-          {sessionTypes.map(([kinds, ks, label]) => (
-            <button key={kinds} className="btn" onClick={() => startReview({ mode: 'due', kinds })}>
-              {label}
-              <span className="count">{formatNumber(kindCount(ks, 'due'))} due · {formatNumber(kindCount(ks, 'new'))} new</span>
+      <div className="dash-grid">
+        <Tile icon="review" title="Today" className="t-today" pattern
+          menu={<>
+            {sessionTypes.map(([kinds, ks, label]) => (
+              <button key={kinds} type="button" role="menuitem" className="menu-item" onClick={() => startReview({ mode: 'due', kinds })}>
+                {label}<span className="menu-count">{formatNumber(kindCount(ks, 'due'))} due · {formatNumber(kindCount(ks, 'new'))} new</span>
+              </button>
+            ))}
+            <button type="button" role="menuitem" className="menu-item" disabled={d.overdue === 0} onClick={() => startReview({ mode: 'overdue' })}>
+              Overdue only<span className="menu-count">{formatNumber(d.overdue)}</span>
             </button>
-          ))}
-          <button className="btn" onClick={() => startReview({ mode: 'overdue' })} disabled={d.overdue === 0}>
-            Overdue only <span className="count">{formatNumber(d.overdue)}</span>
-          </button>
-          <button className="btn" onClick={() => startReview({ mode: 'new' })} disabled={d.new_today + d.new_words_today === 0}>
-            New cards only <span className="count">{formatNumber(d.new_today + d.new_words_today)}</span>
-          </button>
-        </div>
-        <h3>Review by level</h3>
-        <ScopePicker levels={d.levels} />
-        <p className="tiny muted">The <a href="#/levels">Levels</a> page has the same choices for each level.</p>
-      </section>
+            <button type="button" role="menuitem" className="menu-item" disabled={d.new_today + d.new_words_today === 0} onClick={() => startReview({ mode: 'new' })}>
+              New cards only<span className="menu-count">{formatNumber(d.new_today + d.new_words_today)}</span>
+            </button>
+            <button type="button" role="menuitem" className="menu-item" onClick={() => setByLevel(true)}>Review by level…</button>
+          </>}>
+          <div className="today-body">
+            <BrushRing done={d.goal.done} total={d.goal.done + d.goal.left}>
+              <span className="big-number">{formatNumber(d.goal.left)}</span>
+              <span className="tiny muted">left</span>
+            </BrushRing>
+            <div className="today-main">
+              <div className="today-figures">
+                <div><span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span></div>
+                <div><span className="big-number">{formatNumber(d.new_today + d.new_words_today)}</span><span className="muted">new today</span></div>
+              </div>
+              <button type="button" className="btn primary big" disabled={!canStart} onClick={() => startReview({ mode: 'due' })}>
+                Review all due <kbd>Enter</kbd>
+              </button>
+              <p className="muted tile-line">
+                {d.goal.done ? `${plural(d.goal.done, 'review')} done` : 'No reviews yet today'} · {plural(d.points_today, 'point')}
+                {d.overdue > 0 && <> · <span className="warn-text">{formatNumber(d.overdue)} overdue</span></>}
+                {d.learning > 0 && <> · {formatNumber(d.learning)} in learning</>}
+              </p>
+            </div>
+          </div>
+        </Tile>
 
-      <div className="two-col">
-        <section className="card-block">
-          <h2>Mastered by level</h2>
-          <p className="tiny muted">A character is mastered when all its cards are in review with an interval of at least the number of days set in Settings.</p>
-          {d.mastered.per_level.length === 0 ? <p className="muted">Nothing yet.</p> : (
-            <ul className="plain-list">
-              {d.mastered.per_level.map((m) => (
-                <li key={m.level} className="mastery-row">
-                  <span>Level {m.level} · {formatNumber(m.mastered)} / {formatNumber(m.characters)} mastered</span>
-                  <span className="mini-bar" aria-hidden="true"><span style={{ width: `${(m.mastered / Math.max(1, m.characters)) * 100}%` }} /></span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section className="card-block">
-          <h2>Milestones</h2>
-          {d.milestones.length === 0 ? <p className="muted">None reached yet.</p> : (
-            <ul className="plain-list">
-              {d.milestones.map((m) => (
+        <Tile icon="flame" title="Streak" className="t-streak">
+          <div className="big-number">{plural(d.streak.current, 'day')}</div>
+          <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>
+        </Tile>
+
+        <Tile icon="medal" title="Characters mastered" className="t-mastered">
+          <div className="big-row">
+            <span className="big-number">{formatNumber(d.mastered.total)}</span>
+            <Delta now={wk.mastered} before={prev?.mastered} />
+          </div>
+          <p className="muted tile-line">{formatNumber(wk.mastered)} in the last 7 days · of {formatNumber(d.items.characters)} characters</p>
+        </Tile>
+
+        <Tile icon="calendar" title="Activity" className="t-activity">
+          <Heatmap days={d.heatmap} activity={d.activity} longestStreak={d.streak.longest} stats={false} />
+        </Tile>
+
+        <Tile icon="chart" title="This week" className="t-week">
+          <dl className="week-list">
+            <div><dt>Reviews</dt><dd>{formatNumber(wk.reviews)}<Delta now={wk.reviews} before={prev?.reviews} /></dd></div>
+            <div><dt>Recalled</dt><dd>{pct(wk.recall) != null ? `${pct(wk.recall)}%` : '–'}<Delta now={pct(wk.recall)} before={pct(prev?.recall)} format={(n) => `${Math.abs(n)} pt`} /></dd></div>
+            <div><dt>Typical answer</dt><dd>{seconds(wk.median_think_ms) != null ? fmtSeconds(seconds(wk.median_think_ms)!) : '–'}
+              <Delta now={seconds(wk.median_think_ms)} before={seconds(prev?.median_think_ms)} better="down" format={(n) => fmtSeconds(Math.abs(n))} /></dd></div>
+            <div><dt>Per active day</dt><dd>{wk.per_active_day != null ? formatNumber(Math.round(wk.per_active_day)) : '–'}
+              <Delta now={wk.per_active_day != null ? Math.round(wk.per_active_day) : null} before={prev?.per_active_day != null ? Math.round(prev.per_active_day) : null} /></dd></div>
+            <div><dt>Active days</dt><dd>{wk.active_days} of 7<Delta now={wk.active_days} before={prev?.active_days} /></dd></div>
+            <div><dt>Points</dt><dd>{formatNumber(wk.points)}<Delta now={wk.points} before={prev?.points} /></dd></div>
+          </dl>
+          {!prev && wk.reviews > 0 && <p className="tiny muted">The change shows once there are two weeks to compare.</p>}
+        </Tile>
+
+        <Tile icon="clock" title={`Next ${rangeLabel}`} className="t-forecast"
+          menu={FORECAST_RANGES.map(([n, l]) => (
+            <button key={n} type="button" role="menuitemradio" aria-checked={n === range} className="menu-item" onClick={() => setRange(n)}>
+              {n === range && <Icon name="check" />}{l}
+            </button>
+          ))}>
+          <Forecast initial={d.forecast} range={range} />
+          <p className="muted tile-line">{range > 30 ? 'One bar per week; this week' : 'Today'} includes overdue cards.</p>
+        </Tile>
+
+        <Tile icon="levels" title="Current level" className="t-level" link={{ href: '#/levels', label: 'Levels' }}>
+          {cl ? (
+            <>
+              <div className="big-number">Level {cl.level}</div>
+              <div className="level-bar" role="img" aria-label={`${cl.mastered} of ${cl.characters} characters mastered`}>
+                <span style={{ width: `${(100 * cl.mastered) / Math.max(1, cl.characters)}%` }} />
+              </div>
+              <p className="muted tile-line">{formatNumber(cl.mastered)} of {plural(cl.characters, 'character')} mastered</p>
+            </>
+          ) : <p className="muted tile-line">{empty ? 'No levels yet.' : 'Every level is mastered.'}</p>}
+        </Tile>
+
+        <Tile icon="word" title={L.t('words')} className="t-words" link={{ href: '#/library/words', label: 'Open' }}>
+          <div className="big-number">{formatNumber(d.words_learned)}</div>
+          <p className="muted tile-line">
+            learned of {formatNumber(d.items.words)}{d.locked_words ? ` · ${formatNumber(d.locked_words)} locked` : ''}
+            {d.new_words_today ? ` · ${formatNumber(d.new_words_today)} new today` : ''}
+          </p>
+        </Tile>
+
+        <Tile icon="star" title="Milestones" className="t-milestones">
+          {d.milestones.length === 0 ? <p className="muted tile-line">None reached yet.</p> : (
+            <ul className="plain-list tile-list">
+              {d.milestones.slice(0, 6).map((m) => (
                 <li key={m.key} className="milestone-row">
-                  <span className={m.dismissed ? 'muted' : ''}><b>{m.title}</b> · {formatDate(m.reached_at)}</span>
+                  <span className={m.dismissed ? 'muted' : ''}><b>{m.title}</b> <span className="muted">· {formatDate(m.reached_at)}</span></span>
                   {!m.dismissed && <button className="btn small ghost" onClick={() => dismiss(m.key)}>Dismiss</button>}
                 </li>
               ))}
             </ul>
           )}
-        </section>
-      </div>
+        </Tile>
 
-      <div className="two-col">
-        <section className="card-block forecast-block">
-          <Forecast initial={d.forecast} />
-        </section>
-        <section className="card-block">
-          <h2>Recent sessions</h2>
-          {sessions.length === 0 && <p className="muted">No sessions yet.</p>}
-          <ul className="plain-list">
-            {sessions.slice(0, 8).map((s) => (
-              <li key={s.id}>
-                <a href={`#/summary/${s.id}`}>{formatDateTime(s.started_at)}</a>{' '}
-                <span className="muted">· {plural(s.reviewed, 'review')} · {describeFilter(s.filter_json, L)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <Tile icon="list" title="Recent sessions" className="t-sessions">
+          {sessions.length === 0 ? <p className="muted tile-line">No sessions yet.</p> : (
+            <ul className="plain-list tile-list">
+              {sessions.slice(0, 6).map((s) => (
+                <li key={s.id}>
+                  <a href={`#/summary/${s.id}`}>{formatDateTime(s.started_at)}</a>{' '}
+                  <span className="muted">· {plural(s.reviewed, 'review')} · {describeFilter(s.filter_json, L)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Tile>
       </div>
-      <KeyStart onStart={() => (d.due_now || d.new_today || d.new_words_today) && startReview({ mode: 'due' })} />
-      <p className="tiny muted">
+      {byLevel && (
+        <Modal title="Review by level" onClose={() => setByLevel(false)} wide>
+          <ScopePicker levels={d.levels} />
+          <p className="tiny muted">The <a href="#/levels">Levels</a> page has a Review button for each level.</p>
+        </Modal>
+      )}
+      <KeyStart onStart={() => canStart && startReview({ mode: 'due' })} />
+      <p className="tiny muted dash-foot">
         {formatNumber(d.items.characters)} characters · {formatNumber(d.items.guests)} {L.lc('guests')} · {formatNumber(d.items.places)}{' '}
         {L.lc('places')} · {formatNumber(d.items.objects)} {L.lc('objects')} · {formatNumber(d.items.words)} {L.lc('words')} ·{' '}
         {formatNumber(d.cards_total)} cards

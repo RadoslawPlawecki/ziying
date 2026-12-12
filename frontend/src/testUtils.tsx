@@ -8,7 +8,7 @@ export function testSettings(over: Record<string, unknown> = {}): SettingsRespon
     settings: {
       scheduler: { name: 'sm2-steps', params: {} }, new_per_day: 10, new_words_per_day: 5, word_unlock: 'introduced', introduce_lowest_level_first: true,
       guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus',
-      ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', day_start_hour: 4,
+      ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', sidebar_library_open: true, day_start_hour: 4,
       mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false, rating_sounds: false, rating_sound_volume: 40,
       quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, ...over,
     },

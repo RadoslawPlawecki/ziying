@@ -307,7 +307,7 @@ describe('session summary', () => {
     expect(tiles[0].querySelector('.it-count')?.textContent).toBe('×2')
     expect(tiles[0].querySelector('.it-kind')?.textContent).toBe('Scene · read')
     expect(within(tiles[0]).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('#/characters/1')
-    expect(within(tiles[1]).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('#/guests?highlight=2')
+    expect(within(tiles[1]).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('#/library/guests?highlight=2')
     await act(async () => { fireEvent.click(within(tiles[0]).getByRole('button', { name: 'History' })) })
     expect(await screen.findByRole('dialog', { name: 'Card history' })).toBeTruthy()
   })
@@ -317,7 +317,7 @@ describe('session summary', () => {
     const none = { character_id: null, guest_id: null, place_id: null, object_id: null, word_id: null }
     expect(editHref(tile(1, { ...none, word_id: 4 }))).toBe('#/words/4')
     expect(editHref(tile(1, { ...none, place_id: 5 }))).toBe('#/places/5')
-    expect(editHref(tile(1, { ...none, object_id: 6 }))).toBe('#/objects?highlight=6')
+    expect(editHref(tile(1, { ...none, object_id: 6 }))).toBe('#/library/objects?highlight=6')
   })
 
   it('the milestone uses the plain card surface: no accent stripe', async () => {
@@ -348,24 +348,24 @@ async function renderWithToasts(page: React.ReactNode) {
 describe('adding from a list', () => {
   const cases = [
     {
-      name: 'objects', path: '/api/content/objects', page: async () => { const { default: P } = await import('./pages/Objects'); return <P /> },
+      name: 'objects', path: '/api/content/objects', page: async () => { const { default: P } = await import('./pages/Objects'); return <P params={new URLSearchParams()} /> },
       fill: { Glyph: '冫', Meaning: 'Ice', Level: '3' }, created: OBJ(9, '冫', 'Ice', 3), toast: 'Object 冫 Ice added',
       button: /Add object/, dupField: 'glyph', dupLabel: 'Glyph', rows: [OBJ(1, '口', 'Mouth', 1)],
     },
     {
-      name: 'guests', path: '/api/content/guests', page: async () => { const { default: P } = await import('./pages/Guests'); return <P /> },
+      name: 'guests', path: '/api/content/guests', page: async () => { const { default: P } = await import('./pages/Guests'); return <P params={new URLSearchParams()} /> },
       fill: { Initial: 'f-', Name: 'Guest F', Category: 'male', Level: '2' },
       created: { id: 9, initial: 'f-', name: 'Guest F', category: 'male', notes: null, level: 2, level_effective: 2, missing: [], used_by: 0 },
       toast: 'Guest f- Guest F added', button: /Add guest/, dupField: 'initial', dupLabel: 'Initial', rows: [],
     },
     {
-      name: 'places', path: '/api/content/places', page: async () => { const { default: P } = await import('./pages/Places'); return <P /> },
+      name: 'places', path: '/api/content/places', page: async () => { const { default: P } = await import('./pages/Places'); return <P params={new URLSearchParams()} /> },
       fill: { Final: '-ei', Name: 'Place EI', Level: '1' },
       created: { id: 9, final: '-ei', name: 'Place EI', notes: null, level: 1, level_effective: 1, missing: [], spots: [] },
       toast: 'Place -ei Place EI added', button: /Add place/, dupField: 'final', dupLabel: 'Final', rows: [],
     },
     {
-      name: 'words', path: '/api/content/words', page: async () => { const { default: P } = await import('./pages/Words'); return <P /> },
+      name: 'words', path: '/api/content/words', page: async () => { const { default: P } = await import('./pages/Words'); return <P params={new URLSearchParams()} /> },
       fill: { Word: '人口', Pinyin: 'rénkǒu', Meaning: 'Population', Level: '4' },
       created: { id: 9, text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: 4, chars: [], status: 'locked', card: null, locked: true },
       toast: 'Word 人口 Population added', button: /Add word/, dupField: 'text', dupLabel: 'Word', rows: [],
@@ -423,7 +423,7 @@ describe('adding from a list', () => {
       ? errorResponse(400, { detail: 'object 冫: meaning is missing', missing: ['meaning'], problems: ['Meaning is missing'] })
       : url === '/api/content/objects' ? [] : {}))
     const { default: ObjectsPage } = await import('./pages/Objects')
-    await renderWithToasts(<ObjectsPage />)
+    await renderWithToasts(<ObjectsPage params={new URLSearchParams()} />)
     fireEvent.change(screen.getByLabelText('Glyph'), { target: { value: '冫' } })
     fireEvent.change(screen.getByLabelText('Meaning'), { target: { value: ' x' } })
     await act(async () => { fireEvent.submit(screen.getByRole('form', { name: /Add an object/i })) })
@@ -569,42 +569,34 @@ describe('activity heatmap', () => {
 
 // --------------------------------------------------------------------------- level sort
 describe('sorting by level', () => {
-  it('sorts both ways and keeps the lesson order within a level', async () => {
-    const { sortByLevel, sortLevelGroups } = await import('./components/ListTools')
-    const { byLevel } = await import('./components/Groups')
+  it('sorts both ways, empty values last, keeping the earlier order among equals', async () => {
+    const { compare } = await import('./listState')
     const rows = [{ k: 'a', l: 2 }, { k: 'b', l: 1 }, { k: 'c', l: 2 }, { k: 'd', l: null }, { k: 'e', l: 1 }]
-    expect(sortByLevel(rows, (r) => r.l, 'asc').map((r) => r.k)).toEqual(['b', 'e', 'a', 'c', 'd'])
-    expect(sortByLevel(rows, (r) => r.l, 'desc').map((r) => r.k)).toEqual(['a', 'c', 'b', 'e', 'd'])
-    const groups = byLevel(rows, (r) => r.l)
-    expect(sortLevelGroups(groups, 'desc').map((g) => g.title)).toEqual(['Level 2', 'Level 1', 'No level yet'])
-    expect(sortLevelGroups(groups, 'desc')[0].rows.map((r) => r.k)).toEqual(['a', 'c'])
+    expect([...rows].sort((x, y) => compare(x.l, y.l, 'asc')).map((r) => r.k)).toEqual(['b', 'e', 'a', 'c', 'd'])
+    expect([...rows].sort((x, y) => compare(x.l, y.l, 'desc')).map((r) => r.k)).toEqual(['a', 'c', 'b', 'e', 'd'])
   })
 
-  it('the Sort control and the Level header toggle the same order, remembered per list', async () => {
+  it('Display sets the sort direction and grouping; both go into the address and come back from it', async () => {
     mockFetch((url) => (url === '/api/content/objects' ? [OBJ(1, '口', 'Mouth', 1), OBJ(2, '冫', 'Ice', 2), OBJ(3, '乙', 'Second', 2)] : {}))
     const { default: ObjectsPage } = await import('./pages/Objects')
-    const shownGlyphs = () => [...document.querySelectorAll('.objects-table tbody tr:not(.group-row) .hanzi-cell')].map((td) => td.textContent)
-    const groupTitles = () => [...document.querySelectorAll('.objects-table .group-row')].map((r) => r.textContent?.replace(/\d+$/, '').trim())
-    await renderWithToasts(<ObjectsPage />)
+    const shownGlyphs = () => [...document.querySelectorAll('.glist-row .cell-hanzi')].map((td) => td.textContent)
+    const groupTitles = () => [...document.querySelectorAll('.glist-head .glist-label')].map((r) => r.textContent)
+    window.history.replaceState(null, '', '#/library/objects')
+    await renderWithToasts(<ObjectsPage params={new URLSearchParams()} />)
     expect(groupTitles()).toEqual(['Level 1', 'Level 2'])
-    fireEvent.change(screen.getByLabelText('Sort by level'), { target: { value: 'desc' } })
+    fireEvent.click(screen.getByRole('button', { name: /Display/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Ascending/ }))
     expect(groupTitles()).toEqual(['Level 2', 'Level 1'])
     expect(shownGlyphs()).toEqual(['冫', '乙', '口'])
-    expect(window.localStorage.getItem('ziying-level-sort-objects')).toBe('desc')
-    expect(window.localStorage.getItem('ziying-level-sort-guests')).toBeNull()
-    const header = () => screen.getByRole('columnheader', { name: /^Level/ }).querySelector('button')!
-    fireEvent.click(header())
-    expect(groupTitles()).toEqual(['Level 1', 'Level 2'])
-    expect(window.localStorage.getItem('ziying-level-sort-objects')).toBe('asc')
-    fireEvent.click(header())
-    cleanup()
-    await renderWithToasts(<ObjectsPage />)
-    expect((screen.getByLabelText('Sort by level') as HTMLSelectElement).value).toBe('desc') // remembered
-    expect(groupTitles()).toEqual(['Level 2', 'Level 1'])
-    // Group by: None sorts the rows themselves
+    expect(window.location.hash).toBe('#/library/objects?dir=desc')
     fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'none' } })
+    expect(groupTitles()).toEqual([])
+    expect(window.location.hash).toBe('#/library/objects?group=none&dir=desc')
+    cleanup()
+    // a reload: the same view from the address
+    await renderWithToasts(<ObjectsPage params={new URLSearchParams('group=none&dir=desc')} />)
+    expect(groupTitles()).toEqual([])
     expect(shownGlyphs()).toEqual(['冫', '乙', '口'])
-    expect([...(screen.getByLabelText('Group by') as HTMLSelectElement).options].map((o) => o.text)).toEqual(['Level', 'None'])
   })
 })
 

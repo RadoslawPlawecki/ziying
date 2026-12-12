@@ -11,7 +11,7 @@ import pytest
 from ziying import db
 from ziying.settings import get_settings, update_settings
 
-DEFAULTS = {"appearance_mode": "system", "light_theme": "sky", "dark_theme": "dunhuang",
+DEFAULTS = {"appearance_mode": "system", "light_theme": "xuan", "dark_theme": "xuan",
             "ui_font": "source-sans-3", "scene_font": "same", "background_patterns": "on"}
 
 
@@ -106,7 +106,7 @@ def test_unknown_stored_values_fall_back_and_are_logged_once(tmp_path, caplog):
         with caplog.at_level(logging.WARNING, logger="ziying.settings"):
             first = get_settings(c)
             second = get_settings(c)
-        assert first["dark_theme"] == second["dark_theme"] == "dunhuang"
+        assert first["dark_theme"] == second["dark_theme"] == "xuan"
         assert first["scene_font"] == "same"
         assert len([r for r in caplog.records if "neon" in r.getMessage()]) == 1
 

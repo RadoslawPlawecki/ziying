@@ -1,152 +1,148 @@
-import { useCallback, useEffect, useState } from 'react'
-import { rowToggle } from '../components/Groups'
-import { api, KINDS, type CardCounts, type LevelRow } from '../api'
+/* Levels: one group per level on the shared list. The header: Level N · characters · mastered bar · a
+   "Review N" button (N = cards due in the level; "Up to date" when none). Inside an open level: a summary row
+   of the card kinds (new / learning / in review / mastered), then its characters, then its words.
+   Levels with nothing due start folded; the current level starts open and in view. */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, KINDS, type CharacterRow, type Kind, type LevelRow, type Word } from '../api'
 import EmptyState from '../components/EmptyState'
-import Icon from '../components/Icon'
-import { LevelHeader, LevelSortSelect, useLevelSort } from '../components/ListTools'
+import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import { formatNumber, plural } from '../format'
-import { useLabels } from '../settings'
+import { useFoldState } from '../listState'
+import { useLabels, type Labels } from '../settings'
+import { statusLabel } from './Characters'
 import { ScopePicker, startReview } from './Dashboard'
 
-/** The tooltip of a review button with nothing to offer. */
-const NOTHING = 'Nothing to review now: no cards are due and no new cards are left for today'
+type Item = { kind: 'character'; c: CharacterRow } | { kind: 'word'; w: Word }
+const PROGRESS = [['new', 'new'], ['learning', 'learning'], ['review', 'in review'], ['mastered', 'mastered']] as const
 
-const SEGMENTS = ['mature', 'young', 'learning', 'new', 'suspended', 'paused', 'locked'] as const
+/** The lowest level that still has a character not mastered. */
+export function currentLevel(rows: LevelRow[]): number | null {
+  const open = rows.filter((r) => r.characters > r.mastered).map((r) => r.number)
+  return open.length ? Math.min(...open) : null
+}
 
-export default function LevelsPage() {
-  const L = useLabels()
-  const [rows, setRows] = useState<LevelRow[] | null>(null)
-  const [err, setErr] = useState('')
-  const [closed, setClosed] = useState<Set<number>>(new Set())
-  const [sort, setSort, toggleSort] = useLevelSort('levels')
-  const load = useCallback(() => { api.get<LevelRow[]>('/api/levels').then(setRows).catch((e) => setErr(e.message)) }, [])
-  useEffect(load, [load])
-
-  if (err) return <div className="page"><p className="error">{err}</p></div>
-  if (!rows) return <div className="page"><p className="muted">Loading…</p></div>
-
-  const toggle = (n: number) => setClosed((c) => { const next = new Set(c); if (next.has(n)) next.delete(n); else next.add(n); return next })
-  const allClosed = rows.length > 0 && rows.every((r) => closed.has(r.number))
-
+function KindChips({ r, L }: { r: LevelRow; L: Labels }) {
+  const kinds = KINDS.filter((k) => r.by_kind[k]?.cards_total)
+  if (!kinds.length) return <span className="muted">No cards</span>
   return (
-    <div className="page">
-      <h1>Levels</h1>
-      <p className="muted measure">
-        Levels are your own numbering and have no upper limit. A level appears as soon as an item uses a new number.
-        New cards are introduced level by level unless you switch that off in Settings.
-      </p>
-      <section className="card-block">
-        <h2>Review a range of levels</h2>
-        <ScopePicker levels={rows.map((r) => r.number)} />
-      </section>
-      {rows.length === 0 ? (
-        <EmptyState title="No levels yet">They appear when you add or import characters.</EmptyState>
-      ) : (
-        <>
-          <div className="toolbar">
-            <LevelSortSelect value={sort} onChange={setSort} />
-            <button className="btn small ghost" onClick={() => setClosed(allClosed ? new Set() : new Set(rows.map((r) => r.number)))}>
-              {allClosed ? 'Show card types' : 'Hide card types'}
-            </button>
-          </div>
-          <div className="table-scroll">
-            <table className="data-table levels-table">
-              <colgroup>
-                <col className="w-name" /><col className="w-chars" /><col className="w-cards" /><col /><col className="w-due" /><col className="w-review" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <LevelHeader dir={sort} onToggle={toggleSort} /><th className="num">Characters</th><th className="num">Cards</th><th>Progress</th>
-                  <th className="num">Due today</th><th><span className="sr-only">Review</span></th>
-                </tr>
-              </thead>
-              {(sort === 'asc' ? rows : [...rows].reverse()).map((r) => {
-                const open = !closed.has(r.number)
-                const kinds = KINDS.filter((k) => r.by_kind[k])
-                return (
-                  <tbody key={r.number} className="level-group">
-                    <tr className="level-row" onClick={rowToggle(() => toggle(r.number))}>
-                      <th scope="rowgroup">
-                        <button type="button" className="disclosure" aria-expanded={open} onClick={() => toggle(r.number)}
-                                aria-label={`Level ${r.number}: ${open ? 'hide' : 'show'} card types`}>
-                          <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron-right" size={14} /></span>
-                          Level {r.number}
-                        </button>
-                      </th>
-                      <td className="num">
-                        <b>{formatNumber(r.characters)}</b>
-                        {r.characters > 0 && <span className="tiny muted"> · {formatNumber(r.mastered)} mastered</span>}
-                        {r.words > 0 && <div className="tiny muted">{plural(r.words, L.lc('word'), L.lc('words'))}</div>}
-                      </td>
-                      <td className="num"><b>{formatNumber(r.cards_total)}</b></td>
-                      <td><Progress c={r} /></td>
-                      <td className="num">{r.due_today > 0 ? <span className="due-badge">{formatNumber(r.due_today)}</span> : <span className="muted">0</span>}</td>
-                      <td>
-                        {r.cards_total > 0 && (
-                          <div className="review-actions">
-                            <button className={`btn small${r.available > 0 ? ' primary' : ''}`} disabled={r.available === 0}
-                                    title={r.available > 0 ? `${plural(r.available, 'card')} to review now` : NOTHING}
-                                    onClick={() => startReview({ mode: 'due', level: r.number })}>Review level {r.number}</button>
-                            <button className="btn small ghost" disabled={r.available_up_to === 0}
-                                    title={r.available_up_to > 0 ? `Every level up to ${r.number}: ${plural(r.available_up_to, 'card')} now` : NOTHING}
-                                    onClick={() => startReview({ mode: 'due', up_to: r.number })}>Up to {r.number}</button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                    {open && kinds.map((k, i) => {
-                      const c = r.by_kind[k] as CardCounts
-                      return (
-                        <tr key={k} className={`kind-row${i === kinds.length - 1 ? ' last' : ''}`}>
-                          <td colSpan={2} className="kind-name">{L.kind(k)}</td>
-                          <td className="num">{formatNumber(c.cards_total)}</td>
-                          <td><Progress c={c} compact /></td>
-                          <td className="num">{c.due_today > 0 ? formatNumber(c.due_today) : <span className="muted">0</span>}</td>
-                          <td>
-                            <div className="review-actions">
-                              <button className="btn small" disabled={c.available === 0} title={c.available > 0 ? undefined : NOTHING}
-                                      onClick={() => startReview({ mode: 'due', level: r.number, kinds: k })}>Review</button>
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                    {open && kinds.length === 0 && (
-                      <tr className="kind-row last"><td className="kind-name muted" colSpan={6}>No cards</td></tr>
-                    )}
-                  </tbody>
-                )
-              })}
-            </table>
-          </div>
-        </>
-      )}
-      <div className="legend tiny">
-        <span><i className="seg-mature" /> Mature (21+ days)</span>
-        <span><i className="seg-young" /> Young</span>
-        <span><i className="seg-learning" /> Learning</span>
-        <span><i className="seg-new" /> New</span>
-        <span><i className="seg-suspended" /> Suspended</span>
-        <span><i className="seg-paused" /> Paused (needs attention)</span>
-        <span><i className="seg-locked" /> Locked ({L.lc('words')} waiting for their characters)</span>
-      </div>
+    <div className="kind-chips" aria-label={`Card kinds in level ${r.number}`}>
+      {kinds.map((k: Kind) => {
+        const p = r.by_kind[k]!.progress ?? { new: 0, learning: 0, review: 0, mastered: 0 }
+        const text = PROGRESS.map(([key, label]) => `${p[key]} ${label}`).join(', ')
+        return (
+          <span key={k} className="kind-chip" title={`${L.kind(k)}: ${text}`} aria-label={`${L.kind(k)}: ${text}`}>
+            <b>{L.kind(k)}</b>
+            {PROGRESS.map(([key]) => (
+              <span key={key} className={`kc-n st-${key}`}><span className="st-dot" aria-hidden="true" />{p[key]}</span>
+            ))}
+          </span>
+        )
+      })}
     </div>
   )
 }
 
-function Progress({ c, compact }: { c: CardCounts; compact?: boolean }) {
-  const s = c.states
-  if (c.cards_total === 0) return null
-  const parts = [
-    s.new && `${s.new} new`, s.learning && `${s.learning} learning`, s.young && `${s.young} young`, s.mature && `${s.mature} mature`,
-    s.suspended && `${s.suspended} suspended`, s.paused && `${s.paused} paused`, s.locked && `${s.locked} locked`,
-  ].filter(Boolean)
+const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', learning: 'Learning', review: 'In review', suspended: 'Suspended' }
+
+function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels }) {
+  const current = currentLevel(levels)
+  const fold = useFoldState(null, () => levels.filter((r) => r.due_today === 0 && r.number !== current).map((r) => String(r.number)))
+  const [focusKey, setFocusKey] = useState<string | null>(current != null ? `g:${current}` : null)
+  const groups: ListGroup<Item>[] = useMemo(() => levels.map((r) => ({
+    key: String(r.number),
+    label: <>Level {r.number}{r.number === current && <span className="current-tag">current</span>}</>,
+    count: r.characters,
+    rows: items.get(r.number) ?? [],
+    progress: { value: r.mastered, total: r.characters, label: `${r.mastered} of ${plural(r.characters, 'character')} mastered` },
+    extra: r.due_today > 0
+      ? <button type="button" className="btn small primary" title={`${plural(r.due_today, 'card')} due in level ${r.number} (R)`}
+                onClick={() => startReview({ mode: 'due', level: r.number })}>Review {formatNumber(r.due_today)}</button>
+      : <span className="muted tiny up-to-date">Up to date</span>,
+    summary: <KindChips r={r} L={L} />,
+    onHeaderKey: (e) => {
+      if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && r.due_today > 0) {
+        startReview({ mode: 'due', level: r.number })
+        return true
+      }
+      return false
+    },
+  })), [levels, items, current, L])
   return (
-    <div className={compact ? 'progress-cell compact' : 'progress-cell'} title={plural(c.cards_total, 'card')}>
-      <div className="stack-bar" aria-hidden="true">
-        {SEGMENTS.map((k) => (s[k] ? <span key={k} className={`seg seg-${k}`} style={{ flex: s[k] }} /> : null))}
-      </div>
-      <span className="tiny muted">{parts.join(' · ')}</span>
+    <GroupedList label="Levels" groups={groups} grouped fold={fold} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+      columns="minmax(3rem, auto) minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(0, 1fr)"
+      rowKey={(it) => (it.kind === 'character' ? `c${it.c.id}` : `w${it.w.id}`)}
+      href={(it) => (it.kind === 'character' ? `/characters/${it.c.id}` : `/words/${it.w.id}`)}
+      renderRow={(it) => (it.kind === 'character'
+        ? (
+          <>
+            <span className="cell-hanzi" lang="zh-CN">{it.c.hanzi}</span>
+            <span className="cell-main">{it.c.keyword ?? <span className="muted">no keyword</span>}</span>
+            <span className="cell-pinyin">{it.c.pinyin}</span>
+            <span className="cell-meta"><StatusChip status={it.c.status} label={statusLabel(it.c.status)} /></span>
+          </>
+        ) : (
+          <>
+            <span className="cell-hanzi" lang="zh-CN">{it.w.text}</span>
+            <span className="cell-main">{it.w.meaning}</span>
+            <span className="cell-pinyin">{it.w.pinyin}</span>
+            <span className="cell-meta">
+              <span className="meta-plain muted">{L.t('word')}</span>
+              <StatusChip status={it.w.status} label={WORD_STATUS[it.w.status] ?? it.w.status} />
+            </span>
+          </>
+        ))} />
+  )
+}
+
+export default function LevelsPage() {
+  const L = useLabels()
+  const [rows, setRows] = useState<LevelRow[] | null>(null)
+  const [chars, setChars] = useState<CharacterRow[] | null>(null)
+  const [words, setWords] = useState<Word[] | null>(null)
+  const [err, setErr] = useState('')
+  const load = useCallback(() => {
+    api.get<LevelRow[]>('/api/levels').then(setRows).catch((e) => setErr(e.message))
+    api.get<CharacterRow[]>('/api/content/characters').then(setChars).catch((e) => setErr(e.message))
+    api.get<Word[]>('/api/content/words').then(setWords).catch(() => setWords([]))
+  }, [])
+  useEffect(load, [load])
+  const items = useMemo(() => {
+    const m = new Map<number, Item[]>()
+    const push = (l: number, it: Item) => { const list = m.get(l); if (list) list.push(it); else m.set(l, [it]) }
+    for (const c of chars ?? []) push(c.level, { kind: 'character', c })
+    for (const w of words ?? []) push(w.level, { kind: 'word', w })
+    return m
+  }, [chars, words])
+
+  if (err) return <div className="page"><p className="error">{err}</p></div>
+  if (!rows || !chars || !words) return <div className="page"><p className="muted">Loading…</p></div>
+  const due = rows.reduce((s, r) => s + r.due_today, 0)
+  return (
+    <div className="page">
+      <header className="lib-head">
+        <div className="lib-title">
+          <h1>Levels</h1>
+          <p className="muted lib-line">
+            {plural(rows.length, 'level')} · {plural(due, 'card')} due. Levels are your own numbering; new cards are introduced level by level
+            unless that is switched off in Settings.
+          </p>
+        </div>
+      </header>
+      {rows.length === 0 ? (
+        <EmptyState title="No levels yet">They appear when you add or import characters.</EmptyState>
+      ) : (
+        <>
+          <details className="scope-details">
+            <summary>Review a range of levels</summary>
+            <ScopePicker levels={rows.map((r) => r.number)} />
+          </details>
+          <LevelList levels={rows} items={items} L={L} />
+          <p className="legend tiny muted">
+            {PROGRESS.map(([key, label]) => <span key={key} className={`st-${key}`}><span className="st-dot" aria-hidden="true" /> {label}</span>)}
+            <span>Mastered: in review with an interval of at least the days set in Settings.</span>
+          </p>
+        </>
+      )}
     </div>
   )
 }

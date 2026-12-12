@@ -33,9 +33,17 @@ export const SCENE_FONTS: FontChoice[] = [
   { id: 'source-serif-4', name: 'Source Serif 4', stack: `'Source Serif 4', ${SERIF}`, dir: 'source-serif-4', weights: [400, 500], licence: OFL },
 ]
 
+/** The display font: page titles and the big numbers of tiles, set by the theme, not a setting. Xuan uses
+ *  Barlow Condensed SemiBold (tabular figures); every other family keeps the UI font. Barlow has no ǐ ǒ ǖ…
+ *  (pinyin falls back letter by letter), so it is never used for pinyin or body text. */
+export const DISPLAY_FONTS: FontChoice[] = [
+  { id: 'barlow-condensed', name: 'Barlow Condensed', stack: "'Barlow Condensed', var(--font-ui)", dir: 'barlow-condensed', weights: [600], licence: OFL },
+]
+export const DISPLAY_FONT_OF_THEME: Record<string, string> = { xuan: 'barlow-condensed' }
+
 export const DEFAULT_UI_FONT = 'source-sans-3'
 export const DEFAULT_SCENE_FONT = 'same'
-export const BUNDLED_FONTS = [...UI_FONTS, ...SCENE_FONTS].filter((f) => f.dir)
+export const BUNDLED_FONTS = [...UI_FONTS, ...SCENE_FONTS, ...DISPLAY_FONTS].filter((f) => f.dir)
 
 /** The font variables. A box that sets its own data-ui-font / data-scene-font (a font option, the preview)
  *  gets its own values; it must also set font-family: var(--font-ui), as an inherited font-family is fixed. */
@@ -43,8 +51,10 @@ export function fontCss(): string {
   const ui = (f: FontChoice) => `[data-ui-font='${f.id}'] { --font-ui: ${f.stack}; }`
   const scene = (f: FontChoice) => `[data-scene-font='${f.id}'] { --font-scene: ${f.stack}; }`
   return [
-    `:root { --font-ui: ${UI_FONTS[0].stack}; --font-scene: var(--font-ui); --font-hanzi: ${HANZI_STACK}; }`,
+    `:root { --font-ui: ${UI_FONTS[0].stack}; --font-scene: var(--font-ui); --font-hanzi: ${HANZI_STACK}; --font-display: var(--font-ui); }`,
     ...UI_FONTS.map(ui),
     ...SCENE_FONTS.map(scene),
+    ...Object.entries(DISPLAY_FONT_OF_THEME).map(([theme, id]) =>
+      `[data-theme='${theme}'] { --font-display: ${DISPLAY_FONTS.find((f) => f.id === id)!.stack}; }`),
   ].join('\n')
 }

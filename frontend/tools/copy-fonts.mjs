@@ -18,6 +18,8 @@ const FAMILIES = [
   { dir: 'ibm-plex-sans', family: 'IBM Plex Sans', weights: [400, 500, 700] },
   { dir: 'literata', family: 'Literata', weights: [400, 500] },
   { dir: 'source-serif-4', family: 'Source Serif 4', weights: [400, 500] },
+  // the display font of the Xuan theme (page titles and big numbers only: it lacks ǐ ǒ ǖ…, never use it for pinyin)
+  { dir: 'barlow-condensed', family: 'Barlow Condensed', weights: [600] },
 ]
 const SUBSETS = ['latin', 'latin-ext']
 

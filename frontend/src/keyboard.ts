@@ -1,0 +1,44 @@
+/* Global shortcuts: G then a letter goes to a page, [ folds the sidebar, / or Ctrl/Cmd+K opens search.
+   None of them act while typing in a field, inside a dialog, or during a review. */
+
+/** True when keys belong to what has focus: a field, an editable area or an open dialog. */
+export function typing(e: KeyboardEvent): boolean {
+  const el = e.target as HTMLElement | null
+  if (el?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return true
+  return !!document.querySelector('[aria-modal="true"]')
+}
+
+export interface ShortcutHandlers {
+  go: (key: string) => boolean
+  toggleSidebar: () => void
+  openSearch: () => void
+  /** no shortcuts at all (the review page) */
+  disabled: () => boolean
+}
+
+/** Installs the shortcuts; returns the cleanup. */
+export function installShortcuts(h: ShortcutHandlers): () => void {
+  let pendingG = 0
+  const on = (e: KeyboardEvent) => {
+    if (h.disabled() || e.defaultPrevented) return
+    const mod = e.ctrlKey || e.metaKey
+    if (mod && !e.altKey && e.key.toLowerCase() === 'k') {
+      if (document.querySelector('[aria-modal="true"]')) return
+      e.preventDefault()
+      h.openSearch()
+      return
+    }
+    if (mod || e.altKey || typing(e)) return
+    if (pendingG && Date.now() - pendingG < 1500) {
+      pendingG = 0
+      if (h.go(e.key.toLowerCase())) e.preventDefault()
+      return
+    }
+    pendingG = 0
+    if (e.key === 'g' || e.key === 'G') { pendingG = Date.now(); return }
+    if (e.key === '/') { e.preventDefault(); h.openSearch(); return }
+    if (e.key === '[') { e.preventDefault(); h.toggleSidebar() }
+  }
+  window.addEventListener('keydown', on)
+  return () => window.removeEventListener('keydown', on)
+}

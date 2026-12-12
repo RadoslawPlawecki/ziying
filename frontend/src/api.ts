@@ -82,11 +82,15 @@ export interface CharacterRow {
   lesson_order: number | null; missing: string[]; guest: string | null; place: string | null; spot: string | null
   audio_count: number; has_gif: number; objects: string | null
   guest_id: number | null; place_id: number | null; guest_name: string | null; place_name: string | null
+  /** the ids of its objects, comma-separated in scene order */
+  object_ids: string | null
   status: 'attention' | 'suspended' | 'mastered' | 'learning' | 'new' | 'review'
 }
 
 export interface CardCounts {
   cards_total: number
+  /** the Levels page's chips: review = in review below the mastered interval */
+  progress?: { new: number; learning: number; review: number; mastered: number }
   states: { new: number; learning: number; young: number; mature: number; suspended: number; paused: number; locked?: number }
   due_today: number
   /** Cards a review session would offer now: due and learning cards, plus new cards within today's limits. */
@@ -118,6 +122,8 @@ export interface AppSettings {
   ui_font: string
   scene_font: string
   background_patterns: 'on' | 'subtle' | 'off'
+  /** the Library section of the sidebar is unfolded */
+  sidebar_library_open: boolean
   day_start_hour: number
   mastered_interval_days: number
   autoplay_audio: boolean
@@ -255,6 +261,23 @@ export interface Dashboard {
   activity: { days: number; answers: number; recall: number | null; median_think_ms: number | null }
   by_kind: Partial<Record<Kind, { total: number; due: number; new: number }>>
   levels: number[]
+  /** the last 7 study days and the 7 before (previous is null when nothing was reviewed in them) */
+  week: { current: WeekStats; previous: WeekStats | null }
+  /** the lowest level with a character not mastered yet */
+  current_level: { level: number; characters: number; mastered: number } | null
+}
+
+export interface WeekStats {
+  reviews: number; recall: number | null; median_think_ms: number | null; per_active_day: number | null
+  active_days: number; points: number; mastered: number
+}
+
+export interface About { version: string; repository_url: string | null }
+export type SearchKind = 'character' | 'word' | 'guest' | 'place' | 'object'
+export interface SearchItem { id: number; key: string; name: string | null; pinyin: string | null; level: number | null }
+export interface SearchGroup { kind: SearchKind; total: number; items: SearchItem[] }
+export interface SidebarCounts {
+  due: number; characters: number; words: number; guests: number; places: number; objects: number; attention: number
 }
 
 export interface NeedsAttention {

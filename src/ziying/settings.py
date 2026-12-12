@@ -21,8 +21,9 @@ DEFAULTS: dict[str, Any] = {
     # appearance: the mode (light, dark or following the system) and, apart from it, the theme family used
     # when the mode resolves to light and the one used when it resolves to dark (frontend/src/theme/themes.ts)
     "appearance_mode": "system",  # light | dark | system
-    "light_theme": "sky",
-    "dark_theme": "dunhuang",
+    "light_theme": "xuan",  # Xuan paper 宣纸
+    "dark_theme": "xuan",  # Ink night 墨夜
+    "sidebar_library_open": True,  # the Library section of the sidebar is unfolded
     "ui_font": "source-sans-3",  # font of the interface, bundled with the app (or the system's), see UI_FONTS
     "scene_font": "same",  # font of the scene text: the UI font or a bundled serif, see SCENE_FONTS
     "background_patterns": "on",  # the decorative theme patterns: on | subtle (half as strong) | off
@@ -38,7 +39,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 MODES = ("light", "dark", "system")
-THEMES = ("focus", "sky", "ink", "dunhuang", "porcelain", "classic")  # the ids of frontend/src/theme/themes.ts
+THEMES = ("xuan", "focus", "sky", "ink", "dunhuang", "porcelain", "classic")  # the ids of frontend/src/theme/themes.ts
 UI_FONTS = ("source-sans-3", "inter", "ibm-plex-sans", "system")  # each has every pinyin tone letter
 SCENE_FONTS = ("same", "literata", "source-serif-4")  # the ids of frontend/src/theme/fonts.ts
 PATTERNS = ("on", "subtle", "off")
@@ -51,7 +52,8 @@ INT_SETTINGS = ("new_per_day", "new_words_per_day", "day_start_hour", "mastered_
 REMOVED = ("reviews_per_day", "daily_goal")
 log = logging.getLogger(__name__)
 _logged: set[tuple[str, str]] = set()
-BOOL_SETTINGS = ("introduce_lowest_level_first", "autoplay_audio", "autoplay_gif", "loop_gif", "rating_sounds")
+BOOL_SETTINGS = ("introduce_lowest_level_first", "autoplay_audio", "autoplay_gif", "loop_gif", "rating_sounds",
+                 "sidebar_library_open")
 
 
 def category_label(settings: dict[str, Any], category: str | None) -> str | None:
@@ -120,6 +122,17 @@ def migrate_appearance(conn: sqlite3.Connection) -> None:
         conn.execute("DELETE FROM setting WHERE key = 'ui_font'")
     for key, value in appearance_from_old(rows.get("theme"), old_font).items():
         conn.execute("INSERT OR REPLACE INTO setting(key, value_json) VALUES (?, ?)", (key, json.dumps(value)))
+
+
+# The default themes before v0.6. A stored value equal to them counts as unset: it moves to the new default.
+OLD_DEFAULT_THEMES = {"light_theme": "sky", "dark_theme": "dunhuang"}
+
+
+def migrate_default_themes(conn: sqlite3.Connection) -> None:
+    """v0.5 -> v0.6, once (schema v9): drop a stored light or dark theme equal to the old default, so it
+    follows the new default (Xuan); any other choice stays."""
+    for key, value in OLD_DEFAULT_THEMES.items():
+        conn.execute("DELETE FROM setting WHERE key = ? AND value_json = ?", (key, json.dumps(value)))
 
 
 def update_settings(conn: sqlite3.Connection, patch: dict[str, Any]) -> dict[str, Any]:

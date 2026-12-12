@@ -359,6 +359,58 @@ def lookup(conn: sqlite3.Connection, kind: str, q: str, limit: int = 12) -> list
     return scored[:limit]
 
 
+SEARCH_GROUPS = ("character", "word", "guest", "place", "object")
+
+
+def _search_text(q: str) -> str:
+    """The query folded for matching: no case, no tone marks, and no tone numbers after letters ('fei1' -> 'fei')."""
+    fq = fold(q)
+    return re.sub(r"(?<=[a-zü])[1-5]", "", fq) if re.search(r"[a-zü]", fq) else fq
+
+
+def search(conn: sqlite3.Connection, q: str, per_group: int = 5) -> list[dict[str, Any]]:
+    """The global search: characters (hanzi, keyword, pinyin with or without tones), words, guests, places and
+    objects, ranked like the pickers (exact, prefix, substring), at most `per_group` of each kind. Groups
+    without a match are left out; an empty query finds nothing."""
+    fq = _search_text(q)
+    if not fq:
+        return []
+
+    def rank(*fields: str | None) -> int | None:
+        best = None
+        for i, f in enumerate(fields):
+            if not f:
+                continue
+            ff = _search_text(f)
+            ff_joined = ff.replace(" ", "")
+            r = 0 if fq in (ff, ff_joined) else 2 if ff.startswith(fq) or ff_joined.startswith(fq) else 3 if fq in ff or fq in ff_joined else None
+            if r is not None:
+                r = r * 10 + i  # earlier fields first: the hanzi before the keyword before the pinyin
+                best = r if best is None else min(best, r)
+        return best
+
+    sources = {
+        "character": ("SELECT id, hanzi AS k, keyword AS n, pinyin AS p, level FROM character", ("k", "n", "p")),
+        "word": ("SELECT id, text AS k, meaning AS n, pinyin AS p, level FROM word", ("k", "n", "p")),
+        "guest": ("SELECT id, initial AS k, name AS n, NULL AS p, level FROM guest", ("k", "n")),
+        "place": ("SELECT id, final AS k, name AS n, NULL AS p, level FROM place", ("k", "n")),
+        "object": ("SELECT id, glyph AS k, meaning AS n, NULL AS p, level FROM object", ("k", "n")),
+    }
+    out = []
+    for kind in SEARCH_GROUPS:
+        sql, cols = sources[kind]
+        hits = []
+        for r in conn.execute(sql):
+            score = rank(*(r[c] for c in cols))
+            if score is not None:
+                hits.append((score, fold(r["k"]), r["id"], {"id": r["id"], "key": r["k"], "name": r["n"], "pinyin": r["p"],
+                                                           "level": r["level"]}))
+        hits.sort(key=lambda h: h[:3])
+        if hits:
+            out.append({"kind": kind, "total": len(hits), "items": [h[3] for h in hits[:per_group]]})
+    return out
+
+
 # --------------------------------------------------------------------------- reads
 def guest_row(conn: sqlite3.Connection, guest_id: int | None, settings: dict[str, Any] | None = None) -> dict[str, Any] | None:
     if not guest_id:

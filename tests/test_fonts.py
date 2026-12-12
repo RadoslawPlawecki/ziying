@@ -13,8 +13,11 @@ FONTS = ROOT / "frontend" / "src" / "assets" / "fonts"
 PINYIN = "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜü"
 FAMILIES = {  # folder -> weights, as in frontend/src/theme/fonts.ts
     "source-sans-3": (400, 500, 700), "inter": (400, 500, 700), "ibm-plex-sans": (400, 500, 700),
-    "literata": (400, 500), "source-serif-4": (400, 500),
+    "literata": (400, 500), "source-serif-4": (400, 500), "barlow-condensed": (600,),
 }
+# the display font of the Xuan theme: page titles and big numbers only. It lacks ǐ ǒ ǖ…, so it is never a UI or
+# scene font (which show pinyin); the registry lists it apart, in DISPLAY_FONTS
+DISPLAY_ONLY = {"barlow-condensed"}
 
 
 def cmap(path: Path) -> set[int]:
@@ -24,11 +27,13 @@ def cmap(path: Path) -> set[int]:
 def test_the_registry_lists_these_families():
     ts = (ROOT / "frontend" / "src" / "theme" / "fonts.ts").read_text(encoding="utf-8")
     listed = dict(re.findall(r"dir: '([\w-]+)', weights: \[([\d, ]+)\]", ts))
+    display = ts[ts.index("export const DISPLAY_FONTS"):ts.index("export const DISPLAY_FONT_OF_THEME")]
+    assert set(re.findall(r"dir: '([\w-]+)'", display)) == DISPLAY_ONLY
     assert {k: tuple(int(w) for w in v.split(",")) for k, v in listed.items()} == FAMILIES
     assert {p.name for p in FONTS.iterdir() if p.is_dir()} == set(FAMILIES)
 
 
-@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("family", sorted(set(FAMILIES) - DISPLAY_ONLY))
 def test_every_weight_has_every_pinyin_letter(family):
     for weight in FAMILIES[family]:
         files = sorted((FONTS / family).glob(f"{family}-latin*-{weight}-normal.woff2"))

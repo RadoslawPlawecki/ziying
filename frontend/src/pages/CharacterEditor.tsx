@@ -263,7 +263,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
       setAuto([])
       try { window.localStorage?.setItem(LAST_LEVEL, String(saved.level)) } catch { /* private mode */ }
       showToast({ ...savedMessage(saved, id === null), link: { label: 'Open', href: `#/characters/${saved.id}` } })
-      if (then === 'close') navigate('/characters')
+      if (then === 'close') navigate('/library/characters')
       else if (id === null) blank()
       else navigate('/characters/new')
     } catch (e) {
@@ -303,7 +303,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   return (
     <div className="page editor-page">
-      <BackLink href="#/characters">Characters</BackLink>
+      <BackLink href="#/library/characters">Characters</BackLink>
       <div className="editor-head">
         <h1>{id === null ? 'New character' : <>Edit <span className="hanzi-title" lang="zh-CN">{ch?.hanzi}</span></>}</h1>
         {ch && <span className="muted">Level {ch.level}</span>}
@@ -503,7 +503,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
       {deleting && ch && (
         <DeleteDialog what={ch.hanzi} keyText={ch.hanzi} suspended={allSuspended} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/characters/${ch.id}/suspend`, { suspended: true }); reloadCards() }}
-                      onDelete={async () => { await api.del(`/api/content/characters/${ch.id}`); navigate('/characters') }} />
+                      onDelete={async () => { await api.del(`/api/content/characters/${ch.id}`); navigate('/library/characters') }} />
       )}
     </div>
   )

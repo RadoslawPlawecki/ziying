@@ -2,14 +2,17 @@
    every character in it exists and has been introduced (or the rule chosen in Settings). */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, type Word, type WordChip, type WordDictEntry, type WordPreview, type WordStatus } from '../api'
-import CardsNav, { TabIntro } from '../components/CardsNav'
+import { refreshCounts } from '../App'
 import EmptyState from '../components/EmptyState'
-import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
-import { BackLink } from '../components/Icon'
+import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
+import Icon, { BackLink } from '../components/Icon'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
-import { AddField, LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useAddRow, useHighlight, useLevelSort } from '../components/ListTools'
+import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
+import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
+import { AddField, useAddRow } from '../components/ListTools'
+import { compare, matches, useFoldState, useListView } from '../listState'
 import { showToast } from '../components/Toast'
-import { formatDate, plural } from '../format'
+import { formatDate } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
 
@@ -41,35 +44,29 @@ export function CharChips({ chars, compact }: { chars: WordChip[]; compact?: boo
 }
 
 function WordStatusPill({ w }: { w: Word }) {
-  return (
-    <span className={`status status-${w.status === 'locked' ? 'attention' : w.status}`} title={w.locked ? `${w.reason}. ${w.hint}` : undefined}>
-      {statusLabel(w.status)}
-    </span>
-  )
+  return <StatusChip status={w.status} label={statusLabel(w.status)} title={w.locked ? `${w.reason}. ${w.hint}` : undefined} />
 }
 
 // ------------------------------------------------------------------------ list
-export default function WordsPage() {
+const FILTER_KEYS = ['level', 'status', 'missing']
+const DEFAULTS = { group: 'level', sort: 'level' }
+const STATUS_ORDER: WordStatus[] = ['learning', 'review', 'new', 'locked', 'suspended']
+
+export default function WordsPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
   const [rows, setRows] = useState<Word[] | null>(null)
   const [err, setErr] = useState('')
-  const [q, setQ] = useState('')
-  const [level, setLevel] = useState('')
-  const [status, setStatus] = useState('')
-  const [missingOnly, setMissingOnly] = useState('')
-  const [groupBy, setGroupBy] = useState<GroupBy>('level')
-  const folded = useFolded()
-  const [deleting, setDeleting] = useState<Word | null>(null)
-  const [sort, setSort, toggleSort] = useLevelSort('words')
-  const hl = useHighlight(rows !== null)
+  const [view, setView] = useListView('/library/words', params, FILTER_KEYS, DEFAULTS)
+  const fold = useFoldState(`words-${view.group}`)
+  const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Word[]>('/api/content/words').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
   const add = useAddRow({ text: '', pinyin: '', meaning: '', level: '' }, {
     toast: (w: Word) => `${L.t('word')} ${w.text} ${w.meaning} added`,
     link: (w: Word) => ({ label: 'Open', href: `#/words/${w.id}` }),
     undo: (w: Word) => api.del(`/api/content/words/${w.id}`),
-    onAdded: (w: Word) => { setQ(''); setLevel(''); setStatus(''); setMissingOnly(''); hl.flash(w.id); load() },
-    onUndone: () => load(),
+    onAdded: (w: Word) => { setView({ q: '', filters: {} }); setFocusKey(`r:${w.id}`); load(); refreshCounts() },
+    onUndone: () => { load(); refreshCounts() },
   })
   const create = () => add.submit((v) => api.post<Word>('/api/content/words', { ...v, text: v.text.trim(), level: v.level ? Number(v.level) : null }))
   // like the word editor: a single dictionary entry fills pinyin and meaning, where they are empty or were filled before
@@ -89,27 +86,44 @@ export default function WordsPage() {
     return () => window.clearTimeout(t)
   }, [add.values.text]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!rows) return <div className="page"><CardsNav current="/words" /><p className={err ? 'error' : 'muted'}>{err || 'Loading…'}</p></div>
-  const needle = q.trim().toLowerCase()
-  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  const shown = rows.filter((w) =>
-    (!needle || w.text.includes(q.trim()) || fold(w.pinyin).includes(fold(needle)) || w.meaning.toLowerCase().includes(needle))
-    && (!level || String(w.level) === level)
-    && (!status || w.status === status)
-    && (!missingOnly || (missingOnly === 'yes') === w.chars.some((c) => c.missing)))
-  const active = [q, level, status, missingOnly].filter((v) => v.trim()).length
-  const groups: Group<Word>[] = groupBy === 'level'
-    ? sortLevelGroups(byLevel(shown, (w) => w.level), sort)
-    : [{ key: 'all', title: '', rows: sortByLevel(shown, (w) => w.level, sort) }]
+  const fields: FilterField[] = useMemo(() => [
+    levelField(rows ?? [], (w) => w.level),
+    { key: 'status', label: 'Status', values: STATUS.map(([k, l]) => [k, l] as [string, string]) },
+    { key: 'missing', label: 'Characters', values: [['yes', 'Has missing characters'], ['no', 'All characters known']] },
+  ], [rows])
+  const f = view.filters
+  const shown = useMemo(() => (rows ?? []).filter((w) =>
+    matches(view.q, [w.text, w.pinyin, w.meaning])
+    && levelPasses(f.level, w.level)
+    && (!f.status || w.status === f.status)
+    && (!f.missing || (f.missing === 'yes') === w.chars.some((c) => c.missing))), [rows, view.q, f])
+  const sorted = useMemo(() => {
+    const key: Record<string, (w: Word) => unknown> = {
+      level: (w) => w.level * 100000 + (w.lesson_order ?? 99999), pinyin: (w) => w.pinyin, meaning: (w) => w.meaning,
+      due: (w) => (w.card?.due_at && !w.locked ? w.card.due_at : null), status: (w) => STATUS_ORDER.indexOf(w.status),
+    }
+    const k = key[view.sort] ?? key.level
+    return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
+  }, [shown, view.sort, view.dir])
+  const groups: ListGroup<Word>[] = useMemo(() => {
+    if (view.group === 'level') return groupRows(sorted, (w) => String(w.level), (k) => `Level ${k}`, levelOrder(view.sort === 'level' ? view.dir : 'asc'))
+    if (view.group === 'status') return groupRows(sorted, (w) => w.status, (k) => statusLabel(k as WordStatus), (a, b) => STATUS_ORDER.indexOf(a as WordStatus) - STATUS_ORDER.indexOf(b as WordStatus))
+    return [{ key: 'all', label: '', count: sorted.length, rows: sorted }]
+  }, [sorted, view.group, view.sort, view.dir])
 
   return (
     <div className="page">
-      <CardsNav current="/words" />
-      <TabIntro actions={<a className="btn primary" href="#/words/new">New {L.lc('word')}</a>}>
-        {L.t('words')} of two or more characters, with one {L.kind('word_read')} card each. A {L.lc('word')} stays locked
-        until every character in it is in your characters and has been introduced.
-      </TabIntro>
+      <LibraryHeader title={L.t('words')}
+        line={<>{L.t('words')} of two or more characters, one {L.kind('word_read')} card each; locked until every character in it has been introduced.</>}
+        primary={<a className="btn primary" href="#/words/new"><Icon name="plus" />New {L.lc('word')}</a>} />
       {err && <p className="error">{err}</p>}
+      {rows && rows.length > 0 && (
+        <ListToolbar view={view} setView={setView} fields={fields}
+          groups={[{ id: 'none', label: 'None' }, { id: 'level', label: 'Level' }, { id: 'status', label: 'Status' }]}
+          sorts={[{ id: 'level', label: 'Level and lesson order' }, { id: 'pinyin', label: 'Pinyin' }, { id: 'meaning', label: 'Meaning' }, { id: 'due', label: 'Due' }, { id: 'status', label: 'Status' }]}
+          shown={shown.length} total={rows.length} noun={L.lc('word')} nouns={L.lc('words')} placeholder={`Search ${L.lc('word')}, pinyin or meaning…`}
+          onFold={(all) => fold.setAll(all ? groups.map((x) => x.key) : [])} allFolded={groups.every((x) => !fold.isOpen(x.key))} />
+      )}
       <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add a ${L.lc('word')}`}>
         <AddField name="text" error={add.errors.text}>
           <input ref={add.first} {...add.input('text', L.t('word'))} className="glyph" lang="zh-CN" placeholder={`${L.t('word')} (人口)`}
@@ -124,89 +138,33 @@ export default function WordsPage() {
         <AddField name="level" error={add.errors.level} className="narrow">
           <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
         </AddField>
-        <button className="btn primary" disabled={add.busy || [...add.values.text.trim()].length < 2 || !add.values.pinyin.trim() || !add.values.meaning.trim() || !add.values.level}>
+        <button className="btn" disabled={add.busy || [...add.values.text.trim()].length < 2 || !add.values.pinyin.trim() || !add.values.meaning.trim() || !add.values.level}>
           Add {L.lc('word')}
         </button>
         {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
-      <div className="filters" role="search" aria-label={`Filter ${L.lc('words')}`}>
-        <input type="search" className="filter-search" aria-label={`Search ${L.lc('words')}`} placeholder={`Search ${L.lc('word')}, pinyin or meaning…`}
-               value={q} onChange={(e) => setQ(e.target.value)} />
-        <label>Level<input inputMode="numeric" value={level} onChange={(e) => setLevel(e.target.value.replace(/\D/g, ''))} placeholder="Any" /></label>
-        <label>Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">Any</option>
-            {STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
-        <label>Missing characters
-          <select value={missingOnly} onChange={(e) => setMissingOnly(e.target.value)}>
-            <option value="">Any</option>
-            <option value="yes">Has missing characters</option>
-            <option value="no">All characters known</option>
-          </select>
-        </label>
-        <div className="filter-summary">
-          <span className="muted">{shown.length === rows.length ? plural(rows.length, L.lc('word'), L.lc('words')) : `${shown.length} of ${plural(rows.length, L.lc('word'), L.lc('words'))}`}</span>
-          {active > 0 && <button type="button" className="btn small ghost" onClick={() => { setQ(''); setLevel(''); setStatus(''); setMissingOnly('') }}>
-            Clear {active > 1 ? `${active} filters` : 'filter'}</button>}
-        </div>
-      </div>
-      <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'None']]} />
-        <LevelSortSelect value={sort} onChange={setSort} />
-        {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
-      </div>
-      {rows.length === 0 && <EmptyState title={`No ${L.lc('words')} yet`}><a href="#/words/new">Add the first one</a>, or import a words.csv.</EmptyState>}
-      {rows.length > 0 && shown.length === 0 && <p className="muted">No {L.lc('words')} match these filters.</p>}
+      {!rows && !err && <p className="muted">Loading…</p>}
+      {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('words')} yet`}><a href="#/words/new">Add the first one</a>, or import a words.csv.</EmptyState>}
+      {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('words')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
-        <div className="table-scroll">
-          <table className="data-table words-table">
-            <colgroup>
-              <col className="w-word" /><col className="w-pinyin" /><col /><col className="w-level" /><col className="w-chars" />
-              <col className="w-status" /><col className="w-due" /><col className="w-actions" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>{L.t('word')}</th><th>Pinyin</th><th>Meaning</th><LevelHeader dir={sort} onToggle={toggleSort} /><th>Characters</th><th>Status</th><th>Due</th>
-                <th><span className="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            {groups.map((grp) => (
-              <tbody key={`${groupBy}-${grp.key}`} className="group">
-                {groupBy !== 'none' && <GroupHeaderRow title={grp.title} n={grp.rows.length} cols={8} open={folded.isOpen(grp.key)} onToggle={() => folded.toggle(grp.key)} />}
-                {folded.isOpen(grp.key) && grp.rows.map((w) => (
-                  <tr key={w.id} ref={hl.ref(w.id)} className={[w.card?.suspended ? 'is-suspended' : '', hl.cls(w.id)].filter(Boolean).join(' ') || undefined}>
-                    <td className="hanzi-cell word-cell" lang="zh-CN"><a href={`#/words/${w.id}`}>{w.text}</a></td>
-                    <td>{w.pinyin}</td>
-                    <td>{w.meaning}</td>
-                    <td className="num">{w.level}</td>
-                    <td><CharChips chars={w.chars} compact /></td>
-                    <td>
-                      <WordStatusPill w={w} />
-                      {w.locked && <div className="tiny muted lock-reason">{w.reason}</div>}
-                    </td>
-                    <td className="muted">{w.card?.due_at && !w.locked ? formatDate(w.card.due_at) : '—'}</td>
-                    <td>
-                      <div className="row-actions">
-                        <SuspendButton entity="words" id={w.id} suspended={!!w.card?.suspended} onDone={load} small />
-                        <MoreMenu label={`More actions for ${w.text}`}>
-                          <DeleteMenuItem onClick={() => setDeleting(w)} />
-                        </MoreMenu>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            ))}
-          </table>
-        </div>
-      )}
-      {deleting && (
-        <DeleteDialog what={`${L.lc('word')} ${deleting.text}`} keyText={deleting.text} suspended={!!deleting.card?.suspended}
-                      onClose={() => setDeleting(null)}
-                      onSuspend={async () => { await api.post(`/api/content/words/${deleting.id}/suspend`, { suspended: true }); load() }}
-                      onDelete={async () => { await api.del(`/api/content/words/${deleting.id}`); load() }} />
+        <GroupedList label={L.t('words')} groups={groups} grouped={view.group !== 'none'} fold={fold}
+          columns="minmax(4.5rem, auto) minmax(8rem, 1.3fr) minmax(6rem, 1fr) minmax(0, 1.6fr)" focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          rowKey={(w) => w.id} href={(w) => `/words/${w.id}`} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
+          renderRow={(w) => {
+            const missing = w.chars.filter((c) => c.missing).length
+            return (
+              <>
+                <span className="cell-hanzi" lang="zh-CN">{w.text}</span>
+                <span className="cell-main">{w.meaning}</span>
+                <span className="cell-pinyin">{w.pinyin}</span>
+                <span className="cell-meta">
+                  {missing > 0 && <span className="meta-plain warn-text">{missing} missing</span>}
+                  {w.card?.due_at && !w.locked && <span className="meta-plain muted">Due {formatDate(w.card.due_at)}</span>}
+                  <WordStatusPill w={w} />
+                </span>
+              </>
+            )
+          }} />
       )}
     </div>
   )
@@ -314,7 +272,7 @@ export function WordEditor({ id }: { id: number | null }) {
         detail: saved.locked ? `Locked for now. ${saved.reason}. ${saved.hint}` : id === null ? 'Its card is ready for review.' : 'The changes show from its next review.',
         link: { label: 'Open', href: `#/words/${saved.id}` },
       })
-      if (then === 'close') navigate('/words')
+      if (then === 'close') navigate('/library/words')
       else if (id === null) { setForm({ ...EMPTY, level: form.level }); setPicked(null); setAuto([]); setDict(null); textInput.current?.focus() }
       else navigate('/words/new')
     } catch (e) {
@@ -328,7 +286,7 @@ export function WordEditor({ id }: { id: number | null }) {
       const mod = e.ctrlKey || e.metaKey
       if (mod && e.key === 'Enter') { e.preventDefault(); saveRef.current('next') }
       else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveRef.current('close') }
-      else if (e.key === 'Escape' && !deleting) navigate('/words')
+      else if (e.key === 'Escape' && !deleting) navigate('/library/words')
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
@@ -340,7 +298,7 @@ export function WordEditor({ id }: { id: number | null }) {
 
   return (
     <div className="page narrow">
-      <BackLink href="#/words">{L.t('words')}</BackLink>
+      <BackLink href="#/library/words">{L.t('words')}</BackLink>
       <h1>{id === null ? `New ${L.lc('word')}` : <>Edit <span className="hanzi-title" lang="zh-CN">{w?.text}</span></>}</h1>
       {err && <p className="error">{err}</p>}
       <form className="form-section" onSubmit={(e) => { e.preventDefault(); save('close') }}>
@@ -419,7 +377,7 @@ export function WordEditor({ id }: { id: number | null }) {
       {deleting && w && (
         <DeleteDialog what={`${L.lc('word')} ${w.text}`} keyText={w.text} suspended={!!w.card?.suspended} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/words/${w.id}/suspend`, { suspended: true }); load() }}
-                      onDelete={async () => { await api.del(`/api/content/words/${w.id}`); navigate('/words') }} />
+                      onDelete={async () => { await api.del(`/api/content/words/${w.id}`); navigate('/library/words') }} />
       )}
     </div>
   )

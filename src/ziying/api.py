@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, backup, cedict, content, db, importer, labels, pronounce, resources, reviews
+from . import __version__, about, backup, cedict, content, db, importer, labels, pronounce, resources, reviews
 from .scheduler import DEFAULT_PARAMS, PARAM_DOCS, available
 from .settings import category_labels, get_settings, update_settings
 
@@ -255,6 +255,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             "ch.stroke_gif_path IS NOT NULL AS has_gif, "
             "(SELECT group_concat(o.glyph, ' ') FROM (SELECT o.glyph FROM character_object co JOIN object o ON o.id = co.object_id "
             "  WHERE co.character_id = ch.id ORDER BY co.position) o) AS objects, "
+            "(SELECT group_concat(co.object_id, ',') FROM (SELECT object_id FROM character_object co "
+            "  WHERE co.character_id = ch.id ORDER BY co.position) co) AS object_ids, "
             "CASE WHEN ch.missing IS NOT NULL THEN 'attention' "
             f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {active}) THEN 'suspended' "
             "  WHEN EXISTS (SELECT 1 FROM mastery m WHERE m.character_id = ch.id) THEN 'mastered' "
@@ -357,6 +359,21 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return cedict.lookup_word(resources.cedict_db(), "".join(text.split()))
 
     # ------------------------------------------------------------------ pickers, spots
+    @app.get("/api/about")
+    def about_get():
+        """The version and the repository URL from pyproject.toml (None when it is not set)."""
+        return about.about()
+
+    @app.get("/api/search")
+    def search(q: str = "", conn=Depends(get_conn)):
+        """The global search: up to 5 matches per kind (character, word, guest, place, object)."""
+        return {"q": q, "groups": content.search(conn, q)}
+
+    @app.get("/api/sidebar")
+    def sidebar(conn=Depends(get_conn)):
+        """The counts beside the sidebar items."""
+        return reviews.sidebar_counts(conn, now())
+
     @app.get("/api/lookup")
     def lookup(type: str, q: str = "", limit: int = 12, conn=Depends(get_conn)):
         return content.lookup(conn, type, q, limit)

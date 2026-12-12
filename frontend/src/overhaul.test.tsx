@@ -1,0 +1,272 @@
+// The v0.6 interface: routes and titles, the address-kept list view, the toolbar, the grouped list (keys,
+// folding, virtualisation), global search, shortcuts, the sidebar's source link, Levels and the brush ring.
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CharacterRow, LevelRow } from './api'
+import { installShortcuts } from './keyboard'
+import { compare, matches, viewFromParams, viewToQuery } from './listState'
+import { activeItem, documentTitle, redirectOf } from './nav'
+import { SettingsProvider } from './settings'
+import { mockFetch, testSettings, tick } from './testUtils'
+
+const t = (k: string) => ({ words: 'Words', guests: 'Guests', places: 'Places', objects: 'Objects' } as Record<string, string>)[k] ?? k
+
+function char(id: number, hanzi: string, over: Partial<CharacterRow> = {}): CharacterRow {
+  return {
+    id, hanzi, keyword: `kw${id}`, pinyin: `pin${id}`, tone: 1, level: 1, lesson_order: id, missing: [], guest: null, place: null, spot: null,
+    audio_count: 0, has_gif: 0, objects: null, object_ids: null, guest_id: null, place_id: null, guest_name: null, place_name: null, status: 'new', ...over,
+  }
+}
+
+async function show(node: React.ReactNode) {
+  render(<SettingsProvider initial={testSettings()}>{node}</SettingsProvider>)
+  await act(async () => { await tick() })
+}
+
+beforeEach(() => { window.localStorage.clear(); window.history.replaceState(null, '', '#/') })
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+describe('routes and titles', () => {
+  it('old Cards addresses move to the library, with their query', () => {
+    expect(redirectOf('/cards')).toBe('/library/characters')
+    expect(redirectOf('/guests')).toBe('/library/guests')
+    expect(redirectOf('/characters')).toBe('/library/characters')
+    expect(redirectOf('/characters/3')).toBeNull() // editors keep their address
+    expect(redirectOf('/library/words')).toBeNull()
+  })
+  it('editors belong to their library item; titles name the page', () => {
+    expect(activeItem('/characters/5')).toBe('characters')
+    expect(activeItem('/library/places')).toBe('places')
+    expect(activeItem('/summary/3')).toBe('dashboard')
+    expect(documentTitle('/', t)).toBe('Zìyǐng 字影')
+    expect(documentTitle('/library/characters', t)).toBe('Characters · Zìyǐng')
+    expect(documentTitle('/levels', t)).toBe('Levels · Zìyǐng')
+  })
+})
+
+describe('the list view in the address', () => {
+  const d = { group: 'level', sort: 'level' }
+  it('round-trips, leaving defaults out', () => {
+    const v = viewFromParams(new URLSearchParams('level=3&tone=2&sort=pinyin&dir=desc&cols=keyword,status&q=ma'), ['level', 'tone'], d)
+    expect(v).toEqual({ q: 'ma', filters: { level: '3', tone: '2' }, group: 'level', sort: 'pinyin', dir: 'desc', cols: ['keyword', 'status'] })
+    expect(viewToQuery(v, d)).toBe('q=ma&level=3&tone=2&sort=pinyin&dir=desc&cols=keyword%2Cstatus')
+    expect(viewToQuery({ ...v, q: '', filters: {}, sort: 'level', dir: 'asc', cols: null }, d)).toBe('')
+  })
+  it('search ignores tone marks and tone digits; sorting keeps empty values last', () => {
+    expect(matches('ma3', ['mǎ'])).toBe(true)
+    expect(matches('ren xyz', ['rénkǒu population'])).toBe(false)
+    expect(matches('ren pop', ['rénkǒu', 'population'])).toBe(true)
+    expect([3, null, 1].sort((a, b) => compare(a, b, 'desc'))).toEqual([3, 1, null])
+  })
+})
+
+describe('the characters list', () => {
+  const rows = [char(1, '一', { tone: 1 }), char(2, '二', { tone: 4 }), char(3, '三', { tone: 1, level: 2, status: 'mastered' })]
+  const fetchRows = () => mockFetch((url) => (url === '/api/content/characters' ? rows : url.startsWith('/api/content/') ? [] : {}))
+
+  it('filters from the address become chips; the count says how many are shown', async () => {
+    fetchRows()
+    const { default: CharactersPage } = await import('./pages/Characters')
+    await show(<CharactersPage params={new URLSearchParams('level=1&tone=4')} />)
+    const chips = [...document.querySelectorAll('.filter-chip-main')].map((c) => c.textContent)
+    expect(chips).toEqual(['Level 1', 'Tone 4'])
+    expect(document.querySelector('.toolbar-count')?.textContent).toBe('1 of 3 characters')
+    expect([...document.querySelectorAll('.glist-row .cell-hanzi')].map((e) => e.textContent)).toEqual(['二'])
+    window.history.replaceState(null, '', '#/library/characters?level=1&tone=4')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the Tone filter' }))
+    expect(window.location.hash).toBe('#/library/characters?level=1')
+    expect(document.querySelector('.toolbar-count')?.textContent).toBe('2 of 3 characters')
+  })
+
+  it('the Filter popover works from the keyboard: field, then value, then a chip', async () => {
+    fetchRows()
+    const { default: CharactersPage } = await import('./pages/Characters')
+    await show(<CharactersPage params={new URLSearchParams()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    const field = screen.getByRole('combobox', { name: 'Filter field' })
+    expect(document.activeElement).toBe(field)
+    fireEvent.change(field, { target: { value: 'ton' } })
+    fireEvent.keyDown(field, { key: 'Enter' })
+    const value = screen.getByRole('combobox', { name: 'Tone' })
+    fireEvent.keyDown(value, { key: 'ArrowDown' }) // 1 → 2
+    fireEvent.keyDown(value, { key: 'ArrowDown' }) // → 3
+    fireEvent.keyDown(value, { key: 'ArrowDown' }) // → 4
+    fireEvent.keyDown(value, { key: 'Enter' })
+    expect([...document.querySelectorAll('.filter-chip-main')].map((c) => c.textContent)).toEqual(['Tone 4'])
+    expect(screen.queryByRole('dialog', { name: /Filter/ })).toBeNull()
+  })
+
+  it('no match: one line and Clear filters', async () => {
+    fetchRows()
+    const { default: CharactersPage } = await import('./pages/Characters')
+    await show(<CharactersPage params={new URLSearchParams('q=nothing-like-this')} />)
+    expect(screen.getByText('No characters match these filters.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(document.querySelectorAll('.glist-row')).toHaveLength(3)
+  })
+
+  it('groups fold and unfold, remembered per page; J and K move through headers and rows', async () => {
+    fetchRows()
+    const { default: CharactersPage } = await import('./pages/Characters')
+    await show(<CharactersPage params={new URLSearchParams()} />)
+    const heads = () => [...document.querySelectorAll('.glist-toggle')] as HTMLButtonElement[]
+    expect(heads().map((h) => h.querySelector('.glist-label')?.textContent)).toEqual(['Level 1', 'Level 2'])
+    fireEvent.click(heads()[0])
+    expect(heads()[0].getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('.glist-row')).toHaveLength(1)
+    expect(JSON.parse(window.localStorage.getItem('ziying-fold-characters-level')!)).toEqual(['1'])
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    fireEvent.keyDown(window, { key: 'j' })
+    expect(document.activeElement).toBe(heads()[0])
+    fireEvent.keyDown(window, { key: 'j' })
+    expect(document.activeElement).toBe(heads()[1])
+    fireEvent.keyDown(window, { key: 'j' })
+    expect((document.activeElement as HTMLElement).getAttribute('href')).toBe('#/characters/3')
+    fireEvent.keyDown(window, { key: 'k' })
+    expect(document.activeElement).toBe(heads()[1])
+  })
+
+  it('over 300 rows only part of the list is rendered', async () => {
+    vi.stubGlobal('scrollTo', vi.fn()) // jsdom has no scrolling
+    const many = Array.from({ length: 400 }, (_, i) => char(i + 1, '字', { level: 1 }))
+    mockFetch((url) => (url === '/api/content/characters' ? many : url.startsWith('/api/content/') ? [] : {}))
+    const { default: CharactersPage } = await import('./pages/Characters')
+    await show(<CharactersPage params={new URLSearchParams()} />)
+    expect(document.querySelector('.glist.virtual')).not.toBeNull()
+    expect(document.querySelectorAll('.glist-row').length).toBeLessThan(400)
+  })
+})
+
+describe('guests and objects', () => {
+  it('a row opens the edit dialog; Save sends only what changed', async () => {
+    const guest = { id: 4, initial: 'b-', name: 'Bo', category: 'male', notes: null, level: 1, level_effective: 1, missing: [], used_by: 2, card_state: 'review', card_suspended: 0 }
+    const calls = mockFetch((url) => (url === '/api/content/guests' ? [guest] : {}))
+    const { default: GuestsPage } = await import('./pages/Guests')
+    await show(<GuestsPage params={new URLSearchParams()} />)
+    const row = document.querySelector('.glist-row') as HTMLElement
+    fireEvent.keyDown(row, { key: 'Enter' })
+    const dialog = screen.getByRole('dialog', { name: 'Edit guest b-' })
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: 'Bob' } })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: 'Save' })) })
+    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ url: '/api/content/guests/4', body: { name: 'Bob' } })
+    expect(within(document.body).queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('global search', () => {
+  it('shows results grouped by kind; Enter opens the selected one', async () => {
+    mockFetch((url) => (url.startsWith('/api/search') ? {
+      q: 'ma', groups: [
+        { kind: 'character', total: 7, items: [{ id: 5, key: '马', name: 'Horse', pinyin: 'mǎ', level: 2 }, { id: 6, key: '妈', name: 'Mum', pinyin: 'mā', level: 3 }] },
+        { kind: 'guest', total: 1, items: [{ id: 2, key: 'm-', name: 'Mo', pinyin: null, level: 1 }] },
+      ],
+    } : {}))
+    const { default: CommandSearch } = await import('./components/CommandSearch')
+    const onClose = vi.fn()
+    await show(<CommandSearch onClose={onClose} />)
+    const box = screen.getByRole('combobox', { name: 'Search' })
+    expect(screen.getByText('Go to')).toBeTruthy() // the pages, before anything is typed
+    fireEvent.change(box, { target: { value: 'ma' } })
+    await act(async () => { await tick(200) })
+    expect(screen.getByRole('group', { name: 'Characters' }).textContent).toContain('2 of 7')
+    expect(screen.getAllByRole('option').map((o) => o.querySelector('.command-main')?.textContent)).toEqual(['马', '妈', 'm-'])
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    fireEvent.keyDown(box, { key: 'ArrowDown' })
+    fireEvent.keyDown(box, { key: 'Enter' })
+    expect(window.location.hash).toBe('#/library/guests?open=2')
+    expect(onClose).toHaveBeenCalled()
+  })
+})
+
+describe('shortcuts', () => {
+  it('G then a letter goes to a page; nothing happens while typing or during a review', () => {
+    const go = vi.fn(() => true)
+    const toggle = vi.fn()
+    const open = vi.fn()
+    let reviewing = false
+    const off = installShortcuts({ go, toggleSidebar: toggle, openSearch: open, disabled: () => reviewing })
+    fireEvent.keyDown(window, { key: 'g' })
+    fireEvent.keyDown(window, { key: 'c' })
+    expect(go).toHaveBeenCalledWith('c')
+    fireEvent.keyDown(window, { key: '[' })
+    expect(toggle).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(window, { key: '/' })
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
+    expect(open).toHaveBeenCalledTimes(2)
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    fireEvent.keyDown(input, { key: 'g' })
+    fireEvent.keyDown(input, { key: 'w' })
+    fireEvent.keyDown(input, { key: '[' })
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(toggle).toHaveBeenCalledTimes(1)
+    reviewing = true
+    fireEvent.keyDown(window, { key: '[' })
+    expect(toggle).toHaveBeenCalledTimes(1)
+    input.remove()
+    off()
+  })
+})
+
+describe('the source code link', () => {
+  async function sidebarWith(url: string | null) {
+    const { default: Sidebar, resetAboutCache } = await import('./components/Sidebar')
+    resetAboutCache()
+    mockFetch((u) => (u === '/api/about' ? { version: '0.6.0', repository_url: url } : {}))
+    await show(<Sidebar path="/" collapsed={false} onToggle={() => {}} counts={null} onSearch={() => {}} />)
+  }
+  it('opens the repository in a new tab', async () => {
+    await sidebarWith('https://github.com/example/ziying')
+    const a = screen.getByRole('link', { name: 'Source code on GitHub' })
+    expect(a.getAttribute('href')).toBe('https://github.com/example/ziying')
+    expect(a.getAttribute('target')).toBe('_blank')
+    expect(a.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+  it('is not shown without a repository URL', async () => {
+    await sidebarWith(null)
+    expect(screen.queryByRole('link', { name: 'Source code on GitHub' })).toBeNull()
+  })
+})
+
+describe('levels', () => {
+  const kinds = { cards_total: 4, states: { new: 1, learning: 1, young: 1, mature: 1, suspended: 0, paused: 0 }, due_today: 1, available: 2, progress: { new: 1, learning: 1, review: 1, mastered: 1 } }
+  const level = (n: number, chars: number, mastered: number, due: number): LevelRow => ({
+    number: n, title: null, notes: null, characters: chars, mastered, words: 0, cards_total: chars * 2, cards: {},
+    states: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0, paused: 0 }, due_today: due, available: due, available_up_to: due,
+    by_kind: { scene_read: kinds, guest: { ...kinds, progress: { new: 0, learning: 0, review: 0, mastered: 2 } } },
+  })
+  it('the current level is open; levels with nothing due are folded; Review N or Up to date', async () => {
+    mockFetch((url) => (url === '/api/levels' ? [level(1, 2, 2, 0), level(2, 2, 1, 0), level(3, 2, 0, 3)]
+      : url === '/api/content/characters' ? [char(1, '一'), char(2, '二'), char(3, '三', { level: 2 }), char(4, '四', { level: 2 }), char(5, '五', { level: 3 }), char(6, '六', { level: 3 })]
+        : url === '/api/content/words' ? [] : {}))
+    const { default: LevelsPage } = await import('./pages/Levels')
+    await show(<LevelsPage />)
+    const heads = [...document.querySelectorAll('.glist-head')] as HTMLElement[]
+    const open = heads.map((h) => h.querySelector('.glist-toggle')!.getAttribute('aria-expanded'))
+    expect(open).toEqual(['false', 'true', 'true']) // 1: done; 2: current; 3: has due cards
+    expect(heads[1].textContent).toContain('current')
+    expect(within(heads[0]).getByText('Up to date')).toBeTruthy()
+    expect(within(heads[2]).getByRole('button', { name: 'Review 3' })).toBeTruthy()
+    // the summary row of an open level: one chip per card kind with new / learning / in review / mastered
+    const chips = [...document.querySelectorAll('.kind-chip')].map((c) => c.getAttribute('aria-label'))
+    expect(chips).toContainEqual(expect.stringMatching(/: 0 new, 0 learning, 0 in review, 2 mastered$/))
+    // the Review button does not fold the group; R on the focused header starts the review
+    fireEvent.click(within(heads[2]).getByRole('button', { name: 'Review 3' }))
+    expect(heads[2].querySelector('.glist-toggle')!.getAttribute('aria-expanded')).toBe('true')
+    expect(window.location.hash).toBe('#/review?mode=due&level=3')
+    window.location.hash = '#/levels'
+    fireEvent.keyDown(heads[2].querySelector('.glist-toggle')!, { key: 'r' })
+    expect(window.location.hash).toBe('#/review?mode=due&level=3')
+  })
+})
+
+describe('the brush ring', () => {
+  it('is drawn at once when reduced motion is asked for', async () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    const { BrushRing } = await import('./components/Brush')
+    render(<BrushRing done={3} total={6} />)
+    const reveal = document.querySelector('.ring-reveal')!
+    expect(reveal.getAttribute('stroke-dashoffset')).toBe('0')
+    expect(screen.getByRole('img', { name: '3 of 6 done today' })).toBeTruthy()
+  })
+})

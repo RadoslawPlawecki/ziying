@@ -1,8 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingsResponse } from './api'
-import { Sidebar } from './App'
-import CardsNav from './components/CardsNav'
+import Sidebar from './components/Sidebar'
 import ReviewPage, { typedPayload } from './pages/Review'
 import { DEFAULT_LABELS, SettingsProvider } from './settings'
 
@@ -10,7 +9,7 @@ function settings(over: Record<string, unknown> = {}, labels: Record<string, str
   return {
     settings: {
       scheduler: { name: 'sm2-steps', params: {} }, new_per_day: 10, new_words_per_day: 5, word_unlock: 'introduced', introduce_lowest_level_first: true,
-      guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus', ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', day_start_hour: 4,
+      guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus', ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', sidebar_library_open: true, day_start_hour: 4,
       mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false, rating_sounds: false, rating_sound_volume: 40,
       quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, ...over,
     },
@@ -191,20 +190,21 @@ describe('review playback', () => {
 })
 
 describe('labels', () => {
-  it('the sidebar has one Cards entry; its tabs use the custom vocabulary', () => {
+  it('the sidebar: main pages, the Library in the custom vocabulary, counts, the current page marked', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ version: '0.6.0', repository_url: null }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const counts = { due: 4, characters: 62, words: 0, guests: 21, places: 13, objects: 30, attention: 0 }
     render(
       <SettingsProvider initial={settings({}, { guests: 'Visitors', places: 'Stages', objects: 'Props' })}>
-        <Sidebar route={{ path: '/guests', params: new URLSearchParams() }} attention={0} />
-        <CardsNav current="/guests" />
+        <Sidebar path="/library/guests" collapsed={false} onToggle={() => {}} counts={counts} onSearch={() => {}} />
       </SettingsProvider>,
     )
-    const side = Array.from(document.querySelectorAll('.sidebar a')).map((a) => a.textContent)
-    expect(side).toEqual(['字影Ziying', 'Dashboard', 'Levels', 'Cards', 'Import and backup', 'Settings']) // Needs attention hidden when empty
-    expect(document.querySelector('.sidebar a[aria-current="page"]')?.textContent).toBe('Cards')
-    const tabs = Array.from(document.querySelectorAll('.section-tabs a')).map((a) => a.textContent)
-    expect(tabs).toEqual(['Characters', 'Words', 'Visitors', 'Stages', 'Props'])
-    expect(document.querySelector('.section-tabs a[aria-current="page"]')?.textContent).toBe('Visitors')
-    expect(window.localStorage.getItem('ziying-cards-tab')).toBe('/guests')
+    const items = Array.from(document.querySelectorAll('.sidebar .nav-item')).map((a) => a.querySelector('.nav-text')?.textContent)
+    // Needs attention is hidden while nothing needs it
+    expect(items).toEqual(['Dashboard', 'Review', 'Levels', 'Characters', 'Words', 'Visitors', 'Stages', 'Props', 'Import and backup', 'Settings'])
+    expect(document.querySelector('.sidebar a[aria-current="page"] .nav-text')?.textContent).toBe('Visitors')
+    expect(document.querySelector('a[href="#/review?mode=due"] .nav-count')?.textContent).toBe('4')
+    expect(document.querySelector('a[href="#/library/words"] .nav-count')).toBeNull() // 0: no count
+    expect(document.querySelector('.sidebar .brush-mark')).not.toBeNull()
   })
 })
 

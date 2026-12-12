@@ -171,9 +171,12 @@ describe('toast', () => {
 
 describe('grouping by level', () => {
   it('orders levels from the lowest and puts rows without a level last', async () => {
-    const { byLevel } = await import('./components/Groups')
-    const groups = byLevel([{ l: 3 }, { l: null }, { l: 1 }, { l: 3 }], (r) => r.l)
-    expect(groups.map((g) => [g.title, g.rows.length])).toEqual([['Level 1', 1], ['Level 3', 2], ['No level yet', 1]])
+    const { groupRows, levelOrder } = await import('./components/LibraryHeader')
+    const rows = [{ l: 3 }, { l: null }, { l: 1 }, { l: 3 }]
+    const groups = groupRows(rows, (r) => String(r.l ?? 'none'), (k) => (k === 'none' ? 'No level yet' : `Level ${k}`), levelOrder('asc'))
+    expect(groups.map((g) => [g.label, g.count])).toEqual([['Level 1', 1], ['Level 3', 2], ['No level yet', 1]])
+    // descending: the highest level first, rows without a level still last
+    expect(groupRows(rows, (r) => String(r.l ?? 'none'), String, levelOrder('desc')).map((g) => g.key)).toEqual(['3', '1', 'none'])
   })
 })
 

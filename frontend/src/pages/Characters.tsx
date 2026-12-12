@@ -1,164 +1,155 @@
-import CardsNav, { TabIntro } from '../components/CardsNav'
-import { useCallback, useEffect, useState } from 'react'
+/* Characters: the library list. Filters, grouping and sort live in the address (listState.ts). */
+import { useEffect, useMemo, useState } from 'react'
 import { api, type CharacterRow, type Guest, type Obj, type Place } from '../api'
-import { navigate } from '../App'
 import EmptyState from '../components/EmptyState'
-import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
-import { LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useLevelSort } from '../components/ListTools'
+import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
+import Icon from '../components/Icon'
+import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
+import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
 import { Modal } from '../components/Pickers'
 import { formatNumber, plural } from '../format'
+import { compare, matches, useFoldState, useListView } from '../listState'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
-
-const FILTERS = ['q', 'level', 'tone', 'guest_id', 'place_id', 'object_id', 'status', 'media'] as const
-type Filters = Record<(typeof FILTERS)[number], string>
 
 export const STATUS: [CharacterRow['status'], string][] = [
   ['new', 'New'], ['learning', 'Learning'], ['review', 'In review'], ['mastered', 'Mastered'],
   ['suspended', 'Suspended'], ['attention', 'Needs attention'],
 ]
+const STATUS_ORDER: CharacterRow['status'][] = ['attention', 'learning', 'review', 'mastered', 'new', 'suspended']
 const MEDIA: [string, string][] = [['no-audio', 'No audio'], ['no-gif', 'No stroke GIF'], ['audio', 'Has audio'], ['gif', 'Has stroke GIF']]
+const FILTER_KEYS = ['level', 'tone', 'guest_id', 'place_id', 'object_id', 'status', 'media']
+const DEFAULTS = { group: 'level', sort: 'level' }
+const COLUMNS = [
+  { id: 'keyword', label: 'Keyword' }, { id: 'pinyin', label: 'Pinyin' }, { id: 'level', label: 'Level' },
+  { id: 'scene', label: 'Guest · Place' }, { id: 'objects', label: 'Objects' }, { id: 'status', label: 'Status' }, { id: 'media', label: 'Audio and GIF' },
+]
+const DEFAULT_COLS = ['keyword', 'pinyin', 'scene', 'objects', 'status', 'media']
 
-/** Filters → API query (media becomes audio=/gif=). */
-function query(f: Filters): URLSearchParams {
-  const p = new URLSearchParams()
-  for (const k of FILTERS) {
-    const v = f[k].trim()
-    if (!v) continue
-    if (k === 'media') p.set(v.endsWith('audio') ? 'audio' : 'gif', v.startsWith('no-') ? 'false' : 'true')
-    else p.set(k, v)
-  }
-  return p
+export const statusLabel = (st: CharacterRow['status']) => STATUS.find(([k]) => k === st)?.[1] ?? st
+
+function passesMedia(want: string | undefined, r: CharacterRow) {
+  if (!want) return true
+  if (want === 'audio') return r.audio_count > 0
+  if (want === 'no-audio') return r.audio_count === 0
+  if (want === 'gif') return !!r.has_gif
+  return !r.has_gif
 }
 
 export default function CharactersPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
   const [rows, setRows] = useState<CharacterRow[] | null>(null)
-  const [f, setF] = useState<Filters>(() => Object.fromEntries(FILTERS.map((k) => [k, params.get(k) ?? ''])) as Filters)
   const [guests, setGuests] = useState<Guest[]>([])
   const [places, setPlaces] = useState<Place[]>([])
   const [objects, setObjects] = useState<Obj[]>([])
   const [bulk, setBulk] = useState(false)
-  const [groupBy, setGroupBy] = useState<GroupBy>('level')
-  const [sort, setSort, toggleSort] = useLevelSort('characters')
-  const folded = useFolded()
   const [err, setErr] = useState('')
-  const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    setF((x) => ({ ...x, [k]: k === 'level' ? e.target.value.replace(/\D/g, '') : e.target.value }))
-  const active = FILTERS.filter((k) => k !== 'q' && f[k]).length + (f.q.trim() ? 1 : 0)
-
+  const [view, setView] = useListView('/library/characters', params, FILTER_KEYS, DEFAULTS)
+  const fold = useFoldState(`characters-${view.group}`)
+  const load = () => { api.get<CharacterRow[]>('/api/content/characters').then(setRows).catch((e) => setErr(e.message)) }
   useEffect(() => {
+    load()
     api.get<Guest[]>('/api/content/guests').then(setGuests).catch(() => {})
     api.get<Place[]>('/api/content/places').then(setPlaces).catch(() => {})
     api.get<Obj[]>('/api/content/objects').then(setObjects).catch(() => {})
   }, [])
 
-  const load = useCallback(() => {
-    api.get<CharacterRow[]>(`/api/content/characters?${query(f)}`).then(setRows).catch((e) => setErr(e.message))
-    // keep the filters in the address, so a filtered list can be bookmarked or linked to
-    const url = new URLSearchParams(FILTERS.filter((k) => f[k].trim()).map((k) => [k, f[k].trim()]))
-    window.history?.replaceState?.(null, '', `#/characters${url.size ? `?${url}` : ''}`)
-  }, [f])
-  useEffect(() => { const t = window.setTimeout(load, 150); return () => window.clearTimeout(t) }, [load])
+  const fields: FilterField[] = useMemo(() => [
+    levelField(rows ?? [], (r) => r.level),
+    { key: 'tone', label: 'Tone', values: [1, 2, 3, 4, 5].map((t) => [String(t), t === 5 ? '5 (neutral)' : String(t)] as [string, string]) },
+    { key: 'guest_id', label: L.t('guest'), values: guests.map((g) => [String(g.id), `${g.initial}${g.name ? ` ${g.name}` : ''}`] as [string, string]) },
+    { key: 'place_id', label: L.t('place'), values: places.map((p) => [String(p.id), `${p.final}${p.name ? ` ${p.name}` : ''}`] as [string, string]) },
+    { key: 'object_id', label: L.t('object'), values: objects.map((o) => [String(o.id), `${o.glyph}${o.meaning ? ` ${o.meaning}` : ''}`] as [string, string]) },
+    { key: 'status', label: 'Status', values: STATUS.map(([k, l]) => [k, l] as [string, string]) },
+    { key: 'media', label: 'Media', values: MEDIA },
+  ], [rows, guests, places, objects, L])
 
-  const statusLabel = (st: CharacterRow['status']) => STATUS.find(([k]) => k === st)?.[1] ?? st
-  const groups: Group<CharacterRow>[] = !rows ? []
-    : groupBy === 'level' ? sortLevelGroups(byLevel(rows, (r) => r.level), sort)
-      : [{ key: 'all', title: '', rows: sortByLevel(rows, (r) => r.level, sort) }]
+  const f = view.filters
+  const shown = useMemo(() => (rows ?? []).filter((r) =>
+    matches(view.q, [r.hanzi, r.keyword, r.pinyin])
+    && levelPasses(f.level, r.level)
+    && (!f.tone || String(r.tone ?? '') === f.tone)
+    && (!f.guest_id || String(r.guest_id ?? '') === f.guest_id)
+    && (!f.place_id || String(r.place_id ?? '') === f.place_id)
+    && (!f.object_id || (r.object_ids ?? '').split(',').includes(f.object_id))
+    && (!f.status || r.status === f.status)
+    && passesMedia(f.media, r)), [rows, view.q, f])
+
+  const sorted = useMemo(() => {
+    const key: Record<string, (r: CharacterRow) => unknown> = {
+      level: (r) => r.level * 100000 + (r.lesson_order ?? 99999),
+      pinyin: (r) => r.pinyin, keyword: (r) => r.keyword, hanzi: (r) => r.hanzi,
+      status: (r) => STATUS_ORDER.indexOf(r.status),
+    }
+    const k = key[view.sort] ?? key.level
+    return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
+  }, [shown, view.sort, view.dir])
+
+  const groups: ListGroup<CharacterRow>[] = useMemo(() => {
+    const guestName = (id: string) => { const g = guests.find((x) => String(x.id) === id); return g ? `${g.initial}${g.name ? ` ${g.name}` : ''}` : 'No guest yet' }
+    const placeName = (id: string) => { const p = places.find((x) => String(x.id) === id); return p ? `${p.final}${p.name ? ` ${p.name}` : ''}` : 'No place yet' }
+    switch (view.group) {
+      case 'level': return groupRows(sorted, (r) => String(r.level), (k) => `Level ${k}`, levelOrder(view.sort === 'level' ? view.dir : 'asc'))
+      case 'guest': return groupRows(sorted, (r) => String(r.guest_id ?? 'none'), (k) => (k === 'none' ? `No ${L.lc('guest')} yet` : guestName(k)))
+      case 'place': return groupRows(sorted, (r) => String(r.place_id ?? 'none'), (k) => (k === 'none' ? `No ${L.lc('place')} yet` : placeName(k)))
+      case 'status': return groupRows(sorted, (r) => r.status, (k) => statusLabel(k as CharacterRow['status']),
+        (a, b) => STATUS_ORDER.indexOf(a as CharacterRow['status']) - STATUS_ORDER.indexOf(b as CharacterRow['status']))
+      default: return [{ key: 'all', label: '', count: sorted.length, rows: sorted }]
+    }
+  }, [sorted, view.group, view.sort, view.dir, guests, places, L])
+
+  const cols = view.cols ?? DEFAULT_COLS
+  const has = (c: string) => cols.includes(c)
+  const template = ['3rem', has('keyword') && 'minmax(8rem, 1.2fr)', has('pinyin') && 'minmax(5rem, 0.8fr)', has('level') && '4.5rem', 'minmax(0, 2fr)'].filter(Boolean).join(' ')
+
   return (
     <div className="page">
-      <CardsNav current="/characters" />
-      <TabIntro actions={<>
-        <button className="btn" onClick={() => setBulk(true)}>Generate missing audio and GIFs…</button>
-        <a className="btn primary" href="#/characters/new">New character</a>
-      </>}>
-        Each character has two cards: {L.kind('scene_read')} (the hanzi → keyword and pinyin) and {L.kind('scene_write')} (the keyword → the hanzi).
-      </TabIntro>
-      <div className="filters" role="search" aria-label="Filter characters">
-        <input type="search" className="filter-search" aria-label="Search characters" placeholder="Search hanzi, keyword or pinyin…" value={f.q} onChange={set('q')} />
-        <label>Level<input className="narrow-input" inputMode="numeric" value={f.level} onChange={set('level')} placeholder="Any" /></label>
-        <label>Tone
-          <select value={f.tone} onChange={set('tone')}>
-            <option value="">Any</option>
-            {[1, 2, 3, 4, 5].map((t) => <option key={t} value={t}>{t === 5 ? '5 (neutral)' : t}</option>)}
-          </select>
-        </label>
-        <label>{L.t('guest')}
-          <select value={f.guest_id} onChange={set('guest_id')}>
-            <option value="">Any</option>
-            {guests.map((g) => <option key={g.id} value={g.id}>{g.initial}{g.name ? ` ${g.name}` : ''}</option>)}
-          </select>
-        </label>
-        <label>{L.t('place')}
-          <select value={f.place_id} onChange={set('place_id')}>
-            <option value="">Any</option>
-            {places.map((p) => <option key={p.id} value={p.id}>{p.final}{p.name ? ` ${p.name}` : ''}</option>)}
-          </select>
-        </label>
-        <label>{L.t('object')}
-          <select value={f.object_id} onChange={set('object_id')}>
-            <option value="">Any</option>
-            {objects.map((o) => <option key={o.id} value={o.id}>{o.glyph}{o.meaning ? ` ${o.meaning}` : ''}</option>)}
-          </select>
-        </label>
-        <label>Status
-          <select value={f.status} onChange={set('status')}>
-            <option value="">Any</option>
-            {STATUS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
-        <label>Media
-          <select value={f.media} onChange={set('media')}>
-            <option value="">Any</option>
-            {MEDIA.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-          </select>
-        </label>
-        <div className="filter-summary">
-          {rows && <span className="muted">{plural(rows.length, 'character')}</span>}
-          {active > 0 && (
-            <button type="button" className="btn small ghost" onClick={() => setF(Object.fromEntries(FILTERS.map((k) => [k, ''])) as Filters)}>
-              Clear {active > 1 ? `${active} filters` : 'filter'}
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'None']]} />
-        <LevelSortSelect value={sort} onChange={setSort} />
-        {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
-      </div>
+      <LibraryHeader title="Characters"
+        line={<>Each character has two cards: {L.kind('scene_read')} (hanzi → keyword and pinyin) and {L.kind('scene_write')} (keyword → hanzi).</>}
+        primary={<a className="btn primary" href="#/characters/new"><Icon name="plus" />New character</a>}
+        menu={<button type="button" role="menuitem" className="menu-item" onClick={() => setBulk(true)}>Generate missing audio and GIFs…</button>} />
       {err && <p className="error">{err}</p>}
-      {rows && rows.length === 0 && <EmptyState title={`No characters${active ? ' match these filters' : ' yet'}`} />}
       {rows && rows.length > 0 && (
-        <div className="table-scroll">
-          <table className="data-table clickable">
-            <thead>
-              <tr>
-                <th>Hanzi</th><th>Keyword</th><th>Pinyin</th><LevelHeader dir={sort} onToggle={toggleSort} /><th>{L.t('guest')}</th><th>{L.t('place')} · {L.t('spot')}</th>
-                <th>{L.t('objects')}</th><th>Status</th><th>Audio</th><th>GIF</th>
-              </tr>
-            </thead>
-            {groups.map((grp) => (
-            <tbody key={`${groupBy}-${grp.key}`} className="group">
-              {groupBy !== 'none' && <GroupHeaderRow title={grp.title} n={grp.rows.length} cols={10} open={folded.isOpen(grp.key)} onToggle={() => folded.toggle(grp.key)} />}
-              {folded.isOpen(grp.key) && grp.rows.map((r) => (
-                <tr key={r.id} onClick={() => navigate(`/characters/${r.id}`)} className={r.status === 'suspended' ? 'is-suspended' : ''}>
-                  <td className={groupBy !== 'none' ? 'hanzi-cell nested' : 'hanzi-cell'} lang="zh-CN"><a href={`#/characters/${r.id}`}>{r.hanzi}</a></td>
-                  <td>{r.keyword}</td>
-                  <td>{r.pinyin}</td>
-                  <td>{r.level}{r.lesson_order != null && <span className="muted"> · {r.lesson_order}</span>}</td>
-                  <td>{r.guest && <>{r.guest}</>}</td>
-                  <td>{r.place && <>{r.place}{r.spot ? ` · ${r.spot}` : ''}</>}</td>
-                  <td className="glyph" lang="zh-CN">{r.objects}</td>
-                  <td><span className={`status status-${r.status}`}>{statusLabel(r.status)}</span></td>
-                  <td>{r.audio_count ? 'Yes' : <span className="muted">No</span>}</td>
-                  <td>{r.has_gif ? 'Yes' : <span className="muted">No</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-            ))}
-          </table>
-        </div>
+        <ListToolbar view={view} setView={setView} fields={fields}
+          groups={[{ id: 'none', label: 'None' }, { id: 'level', label: 'Level' }, { id: 'guest', label: L.t('guest') }, { id: 'place', label: L.t('place') }, { id: 'status', label: 'Status' }]}
+          sorts={[{ id: 'level', label: 'Level and lesson order' }, { id: 'pinyin', label: 'Pinyin' }, { id: 'keyword', label: 'Keyword' }, { id: 'hanzi', label: 'Hanzi' }, { id: 'status', label: 'Status' }]}
+          columns={COLUMNS} defaultCols={DEFAULT_COLS}
+          shown={shown.length} total={rows.length} noun="character" nouns="characters" placeholder="Search hanzi, keyword or pinyin…"
+          onFold={(all) => fold.setAll(all ? groups.map((g) => g.key) : [])} allFolded={groups.every((g) => !fold.isOpen(g.key))} />
+      )}
+      {!rows && !err && <p className="muted">Loading…</p>}
+      {rows && rows.length === 0 && <EmptyState title="No characters yet">Add one with New character, or import a file in <a href="#/import">Import and backup</a>.</EmptyState>}
+      {rows && rows.length > 0 && shown.length === 0 && <NoResults noun="characters" onClear={() => setView({ q: '', filters: {} })} />}
+      {shown.length > 0 && (
+        <GroupedList label="Characters" groups={groups} grouped={view.group !== 'none'} fold={fold} columns={template}
+          rowKey={(r) => r.id} href={(r) => `/characters/${r.id}`}
+          rowClass={(r) => (r.status === 'suspended' ? 'is-suspended' : undefined)}
+          renderRow={(r) => (
+            <>
+              <span className="cell-hanzi" lang="zh-CN">{r.hanzi}</span>
+              {has('keyword') && <span className="cell-main">{r.keyword ?? <span className="muted">no keyword</span>}</span>}
+              {has('pinyin') && <span className="cell-pinyin">{r.pinyin}</span>}
+              {has('level') && <span className="cell-level muted">L{r.level}{r.lesson_order != null && `·${r.lesson_order}`}</span>}
+              <span className="cell-meta">
+                {has('scene') && (r.guest || r.place) && (
+                  <span className="meta-chip" title={[r.guest_name, r.place_name, r.spot].filter(Boolean).join(' · ')}>
+                    {r.guest && <span className="k-guest">{r.guest}</span>}
+                    {r.guest && r.place && <span className="muted" aria-hidden="true">·</span>}
+                    {r.place && <span className="k-place">{r.place}</span>}
+                    {r.place && r.spot && <span className="chip-spot muted">{r.spot}</span>}
+                  </span>
+                )}
+                {has('objects') && r.objects && <span className="meta-chip k-object" lang="zh-CN">{r.objects}</span>}
+                {has('status') && <StatusChip status={r.status} label={statusLabel(r.status)} />}
+                {has('media') && (
+                  <span className="media-icons">
+                    <span className={r.audio_count ? 'media-on' : 'media-off'} role="img" aria-label={r.audio_count ? 'Has audio' : 'No audio'} title={r.audio_count ? 'Has audio' : 'No audio'}><Icon name="audio" size={14} /></span>
+                    <span className={r.has_gif ? 'media-on' : 'media-off'} role="img" aria-label={r.has_gif ? 'Has a stroke GIF' : 'No stroke GIF'} title={r.has_gif ? 'Has a stroke GIF' : 'No stroke GIF'}><Icon name="gif" size={14} /></span>
+                  </span>
+                )}
+              </span>
+            </>
+          )} />
       )}
       {bulk && <BulkMedia onClose={() => { setBulk(false); load() }} />}
     </div>

@@ -260,7 +260,7 @@ def test_index_html_is_not_cached(client):
 def test_bundled_font_licences_are_listed(client):
     texts = client.get("/api/licenses").json()["texts"]
     fonts = sorted(k for k in texts if k.startswith("font-"))
-    assert fonts == ["font-ibm-plex-sans-ofl", "font-inter-ofl", "font-literata-ofl", "font-source-sans-3-ofl",
+    assert fonts == ["font-barlow-condensed-ofl", "font-ibm-plex-sans-ofl", "font-inter-ofl", "font-literata-ofl", "font-source-sans-3-ofl",
                      "font-source-serif-4-ofl"]
     for key in fonts:
         assert "SIL Open Font License" in texts[key] or "SIL OPEN FONT LICENSE" in texts[key]

@@ -10,7 +10,7 @@
    the setting (On 1, Subtle 0.5, Off: not drawn). contrast.test.ts checks every text colour used inside a
    PatternSurface against the background with the pattern at its strongest. */
 
-export type Motif = 'crackle' | 'meander' | 'clouds' | 'vines' | 'grid'
+export type Motif = 'crackle' | 'meander' | 'clouds' | 'vines' | 'grid' | 'grain' | 'speckle'
 
 export interface Tile {
   /** The tile's width and height in CSS pixels (its viewBox is the same size, so 1 unit = 1 px). */
@@ -23,6 +23,19 @@ export interface Tile {
   dashed?: string[]
   /** Draw every path again shifted one tile in each direction, for shapes that cross the edge. */
   wrap?: boolean
+  /** Instead of paths: the inside of the SVG as is (the paper grain, a fixed feTurbulence noise). */
+  raw?: string
+}
+
+/** Paper grain: fixed-seed noise whose alpha is the mask (static, drawn once; stitchTiles joins the tiles).
+ *  `cut` keeps only the strongest spots: the sparse speckles of the dark variant. */
+function noise(seed: number, frequency: number, cut?: number) {
+  // only the alpha row matters (the mask): a soft spread of the noise, or a hard cut that leaves sparse spots
+  const alpha = cut === undefined ? '0 0 0 1.6 -0.45' : `0 0 0 12 ${(-12 * cut).toFixed(2)}`
+  return `<filter id='n' x='0' y='0' width='100%' height='100%'>` +
+    `<feTurbulence type='fractalNoise' baseFrequency='${frequency}' numOctaves='2' seed='${seed}' stitchTiles='stitch'/>` +
+    `<feColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  ${alpha}'/></filter>` +
+    `<rect width='100%' height='100%' filter='url(#n)'/>`
 }
 
 export const TILES: Record<Motif, Tile> = {
@@ -70,6 +83,10 @@ export const TILES: Record<Motif, Tile> = {
       'M43 30 Q44 38 36 42 Q35 34 43 30 Z',
     ],
   },
+  // 宣纸, the grain of rice paper: soft fibrous noise (Xuan, light)
+  grain: { size: 160, stroke: 0, paths: [], raw: noise(7, 0.85) },
+  // ink night: sparse pale speckles in the paper (Xuan, dark)
+  speckle: { size: 160, stroke: 0, paths: [], raw: noise(11, 0.6, 0.62) },
   // 米字格, the writing grid: the square's edges, and its centre lines and diagonals dashed
   grid: {
     size: 48, stroke: 1,
@@ -80,6 +97,10 @@ export const TILES: Record<Motif, Tile> = {
 
 export interface ThemePattern {
   motif: Motif
+  /** Another motif for the dark variant (Xuan: grain by day, speckles at night). */
+  darkMotif?: Motif
+  /** The token the pattern is drawn in; the accent when not set (Xuan's grain is ink, not vermilion). */
+  colour?: { light: 'text' | 'accent'; dark: 'text' | 'accent' }
   /** --pattern-opacity of the light and the dark variant, before the setting (Subtle halves it). */
   opacity: { light: number; dark: number }
 }
@@ -89,6 +110,7 @@ export const OPACITY_RANGE = { light: [0.04, 0.08], dark: [0.05, 0.1] } as const
 
 /** The motif of each theme in themes.ts. Focus and Classic, the plain themes, get only a faint 米字格. */
 export const THEME_PATTERNS: Record<string, ThemePattern> = {
+  xuan: { motif: 'grain', darkMotif: 'speckle', colour: { light: 'text', dark: 'text' }, opacity: { light: 0.05, dark: 0.06 } },
   focus: { motif: 'grid', opacity: { light: 0.04, dark: 0.05 } },
   sky: { motif: 'crackle', opacity: { light: 0.07, dark: 0.08 } },
   ink: { motif: 'meander', opacity: { light: 0.06, dark: 0.07 } },
@@ -102,6 +124,7 @@ export function tileSvg(t: Tile): string {
   const draw = (d: string, extra = '') =>
     shifts.flatMap((dx) => shifts.map((dy) =>
       `<path d='${d}'${dx || dy ? ` transform='translate(${dx} ${dy})'` : ''}${extra}/>`)).join('')
+  if (t.raw) return `<svg xmlns='http://www.w3.org/2000/svg' width='${t.size}' height='${t.size}' viewBox='0 0 ${t.size} ${t.size}'>${t.raw}</svg>`
   return `<svg xmlns='http://www.w3.org/2000/svg' width='${t.size}' height='${t.size}' viewBox='0 0 ${t.size} ${t.size}'>` +
     `<g fill='none' stroke='currentColor' stroke-width='${t.stroke}' stroke-linecap='round' stroke-linejoin='round'>` +
     t.paths.map((d) => draw(d)).join('') +
@@ -115,6 +138,7 @@ export const tileUrl = (t: Tile) => `url("data:image/svg+xml,${encodeURIComponen
 export function patternDeclarations(themeId: string, mode: 'light' | 'dark'): string {
   const p = THEME_PATTERNS[themeId]
   if (!p) return '--pattern-opacity: 0;'
-  const t = TILES[p.motif]
-  return `--pattern-opacity: ${p.opacity[mode]}; --pattern-size: ${t.size}px; --pattern-tile: ${tileUrl(t)};`
+  const t = TILES[mode === 'dark' && p.darkMotif ? p.darkMotif : p.motif]
+  const colour = p.colour ? `--pattern-colour: var(--${p.colour[mode]});` : '--pattern-colour: var(--accent);'
+  return `--pattern-opacity: ${p.opacity[mode]}; --pattern-size: ${t.size}px; --pattern-tile: ${tileUrl(t)}; ${colour}`
 }
