@@ -1,0 +1,59 @@
+// Every date, time and number the interface shows goes through this module. The locale is always
+// en-GB, whatever the browser or system language: "6 Dec 2026, 14:05".
+
+export const LOCALE = 'en-GB'
+
+type DateLike = string | number | Date
+
+const toDate = (d: DateLike) => (d instanceof Date ? d : new Date(d))
+/** A date-only string (2026-12-06) is a calendar day, not midnight UTC. */
+const day = (d: DateLike) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : toDate(d))
+
+const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(LOCALE, opts)
+
+/** 6 Dec 2026 */
+export const formatDate = (d: DateLike) => fmt({ day: 'numeric', month: 'short', year: 'numeric' }).format(day(d))
+/** 6 Dec */
+export const formatDayMonth = (d: DateLike) => fmt({ day: 'numeric', month: 'short' }).format(day(d))
+/** Dec */
+export const formatMonthShort = (d: DateLike) => fmt({ month: 'short' }).format(day(d))
+/** 6 */
+export const formatDayOfMonth = (d: DateLike) => fmt({ day: 'numeric' }).format(day(d))
+/** Sunday */
+export const formatWeekday = (d: DateLike, style: 'long' | 'short' = 'long') => fmt({ weekday: style }).format(day(d))
+/** 14:05 */
+export const formatTime = (d: DateLike) => fmt({ hour: '2-digit', minute: '2-digit', hour12: false }).format(toDate(d))
+/** 6 Dec 2026, 14:05 */
+export const formatDateTime = (d: DateLike) => `${formatDate(d)}, ${formatTime(d)}`
+
+/** 1,234 · 2.5 */
+export const formatNumber = (n: number, digits = 0) =>
+  new Intl.NumberFormat(LOCALE, { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n)
+
+export const formatPercent = (fraction: number) => new Intl.NumberFormat(LOCALE, { style: 'percent', maximumFractionDigits: 0 }).format(fraction)
+
+/** 1.2 MiB, 830 KiB: a no-break space keeps the number and the unit on one line */
+export function formatBytes(n: number): string {
+  if (n >= 1048576) return `${formatNumber(n / 1048576, 1)} MiB`
+  return `${formatNumber(Math.max(1, Math.round(n / 1024)))} KiB`
+}
+
+/** 3:07 */
+export const formatDuration = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 365 * 86400], ['month', 30 * 86400], ['week', 7 * 86400], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1],
+]
+
+/** "in 3 days", "2 hours ago", "tomorrow" */
+export function formatRelative(d: DateLike, now: DateLike = Date.now()): string {
+  const secs = (toDate(d).getTime() - toDate(now).getTime()) / 1000
+  const rtf = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' })
+  for (const [unit, size] of UNITS) {
+    if (Math.abs(secs) >= size || unit === 'second') return rtf.format(Math.round(secs / size), unit)
+  }
+  return rtf.format(0, 'second')
+}
+
+/** Plural helper for English counts: plural(3, 'card') -> "3 cards". */
+export const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`

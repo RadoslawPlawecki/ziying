@@ -1,0 +1,652 @@
+"""HTTP API (FastAPI) and static file serving for the review UI."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import uuid
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Iterator
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import __version__, backup, cedict, content, db, importer, labels, pronounce, resources, reviews
+from .scheduler import DEFAULT_PARAMS, PARAM_DOCS, available
+from .settings import category_labels, get_settings, update_settings
+
+STATIC_DIR = Path(__file__).parent / "static"
+LICENSES_DIR = Path(__file__).parent / "licenses"
+
+
+class SessionIn(BaseModel):
+    kinds: list[str] | None = None
+    level: int | None = None  # one level
+    level_from: int | None = None  # a range (either end may be open)
+    level_to: int | None = None
+    up_to: int | None = None  # every level up to N
+    mode: str = "due"  # due | overdue | new
+
+
+class AnswerIn(BaseModel):
+    card_id: int
+    rating: int
+    typed_answer: str | None = None
+    think_ms: int | None = None
+    quiz_mistakes: int | None = None
+
+
+class SuspendIn(BaseModel):
+    suspended: bool
+
+
+class ConfirmIn(BaseModel):
+    confirm: bool = False
+
+
+class BulkIn(BaseModel):
+    apply: bool = False
+
+
+def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
+    app = FastAPI(title="Ziying 字影", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app.state.clock = clock or (lambda: datetime.now(timezone.utc))
+    db.ensure_layout()
+    with closing(db.connect()) as c:  # closing(): `with conn` alone would leave the file open
+        db.init_db(c)
+        with db.Tx(c):
+            content.sync_cards(c)
+
+    def get_conn() -> Iterator[sqlite3.Connection]:
+        conn = db.connect()
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def now() -> datetime:
+        return app.state.clock()
+
+    @app.exception_handler(content.Incomplete)
+    async def incomplete(_: Request, exc: content.Incomplete):
+        return JSONResponse(status_code=400, content={
+            "detail": str(exc), "missing": exc.fields, "problems": [m for _, m in exc.problems]})
+
+    @app.exception_handler(ValueError)
+    async def value_error(_: Request, exc: ValueError):
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @app.exception_handler(sqlite3.IntegrityError)
+    async def integrity_error(_: Request, exc: sqlite3.IntegrityError):
+        msg = str(exc)
+        if "UNIQUE" in msg:
+            msg = "That key already exists (" + msg.split(":")[-1].strip() + ")"
+        return JSONResponse(status_code=409, content={"detail": msg})
+
+    # ------------------------------------------------------------------ dashboard, progress
+    @app.get("/api/dashboard")
+    def dashboard(conn=Depends(get_conn)):
+        return reviews.dashboard(conn, now())
+
+    @app.get("/api/forecast")
+    def get_forecast(days: int = 14, conn=Depends(get_conn)):
+        if not 1 <= days <= reviews.FORECAST_MAX_DAYS:
+            raise HTTPException(400, f"days must be between 1 and {reviews.FORECAST_MAX_DAYS}")
+        return reviews.forecast(conn, get_settings(conn), now(), days)
+
+    @app.post("/api/milestones/{key}/dismiss")
+    def dismiss_milestone(key: str, conn=Depends(get_conn)):
+        conn.execute("UPDATE milestone SET dismissed = 1 WHERE key = ?", (key,))
+        return {"dismissed": key}
+
+    @app.get("/api/needs-attention")
+    def needs_attention(conn=Depends(get_conn)):
+        return content.needs_attention(conn)
+
+    # ------------------------------------------------------------------ sessions
+    @app.post("/api/sessions")
+    def start_session(body: SessionIn, conn=Depends(get_conn)):
+        if body.mode not in ("due", "overdue", "new"):
+            raise HTTPException(400, "mode must be due, overdue or new")
+        for k in body.kinds or []:
+            if k not in db.CARD_KINDS:
+                raise HTTPException(400, f"unknown card kind {k}")
+        return {"session_id": reviews.start_session(conn, body.model_dump(), now())}
+
+    @app.get("/api/sessions")
+    def recent_sessions(limit: int = 20, conn=Depends(get_conn)):
+        return [dict(r) for r in conn.execute(
+            "SELECT s.id, s.started_at, s.ended_at, s.filter_json, COUNT(l.id) AS reviewed FROM session s "
+            "JOIN review_log l ON l.session_id = s.id GROUP BY s.id ORDER BY s.started_at DESC LIMIT ?", (limit,))]
+
+    @app.get("/api/sessions/{sid}/next")
+    def next_card(sid: int, conn=Depends(get_conn)):
+        try:
+            flt = reviews.session_filter(conn, sid)
+        except KeyError:
+            raise HTTPException(404, "no such session")
+        settings = get_settings(conn)
+        t = now()
+        card = reviews.next_card(conn, flt, settings, t)
+        counts = reviews.queue_counts(conn, flt, settings, t)
+        done = conn.execute("SELECT COUNT(*) FROM review_log WHERE session_id = ?", (sid,)).fetchone()[0]
+        if card is None:
+            return {"done": True, "counts": counts, "reviewed": done}
+        return {"done": False, "card": reviews.card_view(conn, card, settings, t), "counts": counts, "reviewed": done}
+
+    @app.post("/api/sessions/{sid}/answer")
+    def answer(sid: int, body: AnswerIn, conn=Depends(get_conn)):
+        if body.rating not in (1, 2, 3, 4):
+            raise HTTPException(400, "rating must be 1-4")
+        try:
+            return reviews.answer(conn, body.card_id, body.rating, now(), sid, body.typed_answer, body.think_ms,
+                                  body.quiz_mistakes)
+        except KeyError:
+            raise HTTPException(404, "no such card")
+
+    @app.post("/api/sessions/{sid}/undo")
+    def undo(sid: int, conn=Depends(get_conn)):
+        res = reviews.undo_last(conn, sid)
+        if res is None:
+            raise HTTPException(404, "nothing to undo in this session")
+        card = conn.execute("SELECT * FROM card WHERE id = ?", (res["card_id"],)).fetchone()
+        return {**res, "card": reviews.card_view(conn, card, get_settings(conn), now())}
+
+    @app.post("/api/sessions/{sid}/end")
+    def end(sid: int, conn=Depends(get_conn)):
+        new_milestones = reviews.end_session(conn, sid, now())
+        return {**reviews.session_summary(conn, sid), "new_milestones": new_milestones}
+
+    @app.get("/api/sessions/{sid}/summary")
+    def summary(sid: int, conn=Depends(get_conn)):
+        try:
+            return reviews.session_summary(conn, sid)
+        except KeyError:
+            raise HTTPException(404, "no such session")
+
+    # ------------------------------------------------------------------ cards
+    @app.get("/api/cards/{card_id}/answer")
+    def card_answer(card_id: int, conn=Depends(get_conn)):
+        """The answer side of a card, with the audio and stroke GIF to play on reveal."""
+        try:
+            return reviews.answer_view(conn, card_id)
+        except KeyError:
+            raise HTTPException(404, "no such card")
+
+    @app.get("/api/cards/{card_id}/strokes")
+    def card_strokes(card_id: int, conn=Depends(get_conn)):
+        """Stroke data for the writing quiz, without naming the character in the URL."""
+        card = conn.execute("SELECT * FROM card WHERE id = ?", (card_id,)).fetchone()
+        glyph = reviews.quiz_glyph(conn, card) if card else None
+        f = resources.stroke_file(glyph) if glyph else None
+        if f is None:
+            raise HTTPException(404, "no stroke data for this card")
+        return FileResponse(f, media_type="application/json")
+
+    @app.post("/api/cards/{card_id}/suspend")
+    def suspend(card_id: int, body: SuspendIn, conn=Depends(get_conn)):
+        reviews.set_suspended(conn, card_id, body.suspended)
+        return {"card_id": card_id, "suspended": body.suspended}
+
+    ITEM_COLUMN = {"characters": "character_id", "guests": "guest_id", "places": "place_id", "objects": "object_id",
+                   "words": "word_id"}
+
+    @app.post("/api/content/{entity}/{item_id}/suspend")
+    def suspend_item(entity: str, item_id: int, body: SuspendIn, conn=Depends(get_conn)):
+        """Take every card of an item out of review (or back in). Nothing is deleted: the history stays."""
+        col = ITEM_COLUMN.get(entity)
+        if col is None:
+            raise HTTPException(404, "not found")
+        with db.Tx(conn):
+            n = conn.execute(f"UPDATE card SET suspended = ? WHERE {col} = ?", (1 if body.suspended else 0, item_id)).rowcount
+        if n == 0:
+            raise HTTPException(404, "no cards for this item")
+        return {"cards": n, "suspended": body.suspended}
+
+    @app.get("/api/cards/{card_id}/history")
+    def card_history(card_id: int, conn=Depends(get_conn)):
+        card = conn.execute("SELECT * FROM card WHERE id = ?", (card_id,)).fetchone()
+        if card is None:
+            raise HTTPException(404, "no such card")
+        return {"card": dict(card), "label": content.card_label(conn, card), "history": reviews.history(conn, card_id)}
+
+    # ------------------------------------------------------------------ characters
+    CHARACTER_STATUS = ("attention", "suspended", "mastered", "learning", "new", "review")
+
+    @app.get("/api/content/characters")
+    def list_characters(
+        level: int | None = None, q: str | None = None, tone: int | None = None, guest_id: int | None = None,
+        place_id: int | None = None, object_id: int | None = None, status: str | None = None,
+        audio: bool | None = None, gif: bool | None = None, conn=Depends(get_conn),
+    ):
+        """Characters, filtered. `status`: attention (incomplete), suspended (no card in review), mastered,
+        learning (a card in (re)learning), new (no card started yet) or review (the rest)."""
+        if status is not None and status not in CHARACTER_STATUS:
+            raise HTTPException(400, f"status must be one of {', '.join(CHARACTER_STATUS)}")
+        active = "c.character_id = ch.id AND c.suspended = 0"
+        inner = (
+            "SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.tone, ch.level, ch.lesson_order, ch.missing, "
+            "ch.guest_id, ch.place_id, g.initial AS guest, g.name AS guest_name, p.final AS place, p.name AS place_name, sp.name AS spot, "
+            "(SELECT COUNT(*) FROM audio a WHERE a.character_id = ch.id) AS audio_count, "
+            "ch.stroke_gif_path IS NOT NULL AS has_gif, "
+            "(SELECT group_concat(o.glyph, ' ') FROM (SELECT o.glyph FROM character_object co JOIN object o ON o.id = co.object_id "
+            "  WHERE co.character_id = ch.id ORDER BY co.position) o) AS objects, "
+            "CASE WHEN ch.missing IS NOT NULL THEN 'attention' "
+            f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {active}) THEN 'suspended' "
+            "  WHEN EXISTS (SELECT 1 FROM mastery m WHERE m.character_id = ch.id) THEN 'mastered' "
+            f"  WHEN EXISTS (SELECT 1 FROM card c WHERE {active} AND c.state IN ('learning', 'relearning')) THEN 'learning' "
+            f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {active} AND c.state != 'new') THEN 'new' "
+            "  ELSE 'review' END AS status "
+            "FROM character ch LEFT JOIN guest g ON g.id = ch.guest_id LEFT JOIN place p ON p.id = ch.place_id "
+            "LEFT JOIN spot sp ON sp.place_id = ch.place_id AND sp.tone = ch.tone"
+        )
+        where, args = [], []
+        for col, val in (("level", level), ("tone", tone), ("guest_id", guest_id), ("place_id", place_id), ("status", status)):
+            if val is not None:
+                where.append(f"x.{col} = ?")
+                args.append(val)
+        if object_id is not None:
+            where.append("EXISTS (SELECT 1 FROM character_object co WHERE co.character_id = x.id AND co.object_id = ?)")
+            args.append(object_id)
+        if audio is not None:
+            where.append("x.audio_count > 0" if audio else "x.audio_count = 0")
+        if gif is not None:
+            where.append("x.has_gif" if gif else "NOT x.has_gif")
+        if q:
+            where.append("(x.hanzi LIKE ? OR x.keyword LIKE ? OR x.pinyin LIKE ?)")
+            args += [f"%{q.strip()}%"] * 3
+        sql = f"SELECT * FROM ({inner}) x" + (f" WHERE {' AND '.join(where)}" if where else "")
+        sql += " ORDER BY x.level, x.lesson_order, x.id"
+        rows = []
+        for r in conn.execute(sql, args):
+            d = dict(r)
+            d["missing"] = json.loads(d["missing"]) if d["missing"] else []
+            rows.append(d)
+        return rows
+
+    @app.get("/api/content/characters/{char_id}")
+    def get_character(char_id: int, conn=Depends(get_conn)):
+        ch = content.character_full(conn, char_id)
+        if ch is None:
+            raise HTTPException(404, "no such character")
+        return ch
+
+    @app.post("/api/content/characters")
+    def create_character(body: dict[str, Any], conn=Depends(get_conn)):
+        cid = content.save_character(conn, body)
+        return content.character_full(conn, cid)
+
+    @app.put("/api/content/characters/{char_id}")
+    def update_character(char_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+        if conn.execute("SELECT 1 FROM character WHERE id = ?", (char_id,)).fetchone() is None:
+            raise HTTPException(404, "no such character")
+        content.save_character(conn, body, char_id)
+        return content.character_full(conn, char_id)
+
+    @app.delete("/api/content/characters/{char_id}")
+    def delete_character(char_id: int, conn=Depends(get_conn)):
+        conn.execute("DELETE FROM character WHERE id = ?", (char_id,))
+        return {"deleted": char_id}
+
+    # ------------------------------------------------------------------ words
+    @app.get("/api/content/words")
+    def list_words(conn=Depends(get_conn)):
+        return content.list_words(conn)
+
+    @app.get("/api/content/words/{word_id}")
+    def get_word(word_id: int, conn=Depends(get_conn)):
+        w = content.word_row(conn, word_id)
+        if w is None:
+            raise HTTPException(404, "no such word")
+        w["status"] = content.word_status(w)
+        return w
+
+    @app.post("/api/content/words")
+    def create_word(body: dict[str, Any], conn=Depends(get_conn)):
+        return get_word(content.save_word(conn, body), conn)
+
+    @app.put("/api/content/words/{word_id}")
+    def update_word(word_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+        if conn.execute("SELECT 1 FROM word WHERE id = ?", (word_id,)).fetchone() is None:
+            raise HTTPException(404, "no such word")
+        content.save_word(conn, body, word_id)
+        return get_word(word_id, conn)
+
+    @app.delete("/api/content/words/{word_id}")
+    def delete_word(word_id: int, conn=Depends(get_conn)):
+        content.delete_word(conn, word_id)
+        return {"deleted": word_id}
+
+    @app.get("/api/words/preview")
+    def word_preview(text: str = "", conn=Depends(get_conn)):
+        """For the editor, before saving: the character chips and the lock status of a typed word."""
+        text = "".join(text.split())
+        settings = get_settings(conn)
+        chips = content.char_chips(conn, text, settings)
+        existing = conn.execute("SELECT id FROM word WHERE text = ?", (text,)).fetchone()
+        return {"text": text, "chars": chips, **content.lock_status(chips, settings),
+                "existing_id": existing["id"] if existing else None, "rule": content.unlock_rule(settings)}
+
+    @app.get("/api/words/dictionary")
+    def word_dictionary(text: str = ""):
+        """CC-CEDICT entries for a word: suggestions only, nothing is saved."""
+        return cedict.lookup_word(resources.cedict_db(), "".join(text.split()))
+
+    # ------------------------------------------------------------------ pickers, spots
+    @app.get("/api/lookup")
+    def lookup(type: str, q: str = "", limit: int = 12, conn=Depends(get_conn)):
+        return content.lookup(conn, type, q, limit)
+
+    @app.put("/api/content/places/{place_id}/spots/{tone}")
+    def put_spot(place_id: int, tone: int, body: dict[str, Any], conn=Depends(get_conn)):
+        try:
+            return content.save_spot(conn, place_id, tone, body)
+        except KeyError:
+            raise HTTPException(404, "no such place")
+
+    @app.get("/api/suggest/palace")
+    def suggest_palace(pinyin: str, conn=Depends(get_conn)):
+        """Guest and place for a syllable (from its initial and final), among the existing ones."""
+        return content.suggest_palace(conn, pinyin)
+
+    @app.get("/api/spot")
+    def resolve_spot(place_id: int | None = None, tone: str | None = None, conn=Depends(get_conn)):
+        """The spot a place + tone resolves to (for the character editor's live preview)."""
+        return {"spot": content.character_spot(conn, place_id, content.normalize_tone(tone) if tone else None)}
+
+    # ------------------------------------------------------------------ guests, places, objects
+    def _simple_list(entity: str, conn) -> list[dict[str, Any]]:
+        table, key, _, _ = content.SIMPLE[entity]
+        col = {"guests": "guest_id", "places": "place_id", "objects": "object_id"}[entity]
+        kind = table
+        if entity == "objects":
+            used = "(SELECT COUNT(*) FROM character_object co WHERE co.object_id = t.id)"
+            lowest = ("(SELECT MIN(ch.level) FROM character ch JOIN character_object co ON co.character_id = ch.id "
+                      "WHERE co.object_id = t.id)")
+        else:
+            used = f"(SELECT COUNT(*) FROM character ch WHERE ch.{col} = t.id)"
+            lowest = f"(SELECT MIN(ch.level) FROM character ch WHERE ch.{col} = t.id)"
+        # the level its card is reviewed with: its own, or the lowest level of the characters using it
+        extra = f"{used} AS used_by, COALESCE(t.level, {lowest}) AS level_effective, {lowest} AS level_from_characters"
+        card_cols = "".join(
+            f", (SELECT {field} FROM card c WHERE c.kind = '{kind}' AND c.{col} = t.id) AS {alias}"
+            for field, alias in (("id", "card_id"), ("state", "card_state"), ("suspended", "card_suspended"))
+        )
+        settings = get_settings(conn)
+        labels_c = category_labels(settings)
+        strokes_dir = resources.root() / "strokes"
+        strokes_installed = entity == "objects" and strokes_dir.is_dir() and any(strokes_dir.iterdir())
+        rows = []
+        for r in conn.execute(f"SELECT t.*, {extra}{card_cols} FROM {table} t ORDER BY t.{key}"):
+            d = dict(r)
+            d["missing"] = json.loads(d["missing"]) if d["missing"] else []
+            if entity == "guests":
+                d["category_label"] = labels_c.get(d["category"]) if d["category"] else None
+            if entity == "places":
+                d["spots"] = content.spots(conn, d["id"], with_characters=True)
+            if entity == "objects":
+                # can a stroke-order GIF be made? None when the stroke data is not installed at all
+                d["has_stroke_data"] = (resources.stroke_file(d["glyph"]) is not None) if strokes_installed else None
+            rows.append(d)
+        return rows
+
+    def _one(entity: str, conn, iid: int) -> dict[str, Any]:
+        if entity == "guests":
+            return content.guest_row(conn, iid)
+        if entity == "places":
+            return content.place_row(conn, iid, with_characters=True)
+        return content.object_row(conn, iid)
+
+    for entity in ("guests", "places", "objects"):
+
+        def make_routes(entity: str):
+            table = content.SIMPLE[entity][0]
+
+            @app.get(f"/api/content/{entity}", name=f"list_{entity}")
+            def list_items(conn=Depends(get_conn)):
+                return _simple_list(entity, conn)
+
+            @app.get(f"/api/content/{entity}/{{item_id}}", name=f"get_{entity}")
+            def get_item(item_id: int, conn=Depends(get_conn)):
+                row = _one(entity, conn, item_id)
+                if row is None:
+                    raise HTTPException(404, "not found")
+                col = {"guests": "guest_id", "places": "place_id", "objects": "object_id"}[entity]
+                row["used_by"] = content.characters_using(conn, col, item_id)
+                card = conn.execute(f"SELECT id, state, suspended FROM card WHERE {col} = ?", (item_id,)).fetchone()
+                row.update(card_id=card["id"] if card else None, card_state=card["state"] if card else None,
+                           card_suspended=card["suspended"] if card else None)
+                return row
+
+            @app.post(f"/api/content/{entity}", name=f"create_{entity}")
+            def create_item(body: dict[str, Any], conn=Depends(get_conn)):
+                return _one(entity, conn, content.save_simple(conn, entity, body))
+
+            @app.put(f"/api/content/{entity}/{{item_id}}", name=f"update_{entity}")
+            def update_item(item_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+                if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (item_id,)).fetchone() is None:
+                    raise HTTPException(404, "not found")
+                content.save_simple(conn, entity, body, item_id)
+                return _one(entity, conn, item_id)
+
+            @app.delete(f"/api/content/{entity}/{{item_id}}", name=f"delete_{entity}")
+            def delete_item(item_id: int, conn=Depends(get_conn)):
+                content.delete_item(conn, entity, item_id)
+                return {"deleted": item_id}
+
+        make_routes(entity)
+
+    # ------------------------------------------------------------------ levels
+    @app.get("/api/levels")
+    def levels(conn=Depends(get_conn)):
+        return reviews.levels_overview(conn, now())
+
+    @app.put("/api/levels/{number}")
+    def put_level(number: int, body: dict[str, Any], conn=Depends(get_conn)):
+        with db.Tx(conn):
+            return reviews.save_level(conn, number, body)
+
+    # ------------------------------------------------------------------ pronunciation, strokes
+    @app.get("/api/dictionary/{hanzi}")
+    def dictionary(hanzi: str):
+        return pronounce.dictionary(hanzi)
+
+    @app.get("/api/recording")
+    def recording(pinyin: str | None = None, tone: str | None = None):
+        return pronounce.recording_for(pinyin, content.normalize_tone(tone) if tone else None)
+
+    @app.post("/api/bulk/missing-media")
+    def bulk_missing_media(body: BulkIn, conn=Depends(get_conn)):
+        with db.Tx(conn):
+            return pronounce.bulk_missing_media(conn, body.apply)
+
+    # ------------------------------------------------------------------ media
+    SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
+
+    @app.post("/api/media")
+    async def upload_media(
+        file: UploadFile = File(...),
+        kind: str = Form(...),  # audio | sketch | stroke
+        character_id: int | None = Form(None),
+        object_id: int | None = Form(None),
+        label: str | None = Form(None),
+        conn=Depends(get_conn),
+    ):
+        if kind not in ("audio", "sketch", "stroke"):
+            raise HTTPException(400, "kind must be audio, sketch or stroke")
+        if (character_id is None) == (object_id is None):
+            raise HTTPException(400, "give character_id or object_id")
+        if object_id is not None and kind != "stroke":
+            raise HTTPException(400, "objects have a stroke GIF only")
+        table, iid = ("character", character_id) if character_id is not None else ("object", object_id)
+        if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (iid,)).fetchone() is None:
+            raise HTTPException(404, f"no such {table}")
+        name = SAFE_NAME.sub("_", Path(file.filename or "file").name)[-80:]
+        raw = await file.read()
+        if kind == "stroke" and not raw.startswith((b"GIF87a", b"GIF89a")):
+            raise HTTPException(400, "The stroke-order animation must be a GIF file")
+        rel = Path({"audio": "audio", "sketch": "sketches", "stroke": "strokes"}[kind]) / f"{uuid.uuid4().hex[:8]}-{name}"
+        dest = db.media_dir() / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw)
+        rel_s = rel.as_posix()
+        if kind == "audio":  # your own recording replaces the attached one
+            conn.execute("DELETE FROM audio WHERE character_id = ? AND source = 'auto'", (iid,))
+            conn.execute("INSERT INTO audio(character_id, path, label, source) VALUES (?, ?, ?, 'user')", (iid, rel_s, label))
+        else:
+            column = "sketch_path" if kind == "sketch" else "stroke_gif_path"
+            conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (rel_s, iid))
+        return content.character_full(conn, iid) if table == "character" else content.object_row(conn, iid)
+
+    @app.delete("/api/content/audio/{audio_id}")
+    def delete_audio(audio_id: int, conn=Depends(get_conn)):
+        conn.execute("DELETE FROM audio WHERE id = ?", (audio_id,))
+        return {"deleted": audio_id}
+
+    def _safe_file(root: Path, path: str) -> Path:
+        root = root.resolve()
+        target = (root / path).resolve()
+        if root not in target.parents or not target.is_file():
+            raise HTTPException(404, "not found")
+        return target
+
+    @app.get("/media/{path:path}")
+    def media(path: str):
+        return FileResponse(_safe_file(db.media_dir(), path))
+
+    @app.get("/resources/{path:path}")
+    def resource_file(path: str):
+        if not (path.startswith("audio/") or path.startswith("strokes/")):
+            raise HTTPException(404, "not found")
+        return FileResponse(_safe_file(resources.root(), path))
+
+    # ------------------------------------------------------------------ import / export / backup
+    @app.post("/api/import")
+    async def import_file(
+        file: UploadFile = File(...),
+        entity: str | None = Form(None),
+        dry_run: bool = Form(True),
+        conn=Depends(get_conn),
+    ):
+        data = importer.parse_upload(file.filename or "", await file.read(), entity)
+        return importer.import_content(conn, data, dry_run=dry_run)
+
+    @app.get("/api/import/templates/{entity}.csv")
+    def csv_template(entity: str):
+        if entity not in importer.CSV_HEADERS:
+            raise HTTPException(404, "unknown entity")
+        return Response(
+            ",".join(importer.CSV_HEADERS[entity]) + "\n",
+            media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="{entity}.csv"'},
+        )
+
+    @app.get("/api/export/words.csv")
+    def export_words_csv(conn=Depends(get_conn)):
+        return Response(importer.words_csv(conn), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="words.csv"'})
+
+    @app.get("/api/export")
+    def export(conn=Depends(get_conn)):
+        data = importer.export_full(conn)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M")
+        return Response(
+            json.dumps(data, ensure_ascii=False, indent=1),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="ziying-export-{stamp}.json"'},
+        )
+
+    @app.post("/api/backups")
+    def make_backup():
+        path = backup.create_backup("manual")
+        return {"name": path.name, "path": str(path)}
+
+    @app.get("/api/backups")
+    def backups_list():
+        return {"folder": str(db.backups_dir()), "data_folder": str(db.data_dir()), "backups": backup.list_backups()}
+
+    @app.get("/api/backups/{name}")
+    def backup_download(name: str):
+        p = (db.backups_dir() / name).resolve()
+        if p.parent != db.backups_dir().resolve() or not p.is_file():
+            raise HTTPException(404, "not found")
+        return FileResponse(p, filename=name)
+
+    # ------------------------------------------------------------------ settings and labels
+    def _settings_payload(s: dict[str, Any]) -> dict[str, Any]:
+        return {"settings": s, "category_labels": category_labels(s), "labels": labels.payload(s)}
+
+    @app.get("/api/settings")
+    def settings_get(conn=Depends(get_conn)):
+        s = get_settings(conn)
+        return {**_settings_payload(s), "schedulers": available(), "param_docs": PARAM_DOCS, "default_params": DEFAULT_PARAMS,
+                "version": __version__}
+
+    @app.put("/api/settings")
+    def settings_put(body: dict[str, Any], conn=Depends(get_conn)):
+        with db.Tx(conn):
+            s = update_settings(conn, body)
+            if "mastered_interval_days" in body:
+                reviews.refresh_mastery(conn, s, now())
+        return _settings_payload(s)
+
+    @app.get("/api/labels")
+    def labels_get(conn=Depends(get_conn)):
+        return labels.payload(get_settings(conn))
+
+    @app.post("/api/rebuild")
+    def rebuild(body: ConfirmIn, conn=Depends(get_conn)):
+        if not body.confirm:
+            raise HTTPException(400, "send {\"confirm\": true}")
+        backup.create_backup("pre-rebuild")
+        return reviews.rebuild(conn)
+
+    @app.get("/api/progress")
+    def progress(conn=Depends(get_conn)):
+        return {**reviews.progress_counts(conn), "phrase": reviews.RESET_PHRASE}
+
+    @app.post("/api/progress/reset")
+    def reset_progress(body: dict[str, Any], conn=Depends(get_conn)):
+        """Forget all progress, keep the content. Guarded: the exact phrase must be typed, and a backup is made first."""
+        if str(body.get("phrase", "")).strip().lower() != reviews.RESET_PHRASE:
+            raise HTTPException(400, f'type "{reviews.RESET_PHRASE}" to confirm')
+        path = backup.create_backup("before-reset-progress")
+        return {**reviews.reset_progress(conn), "backup": path.name}
+
+    # ------------------------------------------------------------------ resources and licences
+    @app.get("/api/resources")
+    def resources_status():
+        return resources.status()
+
+    @app.post("/api/resources/setup")
+    def resources_setup(body: ConfirmIn):
+        if not body.confirm:
+            raise HTTPException(400, "send {\"confirm\": true} after showing the download sizes")
+        return {"started": resources.JOB.start(), "job": resources.JOB.snapshot()}
+
+    @app.get("/api/licenses")
+    def licenses():
+        texts = {p.stem: p.read_text(encoding="utf-8") for p in sorted(LICENSES_DIR.glob("*.txt"))}
+        return {"texts": texts, "resources": resources.status()["resources"]}
+
+    # ------------------------------------------------------------------ front end
+    if (STATIC_DIR / "index.html").exists():
+        app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def spa(full_path: str):
+            if full_path.startswith("api/"):
+                raise HTTPException(404, "not found")
+            candidate = (STATIC_DIR / full_path).resolve()
+            if full_path and candidate.is_file() and STATIC_DIR.resolve() in candidate.parents:
+                return FileResponse(candidate)
+            # no-cache: the browser must ask again each time, so a rebuilt front end (new hashed assets) is
+            # picked up; without it the browser may keep an old index.html that points at the old bundle
+            return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    return app

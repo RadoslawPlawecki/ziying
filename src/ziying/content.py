@@ -1,0 +1,940 @@
+"""Content model: guests, places (with their spots), objects, characters, words; completeness; cards;
+word unlocking; lookup for the pickers; review payloads.
+
+Every item is complete and every item is reviewed. Saving an incomplete item is refused with the
+list of what is missing. Rows that were incomplete before the upgrade keep their data, are listed
+in "Needs attention" (their `missing` column), and their cards are paused until they are completed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from . import db
+from .db import GUEST_CATEGORIES, TONES, sync_levels
+from .pinyin import check_pinyin_tone, fold, has_tone_marks, split_tone, to_marked, word_to_marked
+from .settings import category_label, get_settings
+
+
+class Incomplete(ValueError):
+    """An item that would be saved without every required field. `problems` = [(field, message)]."""
+
+    def __init__(self, what: str, problems: list[tuple[str, str]]):
+        self.what = what
+        self.problems = problems
+        super().__init__(f"{what}: " + "; ".join(m for _, m in problems))
+
+    @property
+    def fields(self) -> list[str]:
+        return list(dict.fromkeys(f for f, _ in self.problems))
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(dt: datetime | None) -> str | None:
+    return dt.astimezone(timezone.utc).isoformat() if dt else None
+
+
+def blank(v: Any) -> bool:
+    return v is None or (isinstance(v, str) and v.strip() == "")
+
+
+def normalize_tone(v: Any) -> int | None:
+    """One tone, 1-5 (5 = neutral). Empty -> None."""
+    if blank(v):
+        return None
+    s = str(v).strip()
+    if not re.fullmatch(r"[1-5]", s):
+        raise ValueError(f"Tone must be one digit 1-5 (5 = neutral), got {v!r}")
+    return int(s)
+
+
+def normalize_pinyin(v: Any) -> str | None:
+    """Pinyin as typed, but a tone number is turned into a tone mark: 'lu:4' / 'lv4' -> 'lǜ'."""
+    if blank(v):
+        return None
+    s = str(v).strip()
+    if re.fullmatch(r"[A-Za-zÜüÀ-ǜ:]+[0-5]", s):
+        try:
+            return to_marked(s)
+        except ValueError:
+            return s
+    return s
+
+
+def normalize_category(v: Any) -> str | None:
+    if blank(v):
+        return None
+    c = str(v).strip().lower()
+    if c not in GUEST_CATEGORIES:
+        raise ValueError(f"category must be one of {', '.join(GUEST_CATEGORIES)}, got {v!r}")
+    return c
+
+
+# --------------------------------------------------------------------------- completeness
+def guest_problems(r: dict[str, Any]) -> list[tuple[str, str]]:
+    out = []
+    if blank(r.get("initial")):
+        out.append(("initial", "initial is missing"))
+    if blank(r.get("name")):
+        out.append(("name", "name is missing"))
+    if blank(r.get("category")):
+        out.append(("category", "category is missing"))
+    return out
+
+
+def place_problems(r: dict[str, Any]) -> list[tuple[str, str]]:
+    out = []
+    if blank(r.get("final")):
+        out.append(("final", "final is missing"))
+    if blank(r.get("name")):
+        out.append(("name", "name is missing"))
+    return out
+
+
+def object_problems(r: dict[str, Any]) -> list[tuple[str, str]]:
+    out = []
+    if blank(r.get("glyph")):
+        out.append(("glyph", "glyph is missing"))
+    if blank(r.get("meaning")):
+        out.append(("meaning", "meaning is missing"))
+    return out
+
+
+def character_problems(conn: sqlite3.Connection, r: dict[str, Any], object_count: int | None = None) -> list[tuple[str, str]]:
+    """What a character row still needs. `r` has the character columns (guest_id, place_id, tone…)."""
+    out = []
+    hanzi = r.get("hanzi")
+    if blank(hanzi):
+        out.append(("hanzi", "hanzi is missing"))
+    elif len(str(hanzi).strip()) != 1:
+        out.append(("hanzi", "one character only (words are not supported)"))
+    for f in ("keyword",):
+        if blank(r.get(f)):
+            out.append((f, f"{f} is missing"))
+    tone = r.get("tone")
+    if blank(r.get("pinyin")):
+        out.append(("pinyin", "pinyin is missing"))
+    if tone is None:
+        out.append(("tone", "tone is missing"))
+    msg = check_pinyin_tone(r.get("pinyin"), tone) if not blank(r.get("pinyin")) and tone is not None else None
+    if msg:
+        out.append(("pinyin", msg))
+    if r.get("level") is None:
+        out.append(("level", "level is missing"))
+    if not r.get("guest_id"):
+        out.append(("guest", "guest is missing"))
+    if not r.get("place_id"):
+        out.append(("place", "place is missing"))
+    elif tone is not None:
+        spot = conn.execute("SELECT name FROM spot WHERE place_id = ? AND tone = ?", (r["place_id"], tone)).fetchone()
+        if spot is None or blank(spot["name"]):
+            final = conn.execute("SELECT final FROM place WHERE id = ?", (r["place_id"],)).fetchone()
+            out.append(("spot", f"place {final['final'] if final else '?'} has no named spot for tone {tone}"))
+    if object_count is None:
+        object_count = conn.execute(
+            "SELECT COUNT(*) FROM character_object WHERE character_id = ?", (r.get("id") or -1,)
+        ).fetchone()[0]
+    if object_count < 1:
+        out.append(("objects", "at least one object is needed"))
+    return out  # the scene is optional
+
+
+def _missing_json(problems: list[tuple[str, str]]) -> str | None:
+    return json.dumps(list(dict.fromkeys(f for f, _ in problems))) if problems else None
+
+
+def refresh_missing(conn: sqlite3.Connection) -> None:
+    """Recompute the `missing` column of every row (it drives Needs attention and paused cards)."""
+    for table, check in (("guest", guest_problems), ("place", place_problems), ("object", object_problems)):
+        for r in conn.execute(f"SELECT * FROM {table}").fetchall():
+            m = _missing_json(check(dict(r)))
+            if m != r["missing"]:
+                conn.execute(f"UPDATE {table} SET missing = ? WHERE id = ?", (m, r["id"]))
+    counts = dict(conn.execute("SELECT character_id, COUNT(*) FROM character_object GROUP BY character_id").fetchall())
+    for r in conn.execute("SELECT * FROM character").fetchall():
+        m = _missing_json(character_problems(conn, dict(r), counts.get(r["id"], 0)))
+        if m != r["missing"]:
+            conn.execute("UPDATE character SET missing = ? WHERE id = ?", (m, r["id"]))
+
+
+def needs_attention(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
+    """Incomplete rows with what each one misses: `problems` (sentences), `fields` (the keys to fill in,
+    so the page can ask for exactly those) and `values` (what is already there). A character missing
+    a spot names the place and tone, because the spot is named on the place."""
+    out: dict[str, list[dict[str, Any]]] = {"guests": [], "places": [], "objects": [], "characters": []}
+
+    def entry(r: sqlite3.Row, key: str, name: str | None, problems: list[tuple[str, str]], values: tuple[str, ...]) -> dict[str, Any]:
+        return {
+            "id": r["id"], "key": r[key], "name": name, "problems": [m for _, m in problems],
+            "fields": list(dict.fromkeys(f for f, _ in problems)), "values": {k: r[k] for k in values},
+        }
+
+    for r in conn.execute("SELECT * FROM guest WHERE missing IS NOT NULL ORDER BY initial"):
+        out["guests"].append(entry(r, "initial", r["name"], guest_problems(dict(r)), ("initial", "name", "category")))
+    for r in conn.execute("SELECT * FROM place WHERE missing IS NOT NULL ORDER BY final"):
+        out["places"].append(entry(r, "final", r["name"], place_problems(dict(r)), ("final", "name")))
+    for r in conn.execute("SELECT * FROM object WHERE missing IS NOT NULL ORDER BY glyph"):
+        out["objects"].append(entry(r, "glyph", r["meaning"], object_problems(dict(r)), ("glyph", "meaning")))
+    for r in conn.execute("SELECT * FROM character WHERE missing IS NOT NULL ORDER BY level, lesson_order, id"):
+        e = entry(r, "hanzi", r["keyword"], character_problems(conn, dict(r)), ("hanzi", "keyword", "pinyin", "tone", "level"))
+        e["level"] = r["level"]
+        if "spot" in e["fields"]:
+            place = conn.execute("SELECT id, final, name FROM place WHERE id = ?", (r["place_id"],)).fetchone()
+            e["spot"] = {"place_id": place["id"], "place": place["final"], "place_name": place["name"], "tone": r["tone"]}
+        out["characters"].append(e)
+    out["total"] = sum(len(v) for v in out.values())  # type: ignore[assignment]
+    return out
+
+
+# --------------------------------------------------------------------------- cards
+# SQL condition (alias c = card) for cards whose item is complete; the others are paused.
+# For word cards "ready" means unlocked: see word_unlocked_sql().
+COMPLETE_SQL = """
+  (c.kind = 'guest' AND EXISTS (SELECT 1 FROM guest g WHERE g.id = c.guest_id AND g.missing IS NULL))
+  OR (c.kind = 'place' AND EXISTS (SELECT 1 FROM place p WHERE p.id = c.place_id AND p.missing IS NULL))
+  OR (c.kind = 'object' AND EXISTS (SELECT 1 FROM object o WHERE o.id = c.object_id AND o.missing IS NULL))
+  OR (c.kind IN ('scene_read','scene_write') AND EXISTS (
+        SELECT 1 FROM character ch WHERE ch.id = c.character_id AND ch.missing IS NULL))
+"""
+
+WORD_UNLOCK_RULES = ("introduced", "review", "mastered")
+# when the scene · read card of a character (alias sc, character ch) counts for unlocking its words
+_UNLOCK_CONDITION = {
+    "introduced": "sc.state <> 'new'",
+    "review": "sc.state IN ('review','relearning')",  # graduated from learning at least once
+    "mastered": "EXISTS (SELECT 1 FROM mastery m WHERE m.character_id = ch.id)",
+}
+
+
+def unlock_rule(settings: dict[str, Any] | None) -> str:
+    rule = (settings or {}).get("word_unlock", "introduced")
+    return rule if rule in WORD_UNLOCK_RULES else "introduced"
+
+
+def word_unlocked_sql(settings: dict[str, Any] | None, word_id: str = "c.word_id") -> str:
+    """SQL condition: every character of the word exists and its scene · read card qualifies.
+    Suspending a character does not lock its words."""
+    cond = _UNLOCK_CONDITION[unlock_rule(settings)]
+    return (
+        f"NOT EXISTS (SELECT 1 FROM word_char wc WHERE wc.word_id = {word_id} AND NOT EXISTS ("
+        "SELECT 1 FROM character ch JOIN card sc ON sc.character_id = ch.id AND sc.kind = 'scene_read' "
+        f"WHERE ch.hanzi = wc.hanzi AND {cond}))"
+    )
+
+
+def ready_sql(settings: dict[str, Any] | None) -> str:
+    """SQL condition (alias c = card) for cards that may be reviewed: the item is complete, or for a
+    word card, the word is unlocked."""
+    return f"(\n{COMPLETE_SQL}  OR (c.kind = 'word_read' AND {word_unlocked_sql(settings)})\n)"
+
+
+READY_SQL = ready_sql(None)  # with the default unlock rule
+
+# Level of the item behind card c: its own level, or (guest/place/object without one) the lowest
+# level of a character that uses it.
+LEVEL_SQL = """
+COALESCE(
+  (SELECT ch.level FROM character ch WHERE ch.id = c.character_id),
+  (SELECT COALESCE(g.level, (SELECT MIN(ch.level) FROM character ch WHERE ch.guest_id = g.id)) FROM guest g WHERE g.id = c.guest_id),
+  (SELECT COALESCE(p.level, (SELECT MIN(ch.level) FROM character ch WHERE ch.place_id = p.id)) FROM place p WHERE p.id = c.place_id),
+  (SELECT COALESCE(o.level, (SELECT MIN(ch.level) FROM character ch JOIN character_object co ON co.character_id = ch.id
+     WHERE co.object_id = o.id)) FROM object o WHERE o.id = c.object_id),
+  (SELECT w.level FROM word w WHERE w.id = c.word_id)
+)
+"""
+
+CARD_ITEM = {"guest": ("guest", "guest_id"), "place": ("place", "place_id"), "object": ("object", "object_id")}
+
+
+def sync_cards(conn: sqlite3.Connection) -> int:
+    """Every guest, place, object and character has its cards. Creates missing ones; never deletes.
+    Also refreshes completeness and the level list."""
+    now = iso(utcnow())
+    created = 0
+    for kind, (table, col) in CARD_ITEM.items():
+        created += conn.execute(
+            f"INSERT OR IGNORE INTO card(kind, {col}, created_at) SELECT '{kind}', id, ? FROM {table}", (now,)
+        ).rowcount
+    for kind in ("scene_read", "scene_write"):
+        created += conn.execute(
+            "INSERT OR IGNORE INTO card(kind, character_id, created_at) SELECT ?, id, ? FROM character", (kind, now)
+        ).rowcount
+    created += conn.execute(
+        "INSERT OR IGNORE INTO card(kind, word_id, created_at) SELECT 'word_read', id, ? FROM word", (now,)
+    ).rowcount
+    refresh_missing(conn)
+    sync_levels(conn)
+    return created
+
+
+def card_label(conn: sqlite3.Connection, card: sqlite3.Row) -> str:
+    if card["kind"] == "guest":
+        r = conn.execute("SELECT initial, name FROM guest WHERE id = ?", (card["guest_id"],)).fetchone()
+        return f"{r['initial']} {r['name'] or ''}".strip()
+    if card["kind"] == "place":
+        r = conn.execute("SELECT final, name FROM place WHERE id = ?", (card["place_id"],)).fetchone()
+        return f"{r['final']} {r['name'] or ''}".strip()
+    if card["kind"] == "object":
+        r = conn.execute("SELECT glyph, meaning FROM object WHERE id = ?", (card["object_id"],)).fetchone()
+        return f"{r['glyph']} {r['meaning'] or ''}".strip()
+    if card["kind"] == "word_read":
+        r = conn.execute("SELECT text, meaning FROM word WHERE id = ?", (card["word_id"],)).fetchone()
+        return f"{r['text']} {r['meaning'] or ''}".strip()
+    r = conn.execute("SELECT hanzi, keyword FROM character WHERE id = ?", (card["character_id"],)).fetchone()
+    return f"{r['hanzi']} {r['keyword'] or ''}".strip()
+
+
+# --------------------------------------------------------------------------- lookup (pickers)
+def _rank(q: str, key: str, name: str) -> int | None:
+    """0 exact key, 1 exact name, 2 prefix of key or name, 3 substring; None = no match."""
+    if not q:
+        return 3
+    bare_q, bare_key = q.strip("-"), key.strip("-")
+    if q == key or (bare_q and bare_q == bare_key):
+        return 0
+    if name and q == name:
+        return 1
+    if key.startswith(q) or (bare_q and bare_key.startswith(bare_q)) or (name and name.startswith(q)):
+        return 2
+    if q in key or (name and q in name):
+        return 3
+    return None
+
+
+LOOKUP = {
+    # type: (table, key column, name column)
+    "guest": ("guest", "initial", "name"),
+    "place": ("place", "final", "name"),
+    "object": ("object", "glyph", "meaning"),
+}
+
+
+def lookup(conn: sqlite3.Connection, kind: str, q: str, limit: int = 12) -> list[dict[str, Any]]:
+    """Ranked matches for the pickers: exact key, exact name (meaning), prefix, substring.
+    Matching ignores case and tone marks. Never creates anything."""
+    if kind not in LOOKUP:
+        raise ValueError(f"type must be one of {', '.join(LOOKUP)}")
+    table, key_col, name_col = LOOKUP[kind]
+    settings = get_settings(conn)
+    fq = fold(q)
+    scored = []
+    for r in conn.execute(f"SELECT * FROM {table}"):
+        rank = _rank(fq, fold(r[key_col]), fold(r[name_col]))
+        if rank is None:
+            continue
+        item = {"id": r["id"], "key": r[key_col], "name": r[name_col], "level": r["level"], "rank": rank,
+                "complete": r["missing"] is None}
+        if kind == "guest":
+            item["category"] = r["category"]
+            item["category_label"] = category_label(settings, r["category"])
+        item["label"] = " ".join(
+            x for x in (r[key_col], r[name_col], f"({item['category_label']})" if item.get("category_label") else None) if x
+        )
+        scored.append(item)
+    scored.sort(key=lambda m: (m["rank"], fold(m["key"]), m["id"]))
+    return scored[:limit]
+
+
+# --------------------------------------------------------------------------- reads
+def guest_row(conn: sqlite3.Connection, guest_id: int | None, settings: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    if not guest_id:
+        return None
+    r = conn.execute("SELECT * FROM guest WHERE id = ?", (guest_id,)).fetchone()
+    if r is None:
+        return None
+    out = dict(r)
+    out["category_label"] = category_label(settings or get_settings(conn), r["category"])
+    out["missing"] = json.loads(r["missing"]) if r["missing"] else []
+    return out
+
+
+def spots(conn: sqlite3.Connection, place_id: int, with_characters: bool = False) -> list[dict[str, Any]]:
+    """The five spots of a place, tone 1..5, always all five (unnamed ones have name None)."""
+    rows = {r["tone"]: dict(r) for r in conn.execute("SELECT * FROM spot WHERE place_id = ?", (place_id,))}
+    out = [rows.get(t, {"id": None, "place_id": place_id, "tone": t, "name": None, "notes": None}) for t in TONES]
+    if with_characters:
+        for s in out:
+            s["characters"] = [
+                dict(r) for r in conn.execute(
+                    "SELECT id, hanzi, keyword, pinyin, level FROM character WHERE place_id = ? AND tone = ? "
+                    "ORDER BY level, lesson_order, id", (place_id, s["tone"]))
+            ]
+            s["character_count"] = len(s["characters"])
+    return out
+
+
+def place_row(conn: sqlite3.Connection, place_id: int | None, with_characters: bool = False) -> dict[str, Any] | None:
+    if not place_id:
+        return None
+    r = conn.execute("SELECT * FROM place WHERE id = ?", (place_id,)).fetchone()
+    if r is None:
+        return None
+    out = dict(r)
+    out["missing"] = json.loads(r["missing"]) if r["missing"] else []
+    out["spots"] = spots(conn, place_id, with_characters)
+    return out
+
+
+def object_row(conn: sqlite3.Connection, object_id: int) -> dict[str, Any] | None:
+    r = conn.execute("SELECT * FROM object WHERE id = ?", (object_id,)).fetchone()
+    if r is None:
+        return None
+    out = dict(r)
+    out["missing"] = json.loads(r["missing"]) if r["missing"] else []
+    return out
+
+
+def character_spot(conn: sqlite3.Connection, place_id: int | None, tone: int | None) -> dict[str, Any] | None:
+    """The spot a character's scene happens at: its place + its tone."""
+    if not place_id or tone is None:
+        return None
+    row = conn.execute("SELECT * FROM spot WHERE place_id = ? AND tone = ?", (place_id, int(tone))).fetchone()
+    name = row["name"] if row else None
+    return {
+        "place_id": place_id, "tone": int(tone), "name": name, "notes": row["notes"] if row else None,
+        "named": not blank(name),
+    }
+
+
+def characters_using(conn, column: str, item_id: int) -> list[dict[str, Any]]:
+    if column in ("guest_id", "place_id"):
+        rows = conn.execute(
+            f"SELECT id, hanzi, keyword, pinyin, level FROM character WHERE {column} = ? ORDER BY level, lesson_order, id",
+            (item_id,),
+        )
+    else:
+        rows = conn.execute(
+            "SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.level FROM character ch "
+            "JOIN character_object co ON co.character_id = ch.id WHERE co.object_id = ? "
+            "ORDER BY ch.level, ch.lesson_order, ch.id",
+            (item_id,),
+        )
+    return [dict(r) for r in rows]
+
+
+def media_url(path: str | None) -> str | None:
+    return f"/media/{path}" if path else None
+
+
+def character_full(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | None:
+    ch = conn.execute("SELECT * FROM character WHERE id = ?", (char_id,)).fetchone()
+    if ch is None:
+        return None
+    out = dict(ch)
+    out["guest"] = guest_row(conn, ch["guest_id"])
+    p = conn.execute("SELECT id, final, name, notes, level FROM place WHERE id = ?", (ch["place_id"],)).fetchone() if ch["place_id"] else None
+    out["place"] = dict(p) if p else None
+    out["spot"] = character_spot(conn, ch["place_id"], ch["tone"])
+    out["objects"] = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT o.id, o.glyph, o.meaning, o.stroke_gif_path FROM object o JOIN character_object co ON co.object_id = o.id "
+            "WHERE co.character_id = ? ORDER BY co.position",
+            (char_id,),
+        )
+    ]
+    out["audio"] = [
+        {**dict(r), "url": media_url(r["path"])}
+        for r in conn.execute("SELECT id, path, label, source FROM audio WHERE character_id = ? ORDER BY id", (char_id,))
+    ]
+    out["stroke_gif_url"] = media_url(ch["stroke_gif_path"])
+    out["cards"] = [
+        dict(r)
+        for r in conn.execute(
+            "SELECT id, kind, state, suspended, due_at, interval_days, reps, lapses FROM card "
+            "WHERE character_id = ? ORDER BY kind",
+            (char_id,),
+        )
+    ]
+    lvl = conn.execute("SELECT title FROM level WHERE number = ?", (ch["level"],)).fetchone()
+    out["level_title"] = lvl["title"] if lvl else None
+    out["missing"] = json.loads(ch["missing"]) if ch["missing"] else []
+    out["problems"] = [m for _, m in character_problems(conn, dict(ch))]
+    return out
+
+
+def card_level(conn: sqlite3.Connection, card_id: int) -> int | None:
+    return conn.execute(f"SELECT {LEVEL_SQL} FROM card c WHERE c.id = ?", (card_id,)).fetchone()[0]
+
+
+def prompt_payload(conn: sqlite3.Connection, card: sqlite3.Row) -> dict[str, Any]:
+    """The prompt side only: what the question shows. Never the answer, audio or stroke GIF."""
+    kind = card["kind"]
+    if kind == "guest":
+        r = conn.execute("SELECT initial FROM guest WHERE id = ?", (card["guest_id"],)).fetchone()
+        return {"initial": r["initial"]}
+    if kind == "place":
+        r = conn.execute("SELECT final FROM place WHERE id = ?", (card["place_id"],)).fetchone()
+        return {"final": r["final"]}
+    if kind == "object":
+        r = conn.execute("SELECT meaning FROM object WHERE id = ?", (card["object_id"],)).fetchone()
+        return {"meaning": r["meaning"]}
+    if kind == "word_read":
+        r = conn.execute("SELECT text FROM word WHERE id = ?", (card["word_id"],)).fetchone()
+        return {"word": r["text"]}
+    r = conn.execute("SELECT hanzi, keyword FROM character WHERE id = ?", (card["character_id"],)).fetchone()
+    return {"hanzi": r["hanzi"]} if kind == "scene_read" else {"keyword": r["keyword"]}
+
+
+def answer_payload(conn: sqlite3.Connection, card: sqlite3.Row) -> dict[str, Any]:
+    """The answer side: the item, what uses it, and the media to play on reveal."""
+    kind = card["kind"]
+    out: dict[str, Any] = {"card_id": card["id"], "kind": kind}
+    media: dict[str, Any] = {"audio": None, "gif": None}
+    if kind == "guest":
+        out["item"] = guest_row(conn, card["guest_id"])
+        out["used_by"] = characters_using(conn, "guest_id", card["guest_id"])
+    elif kind == "place":
+        out["item"] = place_row(conn, card["place_id"])
+        out["used_by"] = characters_using(conn, "place_id", card["place_id"])
+    elif kind == "object":
+        out["item"] = object_row(conn, card["object_id"])
+        out["used_by"] = characters_using(conn, "object_id", card["object_id"])
+        media["gif"] = media_url(out["item"]["stroke_gif_path"])
+    elif kind == "word_read":
+        # words have no audio: no media at all, so nothing can be played
+        out["item"] = word_row(conn, card["word_id"])
+        return out
+    else:
+        ch = character_full(conn, card["character_id"])
+        out["item"] = ch
+        out["used_in_words"] = words_with(conn, ch["hanzi"], limit=8)
+        out["used_in_words_count"] = conn.execute(
+            "SELECT COUNT(DISTINCT word_id) FROM word_char WHERE hanzi = ?", (ch["hanzi"],)).fetchone()[0]
+        media["audio"] = ch["audio"][0]["url"] if ch["audio"] else None
+        media["audio_all"] = [a["url"] for a in ch["audio"]]
+        media["gif"] = ch["stroke_gif_url"]
+    out["media"] = media
+    return out
+
+
+# --------------------------------------------------------------------------- writes
+def _existing_id(conn, table: str, key_col: str, value: Any, what: str, by_id: bool = True) -> int | None:
+    """Resolve a link given as an id or as a key. Unknown values are an error: never create silently."""
+    if blank(value):
+        return None
+    if by_id and (isinstance(value, int) or (isinstance(value, str) and value.isdigit())):
+        row = conn.execute(f"SELECT id FROM {table} WHERE id = ?", (int(value),)).fetchone()
+    else:
+        row = conn.execute(f"SELECT id FROM {table} WHERE {key_col} = ?", (str(value).strip(),)).fetchone()
+    if row is None:
+        raise ValueError(f"No {what} {value!r}. Create it first (or with the picker's Create option).")
+    return row["id"]
+
+
+def set_character_objects(conn, char_id: int, object_ids: list[int]) -> None:
+    conn.execute("DELETE FROM character_object WHERE character_id = ?", (char_id,))
+    seen: list[int] = []
+    for oid in object_ids:
+        if oid not in seen:
+            seen.append(oid)
+            conn.execute(
+                "INSERT INTO character_object(character_id, object_id, position) VALUES (?, ?, ?)", (char_id, oid, len(seen) - 1)
+            )
+
+
+CHAR_FIELDS = ("keyword", "pinyin", "tone", "reading", "level", "lesson_order", "scene", "notes", "sketch_path",
+               "stroke_gif_path", "source_url")
+
+
+def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: datetime | None = None) -> int:
+    """Create or update a character from an editor payload; refuses an incomplete result.
+
+    Links: `guest_id`, `place_id`, `object_ids` (ordered = position in the scene). The keys `guest`,
+    `place` and `objects` (initial, final, glyphs) are also accepted, but only for items that exist.
+    Audio: `audio_auto` = a syllable ('tu3') attaches its recording (null removes the attached one);
+    `audio_remove` = true removes every clip.
+    """
+    with db.Tx(conn):
+        before = conn.execute("SELECT pinyin, tone FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
+        if char_id is None:
+            if blank(data.get("hanzi")):
+                raise Incomplete("character", [("hanzi", "hanzi is missing")])
+            if blank(data.get("level")):
+                raise Incomplete("character", [("level", "level is missing")])
+            char_id = conn.execute(
+                "INSERT INTO character(hanzi, level) VALUES (?, ?)", (str(data["hanzi"]).strip(), int(data["level"]))
+            ).lastrowid
+        elif "hanzi" in data and not blank(data["hanzi"]):
+            conn.execute("UPDATE character SET hanzi = ? WHERE id = ?", (str(data["hanzi"]).strip(), char_id))
+        sets = {k: data[k] for k in CHAR_FIELDS if k in data}
+        if "tone" in sets:
+            sets["tone"] = normalize_tone(sets["tone"])
+        if "pinyin" in sets:
+            sets["pinyin"] = normalize_pinyin(sets["pinyin"])
+        for k in ("level", "lesson_order"):
+            if k in sets:
+                sets[k] = None if blank(sets[k]) else int(sets[k])
+        if "level" in sets and sets["level"] is None:
+            raise Incomplete("character", [("level", "level is missing")])
+        for k, v in list(sets.items()):
+            if isinstance(v, str):
+                sets[k] = v.strip() or None
+        if sets:
+            conn.execute(f"UPDATE character SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?", (*sets.values(), char_id))
+        for id_key, key_key, table, key_col in (("guest_id", "guest", "guest", "initial"), ("place_id", "place", "place", "final")):
+            if id_key in data or key_key in data:
+                value = data[id_key] if id_key in data else data[key_key]
+                conn.execute(
+                    f"UPDATE character SET {id_key} = ? WHERE id = ?",
+                    (_existing_id(conn, table, key_col, value, table, by_id=id_key in data), char_id),
+                )
+        if "object_ids" in data:
+            ids = [_existing_id(conn, "object", "id", int(i), "object") for i in data["object_ids"] or []]
+            set_character_objects(conn, char_id, [i for i in ids if i])
+        elif "objects" in data:
+            objs = data["objects"]
+            if isinstance(objs, str):
+                objs = objs.split()
+            ids = [_existing_id(conn, "object", "glyph", g, "object", by_id=False) for g in objs or []]
+            set_character_objects(conn, char_id, [i for i in ids if i])
+        row = conn.execute("SELECT * FROM character WHERE id = ?", (char_id,)).fetchone()
+        problems = character_problems(conn, dict(row))
+        if problems:
+            raise Incomplete(f"character {row['hanzi']}", problems)
+        # audio
+        if data.get("audio_remove"):
+            remove_audio(conn, char_id)
+        if "audio_auto" in data:
+            if blank(data["audio_auto"]):
+                conn.execute("DELETE FROM audio WHERE character_id = ? AND source = 'auto'", (char_id,))
+            else:
+                attach_recording(conn, char_id, str(data["audio_auto"]))
+        elif before is not None and (before["pinyin"], before["tone"]) != (row["pinyin"], row["tone"]):
+            # pinyin or tone changed by hand: the attached recording follows it
+            if conn.execute("SELECT 1 FROM audio WHERE character_id = ? AND source = 'auto'", (char_id,)).fetchone():
+                attach_recording(conn, char_id, f"{split_tone(row['pinyin'])[0]}{row['tone']}")
+        sync_cards(conn)
+    return char_id
+
+
+def remove_audio(conn, char_id: int) -> None:
+    conn.execute("DELETE FROM audio WHERE character_id = ?", (char_id,))
+
+
+def attach_recording(conn, char_id: int, syllable: str) -> str | None:
+    """Copy the syllable recording into media/audio and make it the character's attached clip
+    (replacing an earlier attached one; your own uploads are replaced too, as the user chose this).
+    Returns the media path, or None when there is no recording (nothing changes then)."""
+    from . import resources
+
+    src = resources.recording_file(syllable)
+    if src is None:
+        return None
+    rel = f"audio/syllables/{src.name}"
+    dest = db.media_dir() / rel
+    if not dest.is_file():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+    conn.execute("DELETE FROM audio WHERE character_id = ?", (char_id,))
+    conn.execute("INSERT INTO audio(character_id, path, label, source) VALUES (?, ?, ?, 'auto')", (char_id, rel, src.stem))
+    return rel
+
+
+SIMPLE = {
+    # entity: (table, key column, editable columns, problems)
+    "guests": ("guest", "initial", ("initial", "name", "category", "notes", "image_path", "level"), guest_problems),
+    "places": ("place", "final", ("final", "name", "notes", "level"), place_problems),
+    "objects": ("object", "glyph", ("glyph", "meaning", "notes", "image_path", "level", "stroke_gif_path"), object_problems),
+}
+
+
+def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = None) -> int:
+    """Create or update a guest, place or object; refuses an incomplete result."""
+    table, key, cols, check = SIMPLE[entity]
+    vals = {k: data[k] for k in cols if k in data}
+    for k, v in list(vals.items()):
+        if isinstance(v, str):
+            vals[k] = v.strip() or None
+    if "level" in vals and vals["level"] is not None:
+        vals["level"] = int(vals["level"])
+    if "category" in vals:
+        vals["category"] = normalize_category(vals["category"])
+    with db.Tx(conn):
+        if item_id is None:
+            if blank(vals.get(key)):
+                raise Incomplete(entity[:-1], [(key, f"{key} is missing")])
+            item_id = conn.execute(
+                f"INSERT INTO {table}({', '.join(vals)}) VALUES ({', '.join('?' for _ in vals)})", tuple(vals.values())
+            ).lastrowid
+            if entity == "places":
+                for t in TONES:
+                    conn.execute("INSERT OR IGNORE INTO spot(place_id, tone) VALUES (?, ?)", (item_id, t))
+        elif vals:
+            conn.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in vals)} WHERE id = ?", (*vals.values(), item_id))
+        row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (item_id,)).fetchone()
+        problems = check(dict(row))
+        if problems:
+            raise Incomplete(f"{entity[:-1]} {row[key] or ''}".strip(), problems)
+        if entity == "places" and "spots" in data:
+            for s in data["spots"] or []:
+                save_spot(conn, item_id, int(s.get("tone")), s)
+        sync_cards(conn)
+    return item_id
+
+
+def delete_item(conn, entity: str, item_id: int) -> None:
+    """Delete a guest, place or object that no character uses (a character would become incomplete)."""
+    table = SIMPLE[entity][0]
+    col = {"guests": "guest_id", "places": "place_id"}.get(entity)
+    used = (
+        conn.execute(f"SELECT COUNT(*) FROM character WHERE {col} = ?", (item_id,)).fetchone()[0]
+        if col else conn.execute("SELECT COUNT(*) FROM character_object WHERE object_id = ?", (item_id,)).fetchone()[0]
+    )
+    if used:
+        raise ValueError(f"{used} character(s) use this {table}; change them first")
+    conn.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
+
+
+def save_spot(conn, place_id: int, tone: int, data: dict[str, Any]) -> dict[str, Any]:
+    if tone not in TONES:
+        raise ValueError("tone must be 1-5 (5 = neutral)")
+    with db.Tx(conn):
+        if conn.execute("SELECT 1 FROM place WHERE id = ?", (place_id,)).fetchone() is None:
+            raise KeyError(place_id)
+        conn.execute("INSERT OR IGNORE INTO spot(place_id, tone) VALUES (?, ?)", (place_id, tone))
+        vals = {k: (str(data[k]).strip() or None) if data[k] is not None else None for k in ("name", "notes") if k in data}
+        if "name" in vals and vals["name"] is None:
+            used = conn.execute(
+                "SELECT COUNT(*) FROM character WHERE place_id = ? AND tone = ?", (place_id, tone)).fetchone()[0]
+            if used:
+                raise ValueError(f"This spot needs a name: {used} character(s) are set at it")
+        if vals:
+            conn.execute(
+                f"UPDATE spot SET {', '.join(f'{k} = ?' for k in vals)} WHERE place_id = ? AND tone = ?",
+                (*vals.values(), place_id, tone),
+            )
+        refresh_missing(conn)
+    return next(s for s in spots(conn, place_id, with_characters=True) if s["tone"] == tone)
+
+
+def media_folder(kind: str) -> Path:
+    return db.media_dir() / {"audio": "audio", "sketch": "sketches", "stroke": "strokes"}[kind]
+
+
+def suggest_palace(conn: sqlite3.Connection, pinyin: str) -> dict[str, Any]:
+    """The existing guest and place a syllable points to (its initial and final), or None. Only ever
+    suggests items you created; never creates one."""
+    from .pinyin import fold, palace_candidates
+
+    try:
+        inits, finals = palace_candidates(pinyin)
+    except ValueError:
+        return {"guest": None, "place": None}
+
+    def find(table: str, col: str, wanted: list[str]) -> int | None:
+        rows = {fold(r[col]).strip("-").strip(): r["id"] for r in conn.execute(f"SELECT id, {col} FROM {table}")}
+        return next((rows[w] for w in wanted if w in rows), None)
+
+    g = find("guest", "initial", inits)
+    p = find("place", "final", finals)
+    return {"guest": guest_row(conn, g) if g else None, "place": place_row(conn, p) if p else None}
+
+
+# --------------------------------------------------------------------------- words
+HANZI = r"[㐀-䶿一-鿿豈-﫿\U00020000-\U0003134f]"
+WORD_FIELDS = ("text", "pinyin", "meaning", "level", "lesson_order", "notes")
+
+
+def word_chars(text: str) -> list[str]:
+    return list(text or "")
+
+
+def word_problems(r: dict[str, Any]) -> list[tuple[str, str]]:
+    """Required: text (2+ hanzi, hanzi only), pinyin with tone marks, meaning, level."""
+    out: list[tuple[str, str]] = []
+    text = (r.get("text") or "").strip()
+    if not text:
+        out.append(("text", "word is missing"))
+    elif not re.fullmatch(f"{HANZI}+", text):
+        out.append(("text", "word must be hanzi only"))
+    elif len(text) < 2:
+        out.append(("text", "a word needs at least 2 hanzi"))
+    pinyin = (r.get("pinyin") or "").strip()
+    if not pinyin:
+        out.append(("pinyin", "pinyin is missing"))
+    elif not has_tone_marks(pinyin):
+        out.append(("pinyin", "pinyin needs tone marks (or tone numbers)"))
+    if blank(r.get("meaning")):
+        out.append(("meaning", "meaning is missing"))
+    if blank(r.get("level")):
+        out.append(("level", "level is missing"))
+    return out
+
+
+def clean_word(data: dict[str, Any]) -> dict[str, Any]:
+    """Typed values -> stored form; pinyin with tone numbers becomes tone marks."""
+    vals: dict[str, Any] = {}
+    for k in WORD_FIELDS:
+        if k not in data:
+            continue
+        v = data[k]
+        vals[k] = (v.strip() or None) if isinstance(v, str) else v
+    if vals.get("text"):
+        vals["text"] = re.sub(r"\s+", "", vals["text"])
+    if vals.get("pinyin"):
+        try:
+            vals["pinyin"] = word_to_marked(vals["pinyin"])
+        except ValueError:
+            pass  # reported by word_problems
+    for k in ("level", "lesson_order"):
+        if k in vals and vals[k] is not None:
+            try:
+                vals[k] = int(vals[k])
+            except (TypeError, ValueError):
+                raise ValueError(f"{k} must be a whole number, got {data[k]!r}") from None
+    return vals
+
+
+def sync_word_chars(conn, word_id: int, text: str) -> None:
+    conn.execute("DELETE FROM word_char WHERE word_id = ?", (word_id,))
+    conn.executemany(
+        "INSERT INTO word_char(word_id, position, hanzi) VALUES (?, ?, ?)",
+        [(word_id, i, ch) for i, ch in enumerate(word_chars(text))],
+    )
+
+
+def save_word(conn, data: dict[str, Any], word_id: int | None = None, now: datetime | None = None) -> int:
+    """Create or update a word; refuses an incomplete one. Characters missing from the database never
+    block saving: the word stays locked until they exist and are introduced."""
+    vals = clean_word(data)
+    with db.Tx(conn):
+        if word_id is not None:
+            row = conn.execute("SELECT * FROM word WHERE id = ?", (word_id,)).fetchone()
+            if row is None:
+                raise KeyError(word_id)
+            merged = {**dict(row), **vals}
+        else:
+            merged = vals
+        problems = word_problems(merged)
+        if problems:
+            raise Incomplete(f"word {merged.get('text') or ''}".strip(), problems)
+        other = conn.execute("SELECT id FROM word WHERE text = ?", (merged["text"],)).fetchone()
+        if other and other["id"] != word_id:
+            raise ValueError(f"The word {merged['text']} already exists")
+        cols = [k for k in WORD_FIELDS if k in merged]
+        if word_id is None:
+            word_id = conn.execute(
+                f"INSERT INTO word({', '.join(cols)}, created_at) VALUES ({', '.join('?' for _ in cols)}, ?)",
+                (*(merged[k] for k in cols), iso(now or utcnow())),
+            ).lastrowid
+        else:
+            conn.execute(f"UPDATE word SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", (*(merged[k] for k in cols), word_id))
+        sync_word_chars(conn, word_id, merged["text"])
+        sync_cards(conn)
+    return word_id
+
+
+def delete_word(conn, word_id: int) -> None:
+    conn.execute("DELETE FROM word WHERE id = ?", (word_id,))
+
+
+def char_chips(conn, text: str, settings: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """One chip per character of a word, in order: the character (id, keyword) or missing, and whether it
+    counts for unlocking under the current rule."""
+    rule = unlock_rule(settings)
+    cond = _UNLOCK_CONDITION[rule]
+    out = []
+    for ch in word_chars(text):
+        r = conn.execute(
+            f"SELECT ch.id, ch.keyword, sc.state, ({cond}) AS ok FROM character ch "
+            "LEFT JOIN card sc ON sc.character_id = ch.id AND sc.kind = 'scene_read' WHERE ch.hanzi = ?",
+            (ch,),
+        ).fetchone()
+        out.append({
+            "hanzi": ch, "character_id": r["id"] if r else None, "keyword": r["keyword"] if r else None,
+            "missing": r is None, "unlocks": bool(r and r["ok"]),
+        })
+    return out
+
+
+# Why a word is locked and what unlocks it, in plain words (shown in the word list, the editor and the toast).
+UNLOCK_WORDS = {
+    "introduced": "you have not reviewed {} yet",
+    "review": "you are still learning {}",
+    "mastered": "you have not mastered {} yet",
+}
+UNLOCK_HINTS = {
+    "introduced": "The word unlocks by itself once each of its characters has had its first review.",
+    "review": "The word unlocks by itself once each of its characters has left learning.",
+    "mastered": "The word unlocks by itself once each of its characters is mastered.",
+}
+
+
+def _and_list(items: list[str]) -> str:
+    """一 / 一 and 半 / 一, 半 and 口"""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def lock_status(chips: list[dict[str, Any]], settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    """{'locked', 'reason', 'hint'} for the editor, the list and the API, e.g. reason 'You have not reviewed 一 and 半
+    yet', hint 'The word unlocks by itself once each of its characters has had its first review.'"""
+    rule = unlock_rule(settings)
+    missing = list(dict.fromkeys(c["hanzi"] for c in chips if c["missing"]))
+    waiting = list(dict.fromkeys(c["hanzi"] for c in chips if not c["missing"] and not c["unlocks"]))
+    parts = []
+    if missing:
+        parts.append(f"you have no character card for {_and_list(missing)} yet")
+    if waiting:
+        parts.append(UNLOCK_WORDS[rule].format(_and_list(waiting)))
+    if not parts:
+        return {"locked": False, "reason": None, "hint": None}
+    reason = ", and ".join(parts)
+    hint = (f"Create the missing character card{'s' if len(missing) > 1 else ''} first. " if missing else "") + UNLOCK_HINTS[rule]
+    return {"locked": True, "reason": reason[0].upper() + reason[1:], "hint": hint}
+
+
+def word_row(conn, word_id: int, settings: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    r = conn.execute("SELECT * FROM word WHERE id = ?", (word_id,)).fetchone()
+    if r is None:
+        return None
+    settings = settings or get_settings(conn)
+    out = dict(r)
+    out["chars"] = char_chips(conn, r["text"], settings)
+    out.update(lock_status(out["chars"], settings))
+    card = conn.execute("SELECT id, state, suspended, due_at, interval_days FROM card WHERE kind = 'word_read' AND word_id = ?",
+                        (word_id,)).fetchone()
+    out["card"] = dict(card) if card else None
+    return out
+
+
+def word_status(row: dict[str, Any]) -> str:
+    """locked / new / learning / review / suspended, as the list shows it."""
+    card = row.get("card") or {}
+    if card.get("suspended"):
+        return "suspended"
+    if row.get("locked"):
+        return "locked"
+    st = card.get("state") or "new"
+    return "learning" if st in ("learning", "relearning") else st
+
+
+def list_words(conn) -> list[dict[str, Any]]:
+    settings = get_settings(conn)
+    rows = []
+    for (wid,) in conn.execute("SELECT id FROM word ORDER BY level, COALESCE(lesson_order, 1000000), text").fetchall():
+        w = word_row(conn, wid, settings)
+        w["status"] = word_status(w)
+        rows.append(w)
+    return rows
+
+
+def words_with(conn, hanzi: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Words in the database that contain a character, for 'Used in words'."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            "SELECT DISTINCT w.id, w.text, w.meaning FROM word w JOIN word_char wc ON wc.word_id = w.id "
+            "WHERE wc.hanzi = ? ORDER BY w.level, COALESCE(w.lesson_order, 1000000), w.text LIMIT ?",
+            (hanzi, limit),
+        )
+    ]

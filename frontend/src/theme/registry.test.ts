@@ -1,0 +1,103 @@
+// The registry is complete and the only place colours live.
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { fontCss, SCENE_FONTS, UI_FONTS } from './fonts'
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, faviconSvg, THEMES, themeCss, TOKENS } from './themes'
+
+const SRC = join(__dirname, '..')
+const COLOUR = /^(#[0-9a-f]{6}|rgba\(\d+, \d+, \d+, (0|1|0?\.\d+)\))$/i
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = join(dir, n)
+    return statSync(p).isDirectory() ? files(p) : [p]
+  })
+}
+
+describe('theme registry', () => {
+  it('has six families, each with a light and a dark variant that define every token', () => {
+    expect(THEMES.map((t) => t.id)).toEqual(['focus', 'sky', 'ink', 'dunhuang', 'porcelain', 'classic'])
+    const problems: string[] = []
+    for (const t of THEMES)
+      for (const v of ['light', 'dark'] as const) {
+        for (const k of TOKENS) if (!COLOUR.test(t[v][k] ?? '')) problems.push(`${t.id} ${v}: ${k} = ${t[v][k]}`)
+        for (const k of Object.keys(t[v])) if (!(TOKENS as readonly string[]).includes(k)) problems.push(`${t.id} ${v}: unknown token ${k}`)
+      }
+    expect(problems).toEqual([])
+    expect([DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]).toEqual(['sky', 'dunhuang'])
+  })
+
+  it('keeps the spec values, stroke-current = accent and a heatmap that ends in the accent', () => {
+    const focus = THEMES[0]
+    expect([focus.light.bg, focus.light.surface, focus.light.text, focus.light['text-secondary'], focus.light.accent])
+      .toEqual(['#f7f6f3', '#ffffff', '#1b1c1f', '#55585f', '#c8431b'])
+    expect([focus.dark.bg, focus.dark.surface, focus.dark.text, focus.dark['text-secondary'], focus.dark.accent])
+      .toEqual(['#17181c', '#202227', '#f1f1f3', '#b4b6bd', '#ef6a3e'])
+    for (const t of THEMES) for (const v of ['light', 'dark'] as const) {
+      expect(t[v]['stroke-current']).toBe(t[v].accent)
+      expect(t[v]['heatmap-4']).toBe(t[v].accent)
+    }
+    const dunhuang = THEMES.find((t) => t.id === 'dunhuang')!
+    expect([dunhuang.light['cat-guest'], dunhuang.dark['cat-object']]).toEqual(['#2d5f9a', '#ef8a6b'])
+  })
+
+  it('generates one rule per theme x variant, usable on any element', () => {
+    const css = themeCss()
+    for (const t of THEMES) for (const v of ['light', 'dark'])
+      expect(css).toContain(`[data-theme='${t.id}'][data-mode='${v}'] { --bg: ${t[v as 'light'].bg};`)
+    expect(css).toContain('--chevron: url("data:image/svg+xml,')
+  })
+
+  it('the logo takes the accent: the sidebar mark and the tab icon (字 in on-accent on an accent tile)', () => {
+    const css = readFileSync(join(SRC, 'index.css'), 'utf8')
+    expect(css).toMatch(/\.brand-mark \{[^}]*color: var\(--accent\)/)
+    for (const t of THEMES) for (const v of ['light', 'dark'] as const) {
+      const svg = faviconSvg(t[v])
+      expect(svg).toContain(`fill='${t[v].accent}'`)
+      expect(svg).toContain(`fill='${t[v]['on-accent']}'`)
+    }
+  })
+
+  it('matches the ids the server accepts', () => {
+    const py = readFileSync(join(SRC, '..', '..', 'src', 'ziying', 'settings.py'), 'utf8')
+    const tuple = (name: string) => [...(py.match(new RegExp(`^${name} = \\(([^)]*)\\)`, 'm'))?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1])
+    expect(tuple('THEMES')).toEqual(THEMES.map((t) => t.id))
+    expect(tuple('UI_FONTS')).toEqual(UI_FONTS.map((f) => f.id))
+    expect(tuple('SCENE_FONTS')).toEqual(SCENE_FONTS.map((f) => f.id))
+  })
+
+  it('no colour is hard-coded outside the registry (hex, rgb(), hsl() in frontend/src)', () => {
+    const hits: string[] = []
+    for (const f of files(SRC)) {
+      // tests may name the spec's values to check the registry against them
+      if (!/\.(tsx?|css|html)$/.test(f) || /\.test\.tsx?$/.test(f) || f.endsWith(join('theme', 'themes.ts'))) continue
+      readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        if (/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(|%23[0-9a-f]{3,6}\b/i.test(line)) hits.push(`${relative(SRC, f)}:${i + 1}: ${line.trim()}`)
+      })
+    }
+    expect(hits).toEqual([])
+  })
+
+  it('no component sets a font family directly: only --font-ui, --font-scene and --font-hanzi', () => {
+    const hits: string[] = []
+    for (const f of files(SRC)) {
+      if (!/\.(tsx|css)$/.test(f) || f.includes(join('assets', 'fonts'))) continue
+      readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        if (/font-family:(?!\s*var\(--font-(ui|scene|hanzi)\))|fontFamily/.test(line)) hits.push(`${relative(SRC, f)}:${i + 1}: ${line.trim()}`)
+      })
+    }
+    expect(hits).toEqual([])
+    expect(fontCss()).toContain("--font-hanzi: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;")
+  })
+
+  it('bundles the files of every font the registry names, each with its licence', () => {
+    const css = readFileSync(join(SRC, 'assets', 'fonts', 'fonts.css'), 'utf8')
+    for (const f of [...UI_FONTS, ...SCENE_FONTS].filter((x) => x.dir)) {
+      for (const w of f.weights!) for (const subset of ['latin', 'latin-ext'])
+        expect(css).toContain(`url('./${f.dir}/${f.dir}-${subset}-${w}-normal.woff2')`)
+      expect(statSync(join(SRC, 'assets', 'fonts', f.dir!, 'LICENSE.txt')).size).toBeGreaterThan(1000)
+    }
+    expect(css).toContain('font-display: swap')
+  })
+})

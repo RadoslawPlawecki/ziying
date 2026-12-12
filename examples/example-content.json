@@ -1,0 +1,47 @@
+{
+  "format": "ziying-content/1",
+  "_comment": "A minimal example of the import format. Every field shown is filled in, because Ziying only accepts complete items. Replace each placeholder with your own material. Levels are your own numbering.",
+  "levels": [
+    { "number": 1, "title": "Your level title", "notes": null }
+  ],
+  "guests": [
+    { "initial": "b-", "name": "Your guest for b-", "category": "female", "level": 1, "notes": null }
+  ],
+  "places": [
+    {
+      "final": "-a",
+      "name": "Your place for -a",
+      "level": 1,
+      "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Your tone 1 spot", "notes": null },
+        { "tone": 2, "name": "Your tone 2 spot", "notes": null },
+        { "tone": 3, "name": "Your tone 3 spot", "notes": null },
+        { "tone": 4, "name": "Your tone 4 spot", "notes": null },
+        { "tone": 5, "name": "Your neutral-tone spot", "notes": null }
+      ]
+    }
+  ],
+  "objects": [
+    { "glyph": "口", "meaning": "Your meaning for this component", "level": 1, "notes": null }
+  ],
+  "characters": [
+    {
+      "hanzi": "吧",
+      "keyword": "Your keyword",
+      "pinyin": "ba",
+      "tone": 5,
+      "level": 1,
+      "order": 1,
+      "guest": "b-",
+      "place": "-a",
+      "objects": ["口"],
+      "scene": "Your scene here.",
+      "notes": null,
+      "audio": [],
+      "sketch_path": null,
+      "stroke_gif_path": null,
+      "source_url": null
+    }
+  ]
+}

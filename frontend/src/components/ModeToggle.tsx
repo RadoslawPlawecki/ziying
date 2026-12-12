@@ -1,0 +1,34 @@
+/* The quick mode toggle at the bottom of the sidebar: cycles Light → Dark → System, showing the current mode
+   with an icon (and its name when the sidebar is open) and a tooltip. */
+import { usePrefersDark, useSettings } from '../settings'
+import type { Mode } from '../theme/appearance'
+
+const PATHS: Record<Mode, string> = {
+  light: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  dark: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  system: 'M3 5h18v11H3zM8 20h8m-4-4v4',
+}
+const NAMES: Record<Mode, string> = { light: 'Light', dark: 'Dark', system: 'System' }
+const NEXT: Record<Mode, Mode> = { light: 'dark', dark: 'system', system: 'light' }
+
+export function ModeIcon({ mode }: { mode: Mode }) {
+  return (
+    <svg className="icon mode-icon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path d={PATHS[mode]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export default function ModeToggle() {
+  const { appearance, setAppearance } = useSettings()
+  const dark = usePrefersDark()
+  const mode = appearance.mode
+  const now = mode === 'system' ? ` (now ${dark ? 'dark' : 'light'})` : ''
+  const tip = `Mode: ${NAMES[mode]}${now}. Click for ${NAMES[NEXT[mode]]}.`
+  return (
+    <button type="button" className="btn ghost mode-toggle" title={tip} aria-label={tip}
+            onClick={() => { setAppearance({ mode: NEXT[mode] }).catch(() => {}) }}>
+      <ModeIcon mode={mode} /><span className="nav-text">{NAMES[mode]}</span>
+    </button>
+  )
+}

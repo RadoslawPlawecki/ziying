@@ -1,0 +1,326 @@
+// Thin typed wrapper around the local API. Field names are the memory-palace terms; what the
+// interface shows for them comes from useLabels() (src/settings.tsx).
+
+export type Kind = 'guest' | 'place' | 'object' | 'scene_read' | 'scene_write' | 'word_read'
+export const KINDS: Kind[] = ['guest', 'place', 'object', 'scene_read', 'scene_write', 'word_read']
+/** The marker colour (CSS class dot-…) of each card kind. */
+export const KIND_DOT: Record<Kind, string> = {
+  guest: 'guest', place: 'place', object: 'object', scene_read: 'scene', scene_write: 'scene', word_read: 'word',
+}
+
+export type Rating = 1 | 2 | 3 | 4
+export interface Button { rating: Rating; label: string; interval: string; days: number | null }
+
+export interface CharRef { id: number; hanzi: string; keyword: string | null; pinyin: string | null; level: number }
+
+export type Category = 'male' | 'female' | 'fictional' | 'custom'
+export const CATEGORIES: Category[] = ['male', 'female', 'fictional', 'custom']
+
+interface CardCols {
+  card_id?: number | null; card_state?: string | null; card_suspended?: number | null; used_by?: number
+  /** the level its card is reviewed with (own, or the lowest of its characters) */
+  level_effective?: number | null
+  level_from_characters?: number | null
+}
+
+export interface Guest extends CardCols {
+  id: number; initial: string; name: string | null; category: Category | null; category_label?: string | null
+  notes: string | null; level: number | null; image_path?: string | null; missing: string[]
+}
+export interface Spot {
+  id: number | null; place_id: number; tone: number; name: string | null; notes: string | null
+  characters?: CharRef[]; character_count?: number
+}
+export interface Place extends CardCols {
+  id: number; final: string; name: string | null; notes: string | null; level: number | null; missing: string[]; spots: Spot[]
+}
+export interface Obj extends CardCols {
+  id: number; glyph: string; meaning: string | null; notes: string | null; level: number | null
+  image_path?: string | null; stroke_gif_path: string | null; missing: string[]
+  /** false: no stroke data for this glyph, so no GIF can be made; null: stroke data not installed */
+  has_stroke_data?: boolean | null
+}
+export interface ResolvedSpot { place_id: number; tone: number; name: string | null; notes: string | null; named: boolean }
+
+/** One result of /api/lookup: an existing guest, place or object. */
+export interface Match {
+  id: number; key: string; name: string | null; level: number | null; rank: number; label: string; complete?: boolean
+  category?: Category | null; category_label?: string | null
+}
+
+export interface Audio { id: number; path: string; label: string | null; source: 'auto' | 'user'; url: string }
+
+export interface Character {
+  id: number
+  hanzi: string
+  keyword: string | null
+  pinyin: string | null
+  tone: number | null
+  reading: string | null
+  level: number
+  lesson_order: number | null
+  scene: string | null
+  notes: string | null
+  sketch_path: string | null
+  stroke_gif_path: string | null
+  stroke_gif_url: string | null
+  source_url: string | null
+  guest: Guest | null
+  place: { id: number; final: string; name: string | null } | null
+  spot: ResolvedSpot | null
+  level_title: string | null
+  objects: { id: number; glyph: string; meaning: string | null; stroke_gif_path: string | null }[]
+  audio: Audio[]
+  cards: { id: number; kind: Kind; state: string; suspended: number; due_at: string | null; interval_days: number | null; reps: number; lapses: number }[]
+  missing: string[]
+  problems: string[]
+}
+
+export interface CharacterRow {
+  id: number; hanzi: string; keyword: string | null; pinyin: string | null; tone: number | null; level: number
+  lesson_order: number | null; missing: string[]; guest: string | null; place: string | null; spot: string | null
+  audio_count: number; has_gif: number; objects: string | null
+  guest_id: number | null; place_id: number | null; guest_name: string | null; place_name: string | null
+  status: 'attention' | 'suspended' | 'mastered' | 'learning' | 'new' | 'review'
+}
+
+export interface CardCounts {
+  cards_total: number
+  states: { new: number; learning: number; young: number; mature: number; suspended: number; paused: number; locked?: number }
+  due_today: number
+  /** Cards a review session would offer now: due and learning cards, plus new cards within today's limits. */
+  available: number
+}
+export interface LevelRow extends CardCounts {
+  /** The same for this level and every level below it ("Up to N"). */
+  available_up_to: number
+  number: number; title: string | null; notes: string | null; characters: number; mastered: number; words: number
+  cards: Partial<Record<Kind, number>>
+  by_kind: Partial<Record<Kind, CardCounts>>
+}
+
+export type AppearanceMode = 'light' | 'dark' | 'system'
+
+export interface AppSettings {
+  scheduler: { name: string; params: Record<string, unknown> }
+  new_per_day: number
+  new_words_per_day: number
+  word_unlock: WordUnlock
+  introduce_lowest_level_first: boolean
+  guest_custom_category_label: string
+  labels_preset: string
+  labels: Record<string, string>
+  /** Appearance (see theme/appearance.ts): the mode, the theme family for each resolved mode, the fonts. */
+  appearance_mode: AppearanceMode
+  light_theme: string
+  dark_theme: string
+  ui_font: string
+  scene_font: string
+  background_patterns: 'on' | 'subtle' | 'off'
+  day_start_hour: number
+  mastered_interval_days: number
+  autoplay_audio: boolean
+  autoplay_gif: boolean
+  loop_gif: boolean
+  quiz_good_max_mistakes: number
+  quiz_hard_max_mistakes: number
+}
+
+export interface LabelsPayload {
+  preset: string
+  labels: Record<string, string>
+  presets: Record<string, Record<string, string>>
+  preset_titles: Record<string, string>
+  keys: string[]
+}
+
+export interface SettingsResponse {
+  settings: AppSettings
+  category_labels: Record<Category, string>
+  labels: LabelsPayload
+  schedulers?: string[]
+  param_docs?: Record<string, Record<string, string>>
+  default_params?: Record<string, Record<string, unknown>>
+  version?: string
+}
+
+/** Session scope + filters, as sent to POST /api/sessions and kept in the review URL. */
+export interface SessionScope {
+  kinds?: string | null
+  mode?: 'due' | 'overdue' | 'new'
+  level?: number | null
+  level_from?: number | null
+  level_to?: number | null
+  up_to?: number | null
+}
+
+/** The prompt side of a card: never the answer, never audio or GIF. */
+export interface ReviewCard {
+  card_id: number
+  kind: Kind
+  kind_label: string
+  state: string
+  level: number | null
+  prompt: { initial?: string; final?: string; meaning?: string; hanzi?: string; keyword?: string; word?: string }
+  quiz: boolean
+  buttons: Button[]
+  reps: number
+  lapses: number
+}
+
+export interface AnswerSide {
+  card_id: number
+  kind: Kind
+  item: any
+  used_by: CharRef[] | undefined
+  /** character cards: words that contain the character (at most 8) */
+  used_in_words?: { id: number; text: string; meaning: string }[]
+  /** character cards: how many words contain it in all */
+  used_in_words_count?: number
+  /** absent on word cards: words have no audio */
+  media?: { audio: string | null; audio_all?: string[]; gif: string | null }
+}
+
+export interface QueueCounts { learning: number; review: number; new: number; new_words?: number }
+
+export interface NextResponse { done: boolean; card?: ReviewCard; counts: QueueCounts; reviewed: number }
+
+export interface Milestone { key: string; title: string; reached_at: string; dismissed: boolean }
+
+export interface Summary {
+  session_id: number
+  filter: Record<string, unknown>
+  reviewed: number
+  unique_cards: number
+  counts: Record<string, number>
+  points: number
+  seconds: number
+  avg_think_seconds: number | null
+  started_at: string
+  ended_at: string | null
+  incorrect_cards: { card_id: number; kind: Kind; label: string; character_id: number | null; guest_id: number | null; place_id: number | null; object_id: number | null }[]
+  new_milestones?: Milestone[]
+}
+
+export interface HeatDay { date: string; count: number; points: number }
+
+export interface ForecastDay { date: string; count: number }
+
+export interface Dashboard {
+  items: { characters: number; guests: number; places: number; objects: number; words: number }
+  cards_total: number
+  due_now: number
+  due_review: number
+  overdue: number
+  learning: number
+  new_available: number
+  new_today: number
+  new_introduced_today: number
+  new_words_available: number
+  new_words_today: number
+  locked_words: number
+  words_learned: number
+  paused: number
+  needs_attention: number
+  suspended: number
+  reviews_today: number
+  /** 1–4 points per review by its rating; derived from the review log */
+  points_today: number
+  points_total: number
+  /** today's goal is every due card: reviews done so far and cards still left (due, learning, new for today) */
+  goal: { done: number; left: number }
+  streak: { current: number; longest: number }
+  mastered: { total: number; this_week: number; per_level: { level: number; mastered: number; characters: number }[] }
+  heatmap: HeatDay[]
+  milestones: Milestone[]
+  forecast: ForecastDay[]
+  /** answers of the last `days` days: recall = share not Incorrect; median time from prompt to reveal */
+  activity: { days: number; answers: number; recall: number | null; median_think_ms: number | null }
+  by_kind: Partial<Record<Kind, { total: number; due: number; new: number }>>
+  levels: number[]
+}
+
+export interface NeedsAttention {
+  guests: AttentionRow[]; places: AttentionRow[]; objects: AttentionRow[]; characters: AttentionRow[]; total: number
+}
+export interface AttentionRow {
+  id: number; key: string; name: string | null; level?: number; problems: string[]
+  /** the fields to fill in, and what the row already has */
+  fields: string[]; values: Record<string, string | number | null>
+  spot?: { place_id: number; place: string; place_name: string | null; tone: number }
+}
+
+export interface Reading {
+  pinyin: string; numbered: string; tone: number; gloss: string; short_gloss: string; syllable: string | null; audio_url: string | null
+}
+export interface DictionaryEntry {
+  hanzi: string; dictionary_installed: boolean; audio_installed: boolean; strokes_installed: boolean
+  readings: Reading[]; several: boolean; stroke_data_url: string | null
+}
+
+export interface ResourceStatus {
+  folder: string
+  ffmpeg: boolean
+  resources: { key: string; title: string; installed: boolean; download_size: number; license: string; homepage: string; details: Record<string, unknown> | null }[]
+  job: { running: boolean; log: string[]; error: string | null; progress: Record<string, [number, number]>; finished_at: string | null }
+}
+
+/** An API error; `missing` lists the required fields a save is missing. */
+export class ApiError extends Error {
+  status: number
+  missing: string[]
+  problems: string[]
+  constructor(status: number, message: string, missing: string[] = [], problems: string[] = []) {
+    super(message)
+    this.status = status
+    this.missing = missing
+    this.problems = problems
+  }
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, headers: {} }
+  if (body instanceof FormData) init.body = body
+  else if (body !== undefined) {
+    init.body = JSON.stringify(body)
+    ;(init.headers as Record<string, string>)['Content-Type'] = 'application/json'
+  }
+  const res = await fetch(url, init)
+  if (!res.ok) {
+    let msg = `${res.status} ${res.statusText}`
+    let missing: string[] = []
+    let problems: string[] = []
+    try {
+      const j = await res.json()
+      msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
+      missing = j.missing ?? []
+      problems = j.problems ?? []
+    } catch { /* not JSON */ }
+    throw new ApiError(res.status, msg, missing, problems)
+  }
+  return res.json() as Promise<T>
+}
+
+export const api = {
+  get: <T,>(url: string) => request<T>('GET', url),
+  post: <T,>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
+  put: <T,>(url: string, body: unknown) => request<T>('PUT', url, body),
+  del: <T,>(url: string) => request<T>('DELETE', url),
+}
+
+export const mediaUrl = (path: string) => `/media/${path}`
+export const isHanzi = (s: string) => /[⺀-鿿豈-﫿\u{20000}-\u{2FA1F}]/u.test(s)
+
+// ------------------------------------------------------------------ words
+export type WordUnlock = 'introduced' | 'review' | 'mastered'
+export type WordStatus = 'locked' | 'new' | 'learning' | 'review' | 'suspended'
+/** One character of a word: the character card (keyword) or missing from the database. */
+export interface WordChip { hanzi: string; character_id: number | null; keyword: string | null; missing: boolean; unlocks: boolean }
+export interface Word {
+  id: number; text: string; pinyin: string; meaning: string; level: number; lesson_order: number | null
+  notes: string | null; created_at: string
+  chars: WordChip[]; locked: boolean; reason: string | null; hint: string | null; status: WordStatus
+  card: { id: number; state: string; suspended: number; due_at: string | null; interval_days: number | null } | null
+}
+export interface WordPreview { text: string; chars: WordChip[]; locked: boolean; reason: string | null; hint: string | null; existing_id: number | null; rule: WordUnlock }
+export interface WordDictEntry { numbered: string; marked: string; gloss: string; short_gloss: string }

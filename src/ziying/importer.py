@@ -1,0 +1,464 @@
+"""Content import (JSON or CSV), full export, and full-restore import.
+
+Content import rules
+  * Only Ziying formats: JSON files say "format": "ziying-content/1" (or a full export,
+    "ziying-full/1"); CSV files have one entity each, with the template headers.
+  * Upsert by natural key: guest.initial, place.final, object.glyph, character.hanzi.
+  * A missing, null or empty value never erases an existing one (erase in the editor).
+  * Importing the same file twice changes nothing.
+  * Every row must end up complete (see content.py). Guests, places and objects that a character
+    refers to must exist already or be in the same file: nothing is ever created as a stub.
+  * Any problem fails the whole import, and the dry run lists every problem: nothing is written.
+  * Scheduling data (cards, review log) is never touched by a content import.
+  * Places may carry their spots: "spots": [{"tone": 1, "name": ..., "notes": ...}], or use
+    spots.csv (final, tone, name, notes).
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import sqlite3
+from typing import Any
+
+from . import db
+from .content import (blank, clean_word, sync_word_chars, word_problems, character_problems, guest_problems, normalize_category, normalize_pinyin, normalize_tone,
+                      object_problems, place_problems, sync_cards)
+
+CONTENT_FORMAT = "ziying-content/1"
+FULL_FORMAT = "ziying-full/1"
+
+ENTITY_SPECS = {
+    # entity: (table, key column, updatable columns, completeness check)
+    "guests": ("guest", "initial", ("name", "category", "notes", "image_path", "level"), guest_problems),
+    "places": ("place", "final", ("name", "notes", "level"), place_problems),
+    "objects": ("object", "glyph", ("meaning", "notes", "image_path", "level", "stroke_gif_path"), object_problems),
+}
+CHAR_COLS = ("keyword", "pinyin", "tone", "level", "lesson_order", "scene", "notes", "sketch_path", "stroke_gif_path",
+             "source_url")
+INT_COLS = {"level", "lesson_order"}
+
+
+class Report:
+    def __init__(self) -> None:
+        self.counts: dict[str, dict[str, int]] = {}
+        self.changes: list[str] = []
+        self.warnings: list[str] = []
+        self.errors: list[str] = []
+        self.cards_created = 0
+
+    def bump(self, entity: str, what: str) -> None:
+        self.counts.setdefault(entity, {"added": 0, "updated": 0, "unchanged": 0})[what] += 1
+
+    def as_dict(self, dry_run: bool) -> dict[str, Any]:
+        return {
+            "dry_run": dry_run,
+            "counts": self.counts,
+            "changes": self.changes[:300],
+            "changes_total": len(self.changes),
+            "warnings": self.warnings,
+            "errors": self.errors,
+            "cards_created": self.cards_created,
+        }
+
+
+def _norm(col: str, v: Any) -> Any:
+    if isinstance(v, str):
+        v = v.strip()
+        if v == "":
+            return None
+    if col == "tone":
+        return normalize_tone(v)
+    if col == "pinyin":
+        return normalize_pinyin(v)
+    if col == "category":
+        return normalize_category(v)
+    if col in INT_COLS and v is not None:
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            raise ValueError(f"{col} must be a whole number, got {v!r}") from None
+    return v
+
+
+def _upsert(conn, rep: Report, entity: str, table: str, key_col: str, key: str, values: dict[str, Any]) -> int:
+    row = conn.execute(f"SELECT * FROM {table} WHERE {key_col} = ?", (key,)).fetchone()
+    vals = {k: v for k, v in values.items() if v is not None}
+    if row is None:
+        cols = [key_col, *vals]
+        cur = conn.execute(
+            f"INSERT INTO {table}({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", (key, *vals.values())
+        )
+        rep.bump(entity, "added")
+        rep.changes.append(f"+ {entity[:-1]} {key}")
+        return cur.lastrowid
+    diff = {k: v for k, v in vals.items() if row[k] != v}
+    if diff:
+        conn.execute(f"UPDATE {table} SET {', '.join(f'{k} = ?' for k in diff)} WHERE id = ?", (*diff.values(), row["id"]))
+        rep.bump(entity, "updated")
+        rep.changes.append(f"~ {entity[:-1]} {key}: " + ", ".join(f"{k} {row[k]!r} -> {v!r}" for k, v in diff.items()))
+    else:
+        rep.bump(entity, "unchanged")
+    return row["id"]
+
+
+def _ref(conn, rep: Report, table: str, key_col: str, key: str, what: str, owner: str) -> int | None:
+    row = conn.execute(f"SELECT id FROM {table} WHERE {key_col} = ?", (key,)).fetchone()
+    if row:
+        return row["id"]
+    rep.errors.append(f"{owner}: {what} {key!r} does not exist (add it to the file or create it first)")
+    return None
+
+
+OLD_KEYS = ("actors", "sets", "props", "set_areas")
+
+
+def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Report) -> None:
+    fmt = data.get("format")
+    if fmt is not None and fmt not in (CONTENT_FORMAT, FULL_FORMAT):
+        rep.errors.append(f"Unknown format {fmt!r}: this app reads {CONTENT_FORMAT} and {FULL_FORMAT} files")
+        return
+    old = [k for k in OLD_KEYS if k in data]
+    if old:
+        rep.errors.append(f"This file uses the field names of an earlier version ({', '.join(old)}). "
+                          "Use the current names: guests, places, objects, spots.")
+        return
+    for i, item in enumerate(data.get("levels") or []):
+        try:
+            number = int(item.get("number"))
+        except (TypeError, ValueError):
+            rep.errors.append(f"levels[{i}]: number must be a whole number")
+            continue
+        conn.execute("INSERT OR IGNORE INTO level(number) VALUES (?)", (number,))
+        row = conn.execute("SELECT * FROM level WHERE number = ?", (number,)).fetchone()
+        diff = {k: v for k in ("title", "notes") if (v := _norm(k, item.get(k))) is not None and row[k] != v}
+        if diff:
+            conn.execute(f"UPDATE level SET {', '.join(f'{k} = ?' for k in diff)} WHERE number = ?", (*diff.values(), number))
+            rep.bump("levels", "updated")
+        else:
+            rep.bump("levels", "unchanged")
+
+    for entity, (table, key_col, cols, check) in ENTITY_SPECS.items():
+        for i, item in enumerate(data.get(entity) or []):
+            key = _norm(key_col, item.get(key_col))
+            if blank(key):
+                rep.errors.append(f"{entity}[{i}]: {key_col} is missing")
+                continue
+            try:
+                values = {c: _norm(c, item.get(c)) for c in cols}
+            except ValueError as e:
+                rep.errors.append(f"{entity[:-1]} {key}: {e}")
+                continue
+            row_id = _upsert(conn, rep, entity, table, key_col, key, values)
+            if entity == "places":
+                _ensure_spots(conn, row_id)
+                for spot in item.get("spots") or []:
+                    _import_spot(conn, rep, row_id, key, spot)
+            problems = check(dict(conn.execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()))
+            if problems:
+                rep.errors.append(f"{entity[:-1]} {key}: " + "; ".join(m for _, m in problems))
+
+    for i, item in enumerate(data.get("spots") or []):
+        final = _norm("final", item.get("final"))
+        if blank(final):
+            rep.errors.append(f"spots[{i}]: final is missing")
+            continue
+        pid = _ref(conn, rep, "place", "final", final, "place", f"spot {final} tone {item.get('tone')}")
+        if pid:
+            _ensure_spots(conn, pid)
+            _import_spot(conn, rep, pid, final, item)
+
+    for i, item in enumerate(data.get("characters") or []):
+        hanzi = _norm("hanzi", item.get("hanzi"))
+        if blank(hanzi):
+            rep.errors.append(f"characters[{i}]: hanzi is missing")
+            continue
+        if "lesson_order" not in item and "order" in item:
+            item = {**item, "lesson_order": item["order"]}
+        try:
+            values = {c: _norm(c, item.get(c)) for c in CHAR_COLS}
+        except ValueError as e:
+            rep.errors.append(f"character {hanzi}: {e}")
+            continue
+        exists = conn.execute("SELECT id FROM character WHERE hanzi = ?", (hanzi,)).fetchone()
+        if not exists and values.get("level") is None:
+            rep.errors.append(f"character {hanzi}: level is missing")
+            continue
+        before = _snapshot_links(conn, hanzi)
+        cid = _upsert(conn, rep, "characters", "character", "hanzi", hanzi, values)
+        owner = f"character {hanzi}"
+        if not blank(item.get("guest")):
+            gid = _ref(conn, rep, "guest", "initial", str(item["guest"]).strip(), "guest", owner)
+            if gid:
+                conn.execute("UPDATE character SET guest_id = ? WHERE id = ?", (gid, cid))
+        if not blank(item.get("place")):
+            pid = _ref(conn, rep, "place", "final", str(item["place"]).strip(), "place", owner)
+            if pid:
+                conn.execute("UPDATE character SET place_id = ? WHERE id = ?", (pid, cid))
+        objs = item.get("objects")
+        if isinstance(objs, str):
+            objs = objs.split()
+        if objs:
+            ids = [_ref(conn, rep, "object", "glyph", g.strip(), "object", owner) for g in objs if not blank(g)]
+            if all(ids):
+                conn.execute("DELETE FROM character_object WHERE character_id = ?", (cid,))
+                for pos, oid in enumerate(dict.fromkeys(ids)):
+                    conn.execute("INSERT INTO character_object(character_id, object_id, position) VALUES (?, ?, ?)",
+                                 (cid, oid, pos))
+        audio = item.get("audio")
+        if isinstance(audio, str):
+            audio = [a for a in audio.split("|")]
+        for entry in audio or []:
+            path, label, source = ((entry.get("path"), entry.get("label"), entry.get("source") or "user")
+                                   if isinstance(entry, dict) else (entry, None, "user"))
+            path = _norm("path", path)
+            if path and not conn.execute("SELECT 1 FROM audio WHERE character_id = ? AND path = ?", (cid, path)).fetchone():
+                conn.execute("INSERT INTO audio(character_id, path, label, source) VALUES (?, ?, ?, ?)",
+                             (cid, path, label, source if source in ("auto", "user") else "user"))
+        after = _snapshot_links(conn, hanzi)
+        if exists and before != after:
+            counts = rep.counts["characters"]
+            if counts["unchanged"] and not any(c.startswith(f"~ character {hanzi}:") for c in rep.changes):
+                counts["unchanged"] -= 1
+                counts["updated"] += 1
+            rep.changes.append(f"~ character {hanzi}: links {before} -> {after}")
+        problems = character_problems(conn, dict(conn.execute("SELECT * FROM character WHERE id = ?", (cid,)).fetchone()))
+        if problems:
+            rep.errors.append(f"character {hanzi}: " + "; ".join(m for _, m in problems))
+
+    import_words(conn, data.get("words") or [], rep)
+
+
+def import_words(conn: sqlite3.Connection, items: list[dict[str, Any]], rep: Report) -> None:
+    """Words, upserted by their text. Incomplete rows are errors; characters missing from the database
+    are a warning only (the words stay locked until those characters exist and are introduced)."""
+    from datetime import datetime, timezone
+
+    missing: dict[str, None] = {}
+    with_missing = 0
+    for i, item in enumerate(items):
+        if not isinstance(item, dict):
+            rep.errors.append(f"words row {i + 1}: not an object")
+            continue
+        raw = {
+            "text": item.get("text", item.get("word")), "pinyin": item.get("pinyin"), "meaning": item.get("meaning"),
+            "level": item.get("level"), "lesson_order": item.get("order", item.get("lesson_order")), "notes": item.get("notes"),
+        }
+        try:
+            vals = clean_word({k: v for k, v in raw.items() if not blank(v)})
+        except ValueError as e:
+            rep.errors.append(f"words row {i + 1}: {e}")
+            continue
+        text = vals.get("text")
+        problems = word_problems(vals)
+        if problems:
+            rep.errors.append(f"word {text or f'row {i + 1}'}: " + "; ".join(m for _, m in problems))
+            continue
+        values = {k: vals.get(k) for k in ("pinyin", "meaning", "level", "lesson_order", "notes")}
+        if conn.execute("SELECT 1 FROM word WHERE text = ?", (text,)).fetchone() is None:
+            values["created_at"] = datetime.now(timezone.utc).isoformat()
+        wid = _upsert(conn, rep, "words", "word", "text", text, values)
+        sync_word_chars(conn, wid, text)
+        absent = [ch for ch in text if conn.execute("SELECT 1 FROM character WHERE hanzi = ?", (ch,)).fetchone() is None]
+        if absent:
+            with_missing += 1
+            missing.update(dict.fromkeys(absent))
+    if with_missing:
+        rep.warnings.append(
+            f"{with_missing} word(s) contain characters that are not in your characters yet: {' '.join(missing)}. "
+            "They are imported and stay locked until those characters are added and introduced."
+        )
+
+
+def _ensure_spots(conn, place_id: int) -> None:
+    for t in db.TONES:
+        conn.execute("INSERT OR IGNORE INTO spot(place_id, tone) VALUES (?, ?)", (place_id, t))
+
+
+def _import_spot(conn, rep: Report, place_id: int, final: str, item: dict[str, Any]) -> None:
+    try:
+        tone = int(str(item.get("tone", "")).strip())
+        if tone not in db.TONES:
+            raise ValueError
+    except ValueError:
+        rep.errors.append(f"place {final}: spot tone must be 1-5, got {item.get('tone')!r}")
+        return
+    row = conn.execute("SELECT * FROM spot WHERE place_id = ? AND tone = ?", (place_id, tone)).fetchone()
+    vals = {k: _norm(k, item.get(k)) for k in ("name", "notes")}
+    diff = {k: v for k, v in vals.items() if v is not None and row[k] != v}
+    if diff:
+        conn.execute(f"UPDATE spot SET {', '.join(f'{k} = ?' for k in diff)} WHERE id = ?", (*diff.values(), row["id"]))
+        rep.bump("spots", "updated")
+        rep.changes.append(f"~ spot {final} tone {tone}: " + ", ".join(f"{k} {row[k]!r} -> {v!r}" for k, v in diff.items()))
+    else:
+        rep.bump("spots", "unchanged")
+
+
+def _snapshot_links(conn, hanzi: str) -> tuple:
+    r = conn.execute(
+        "SELECT ch.id, g.initial, p.final FROM character ch LEFT JOIN guest g ON g.id = ch.guest_id "
+        "LEFT JOIN place p ON p.id = ch.place_id WHERE ch.hanzi = ?",
+        (hanzi,),
+    ).fetchone()
+    if r is None:
+        return ()
+    objs = tuple(x["glyph"] for x in conn.execute(
+        "SELECT o.glyph FROM character_object co JOIN object o ON o.id = co.object_id WHERE co.character_id = ? "
+        "ORDER BY co.position", (r["id"],)))
+    audio = tuple(x["path"] for x in conn.execute("SELECT path FROM audio WHERE character_id = ? ORDER BY id", (r["id"],)))
+    return (r["initial"], r["final"], objs, audio)
+
+
+# ------------------------------------------------------------------------ CSV
+CSV_HEADERS = {
+    "guests": ["initial", "name", "category", "level", "notes"],
+    "places": ["final", "name", "level", "notes"],
+    "spots": ["final", "tone", "name", "notes"],
+    "objects": ["glyph", "meaning", "level", "notes"],
+    "characters": [
+        "hanzi", "keyword", "pinyin", "tone", "level", "order", "guest", "place", "objects",
+        "scene", "notes", "audio", "sketch_path", "stroke_gif_path", "source_url",
+    ],
+    "words": ["word", "pinyin", "meaning", "level", "order", "notes"],
+}
+
+
+def csv_to_dict(entity: str, text: str) -> dict[str, Any]:
+    if entity not in CSV_HEADERS:
+        raise ValueError(f"CSV entity must be one of {', '.join(CSV_HEADERS)}")
+    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
+    first = CSV_HEADERS[entity][0]
+    if first not in (reader.fieldnames or []):
+        raise ValueError(f"CSV for {entity} needs a '{first}' column")
+    rows = [{k.strip(): v for k, v in row.items() if k} for row in reader]
+    return {"format": CONTENT_FORMAT, entity: rows}
+
+
+def guess_csv_entity(filename: str) -> str | None:
+    name = filename.lower()
+    for entity in CSV_HEADERS:
+        if entity in name or entity[:-1] in name:
+            return entity
+    return None
+
+
+def import_content(conn: sqlite3.Connection, data: dict[str, Any], dry_run: bool = True) -> dict[str, Any]:
+    rep = Report()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        import_content_dict(conn, data, rep)
+        if not rep.errors:
+            rep.cards_created = sync_cards(conn)
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    if dry_run or rep.errors:
+        conn.execute("ROLLBACK")
+    else:
+        conn.execute("COMMIT")
+    result = rep.as_dict(dry_run)
+    result["applied"] = not dry_run and not rep.errors
+    return result
+
+
+# ------------------------------------------------------------------------ full export / restore
+FULL_TABLES = (
+    "level", "guest", "place", "spot", "object", "character", "character_object", "audio", "word", "word_char",
+    "card", "session", "review_log", "setting", "mastery", "milestone",
+)
+
+
+def export_full(conn: sqlite3.Connection) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    out: dict[str, Any] = {"format": FULL_FORMAT, "exported_at": datetime.now(timezone.utc).isoformat()}
+    for t in FULL_TABLES:
+        out[f"table_{t}"] = [dict(r) for r in conn.execute(f"SELECT * FROM {t} ORDER BY rowid")]
+    # also a readable content section so the file doubles as a content import
+    out["levels"] = [dict(r) for r in conn.execute("SELECT number, title, notes FROM level ORDER BY number")]
+    out["guests"] = [dict(r) for r in conn.execute(
+        "SELECT initial, name, category, notes, image_path, level FROM guest ORDER BY id")]
+    out["places"] = []
+    for r in conn.execute("SELECT id, final, name, notes, level FROM place ORDER BY id"):
+        spots = [dict(s) for s in conn.execute("SELECT tone, name, notes FROM spot WHERE place_id = ? ORDER BY tone", (r["id"],))]
+        out["places"].append({"final": r["final"], "name": r["name"], "notes": r["notes"], "level": r["level"], "spots": spots})
+    out["objects"] = [dict(r) for r in conn.execute(
+        "SELECT glyph, meaning, notes, image_path, level, stroke_gif_path FROM object ORDER BY id")]
+    chars = []
+    for r in conn.execute(
+        "SELECT ch.*, g.initial AS guest, p.final AS place_final FROM character ch "
+        "LEFT JOIN guest g ON g.id = ch.guest_id LEFT JOIN place p ON p.id = ch.place_id ORDER BY ch.level, ch.lesson_order, ch.id"
+    ):
+        objs = [x["glyph"] for x in conn.execute(
+            "SELECT o.glyph FROM character_object co JOIN object o ON o.id = co.object_id WHERE co.character_id = ? "
+            "ORDER BY position", (r["id"],))]
+        audio = [dict(x) for x in conn.execute("SELECT path, label, source FROM audio WHERE character_id = ? ORDER BY id", (r["id"],))]
+        chars.append({
+            "hanzi": r["hanzi"], "keyword": r["keyword"], "pinyin": r["pinyin"], "tone": r["tone"],
+            "level": r["level"], "order": r["lesson_order"], "guest": r["guest"], "place": r["place_final"],
+            "objects": objs, "scene": r["scene"], "notes": r["notes"], "audio": audio,
+            "sketch_path": r["sketch_path"], "stroke_gif_path": r["stroke_gif_path"], "source_url": r["source_url"],
+        })
+    out["characters"] = chars
+    out["words"] = [
+        {"text": r["text"], "pinyin": r["pinyin"], "meaning": r["meaning"], "level": r["level"], "order": r["lesson_order"],
+         "notes": r["notes"]}
+        for r in conn.execute("SELECT * FROM word ORDER BY level, COALESCE(lesson_order, 1000000), id")
+    ]
+    return out
+
+
+def words_csv(conn: sqlite3.Connection) -> str:
+    """All words as words.csv (the import columns), so a CSV export imports back unchanged."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(CSV_HEADERS["words"])
+    for r in conn.execute("SELECT * FROM word ORDER BY level, COALESCE(lesson_order, 1000000), id"):
+        w.writerow([r["text"], r["pinyin"], r["meaning"], r["level"], "" if r["lesson_order"] is None else r["lesson_order"],
+                    r["notes"] or ""])
+    return buf.getvalue()
+
+
+def restore_full(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, int]:
+    """Load a full export into an EMPTY database, keeping all ids."""
+    if data.get("format") != FULL_FORMAT or "table_guest" not in data:
+        raise ValueError(f"Not a full export of this version (format {FULL_FORMAT} with table_guest). "
+                         "For data from an earlier version use `ziying migrate --from <folder>`.")
+    nonempty = [t for t in FULL_TABLES if conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()]
+    if nonempty:
+        raise ValueError("Full restore needs an empty database; these tables have data: " + ", ".join(nonempty))
+    counts = {}
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for t in FULL_TABLES:
+            rows = data.get(f"table_{t}") or []
+            for row in rows:
+                cols = list(row)
+                conn.execute(f"INSERT INTO {t}({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})", tuple(row.values()))
+            counts[t] = len(rows)
+        db.backfill(conn)
+        sync_cards(conn)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    return counts
+
+
+def parse_upload(filename: str, raw: bytes, entity: str | None = None) -> dict[str, Any]:
+    text = raw.decode("utf-8-sig")
+    if filename.lower().endswith(".json"):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON: {e}") from None
+        if not isinstance(data, dict) or data.get("format") not in (CONTENT_FORMAT, FULL_FORMAT):
+            raise ValueError(f"Not a Ziying file: JSON imports need \"format\": \"{CONTENT_FORMAT}\" (or a {FULL_FORMAT} export)")
+        return data
+    if filename.lower().endswith(".csv"):
+        ent = entity or guess_csv_entity(filename)
+        if not ent:
+            raise ValueError("Say which entity this CSV holds (guests, places, spots, objects, characters, words)")
+        return csv_to_dict(ent, text)
+    raise ValueError("Upload a .json or .csv file")

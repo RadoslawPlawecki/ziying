@@ -1,0 +1,270 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SettingsResponse } from './api'
+import { Sidebar } from './App'
+import CardsNav from './components/CardsNav'
+import ReviewPage, { typedAnswer } from './pages/Review'
+import { DEFAULT_LABELS, SettingsProvider } from './settings'
+
+function settings(over: Record<string, unknown> = {}, labels: Record<string, string> = {}): SettingsResponse {
+  return {
+    settings: {
+      scheduler: { name: 'sm2-steps', params: {} }, new_per_day: 10, new_words_per_day: 5, word_unlock: 'introduced', introduce_lowest_level_first: true,
+      guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus', ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', day_start_hour: 4,
+      mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false,
+      quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, ...over,
+    },
+    category_labels: { male: 'Male', female: 'Female', fictional: 'Fictional', custom: 'Custom' },
+    labels: { preset: 'custom', labels: { ...DEFAULT_LABELS, ...labels }, presets: {}, preset_titles: {}, keys: Object.keys(DEFAULT_LABELS) },
+  }
+}
+
+const CARD = {
+  card_id: 7, kind: 'scene_read', kind_label: 'Scene · read', state: 'new', level: 14, prompt: { hanzi: '土' }, quiz: false,
+  buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', interval: `${r} d`, days: r })), reps: 0, lapses: 0,
+}
+const ANSWER = {
+  card_id: 7, kind: 'scene_read', used_by: [],
+  item: {
+    id: 1, hanzi: '土', keyword: 'Soil', pinyin: 'tǔ', tone: 3, guest: null, place: null, spot: null, objects: [], scene: 'A scene.',
+    notes: null, sketch_path: null, source_url: null, audio: [], stroke_gif_url: '/media/strokes/tu.gif',
+  },
+  media: { audio: '/media/audio/syllables/tu3.mp3', gif: '/media/strokes/tu.gif' },
+}
+
+let posted: { url: string; body: unknown }[] = []
+
+function mockApi() {
+  posted = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    if (init?.method === 'POST') posted.push({ url, body: init.body ? JSON.parse(String(init.body)) : null })
+    if (url === '/api/sessions' && init?.method === 'POST') return json({ session_id: 1 })
+    if (url === '/api/sessions/1/next') return json({ done: false, card: CARD, counts: { learning: 0, review: 0, new: 1 }, reviewed: 0 })
+    if (url === '/api/cards/7/answer') return json(ANSWER)
+    if (url === '/api/sessions/1/answer') return json({})
+    if (url.startsWith('/resources/strokes/')) return new Response('', { status: 404 }) // no stroke data: the stored GIF
+    return json({})
+  }))
+}
+
+const play = vi.fn(() => Promise.resolve())
+
+beforeEach(() => {
+  mockApi()
+  play.mockClear()
+  window.HTMLMediaElement.prototype.play = play
+  window.HTMLMediaElement.prototype.pause = vi.fn()
+  window.HTMLCanvasElement.prototype.getContext = (() => null) as never
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+async function startReview(over: Record<string, unknown> = {}) {
+  render(<SettingsProvider initial={settings(over)}><ReviewPage params={new URLSearchParams('mode=due')} /></SettingsProvider>)
+  await screen.findByText('土')
+  await act(async () => { await new Promise((r) => setTimeout(r, 20)) }) // the answer side is fetched ahead
+}
+
+describe('review playback', () => {
+  it('the prompt side shows no media; revealing starts the audio and the GIF', async () => {
+    await startReview()
+    expect(document.body.innerHTML).not.toContain('/media/')
+    expect(document.querySelector('[data-autoplay]')).toBeNull()
+    expect(play).not.toHaveBeenCalled()
+    // the prompt shows the character once, in the glyph slot
+    expect(screen.getAllByText('土')).toHaveLength(1)
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(play).toHaveBeenCalledTimes(1)
+    // the answer plays the stroke order in the same slot instead of the static character
+    await waitFor(() => expect(document.querySelector('.glyph-slot .gif-tile')?.getAttribute('data-autoplay')).toBe('true'))
+    expect(screen.queryByText('土')).toBeNull()
+    expect(document.querySelectorAll('.glyph-slot')).toHaveLength(1)
+    expect(screen.getByText('Soil').closest('.char-header')).not.toBeNull()
+    // P replays the audio
+    fireEvent.keyDown(window, { key: 'p' })
+    expect(play).toHaveBeenCalledTimes(2)
+    // nothing is rated until the user presses 1-4
+    expect(posted.filter((p) => p.url.endsWith('/answer'))).toHaveLength(0)
+    await act(async () => { fireEvent.keyDown(window, { key: '2' }) })
+    expect(posted.filter((p) => p.url.endsWith('/answer')).map((p) => (p.body as { rating: number }).rating)).toEqual([2])
+  })
+
+  it('a card without stroke data or GIF can still be rated, twice in a row', async () => {
+    // hanzi-writer throws synchronously from showCharacter once its data failed to load (e.g. a component);
+    // that used to leave the rating lock on, so neither 1-4 nor the buttons did anything
+    ANSWER.media.gif = null as never
+    ANSWER.item.stroke_gif_url = null as never
+    try {
+      await startReview()
+      fireEvent.keyDown(window, { key: 'Enter' })
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) }) // stroke data 404s
+      await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+      fireEvent.keyDown(window, { key: 'Enter' })
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+      await act(async () => { fireEvent.keyDown(window, { key: '4' }) })
+      const ratings = posted.filter((p) => p.url.endsWith('/answer')).map((p) => (p.body as { rating: number }).rating)
+      expect(ratings).toEqual([3, 4])
+    } finally {
+      ANSWER.media.gif = '/media/strokes/tu.gif'
+      ANSWER.item.stroke_gif_url = '/media/strokes/tu.gif'
+    }
+  })
+
+  it('scene_read has separate keyword and pinyin fields, logged together', async () => {
+    await startReview()
+    const keyword = screen.getByLabelText('Keyword') as HTMLInputElement
+    const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
+    expect(document.activeElement).toBe(keyword)
+    fireEvent.change(keyword, { target: { value: ' soil ' } })
+    fireEvent.change(pinyin, { target: { value: 'tǔ' } })
+    fireEvent.keyDown(pinyin, { key: 'Enter' }) // Enter in either field shows the answer
+    expect(pinyin.readOnly).toBe(true)
+    await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
+    expect(posted.filter((p) => p.url.endsWith('/answer')).map((p) => (p.body as { typed_answer: string }).typed_answer)).toEqual(['soil · tǔ'])
+  })
+
+  it('formats the typed answer: two parts for scene_read, a dash for the empty one', () => {
+    expect(typedAnswer('scene_read', 'soil', 'tǔ')).toBe('soil · tǔ')
+    expect(typedAnswer('scene_read', '', 'tu3')).toBe('— · tu3')
+    expect(typedAnswer('scene_read', 'soil', ' ')).toBe('soil · —')
+    expect(typedAnswer('scene_read', ' ', '')).toBeNull()
+    expect(typedAnswer('word_read', 'half', '')).toBe('half · —')
+    expect(typedAnswer('guest', ' Chaplin ', 'ignored')).toBe('Chaplin')
+    expect(typedAnswer('guest', '', '')).toBeNull()
+  })
+
+  it('with the playback settings off nothing autoplays', async () => {
+    await startReview({ autoplay_audio: false, autoplay_gif: false })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(document.querySelector('.glyph-slot .gif-tile')?.getAttribute('data-autoplay')).toBe('false'))
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it('shows the card type and rating labels from the custom labels', async () => {
+    render(
+      <SettingsProvider initial={settings({}, { review_scene_read: 'Reading drill', rating_2: 'Hard' })}>
+        <ReviewPage params={new URLSearchParams('mode=due')} />
+      </SettingsProvider>,
+    )
+    expect(await screen.findByText('Reading drill')).toBeTruthy()
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(await screen.findByText('Hard')).toBeTruthy()
+  })
+})
+
+describe('labels', () => {
+  it('the sidebar has one Cards entry; its tabs use the custom vocabulary', () => {
+    render(
+      <SettingsProvider initial={settings({}, { guests: 'Visitors', places: 'Stages', objects: 'Props' })}>
+        <Sidebar route={{ path: '/guests', params: new URLSearchParams() }} attention={0} />
+        <CardsNav current="/guests" />
+      </SettingsProvider>,
+    )
+    const side = Array.from(document.querySelectorAll('.sidebar a')).map((a) => a.textContent)
+    expect(side).toEqual(['字影Ziying', 'Dashboard', 'Levels', 'Cards', 'Import and backup', 'Settings']) // Needs attention hidden when empty
+    expect(document.querySelector('.sidebar a[aria-current="page"]')?.textContent).toBe('Cards')
+    const tabs = Array.from(document.querySelectorAll('.section-tabs a')).map((a) => a.textContent)
+    expect(tabs).toEqual(['Characters', 'Words', 'Visitors', 'Stages', 'Props'])
+    expect(document.querySelector('.section-tabs a[aria-current="page"]')?.textContent).toBe('Visitors')
+    expect(window.localStorage.getItem('ziying-cards-tab')).toBe('/guests')
+  })
+})
+
+describe('word cards', () => {
+  const WORD_CARD = { ...CARD, card_id: 9, kind: 'word_read', kind_label: 'Word review', prompt: { word: '人口' } }
+  const WORD_ANSWER = {
+    card_id: 9, kind: 'word_read',
+    item: {
+      id: 3, text: '人口', pinyin: 'rénkǒu', meaning: 'Population', notes: 'A note.', level: 14,
+      chars: [
+        { hanzi: '人', character_id: 5, keyword: 'Person', missing: false, unlocks: true },
+        { hanzi: '口', character_id: null, keyword: null, missing: true, unlocks: false },
+      ],
+    },
+  }
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (init?.method === 'POST') posted.push({ url, body: init.body ? JSON.parse(String(init.body)) : null })
+      if (url === '/api/sessions' && init?.method === 'POST') return json({ session_id: 1 })
+      if (url === '/api/sessions/1/next') return json({ done: false, card: WORD_CARD, counts: { learning: 0, review: 0, new: 1 }, reviewed: 0 })
+      if (url === '/api/cards/9/answer') return json(WORD_ANSWER)
+      return json({})
+    }))
+  })
+
+  it('shows the word, then meaning, pinyin and character chips; no audio and P does nothing', async () => {
+    render(<SettingsProvider initial={settings()}><ReviewPage params={new URLSearchParams('mode=due')} /></SettingsProvider>)
+    expect((await screen.findByText('人口')).className).toContain('word-slot')
+    expect(screen.getByLabelText('Meaning')).toBeTruthy()
+    expect(screen.getByLabelText('Pinyin')).toBeTruthy()
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    expect(await screen.findByText('Population')).toBeTruthy()
+    expect(screen.getByText('rénkǒu')).toBeTruthy()
+    expect(screen.getByText('Person').closest('a')?.getAttribute('href')).toBe('#/characters/5')
+    expect(screen.getByText('Create character card').closest('a')?.getAttribute('href')).toBe('#/characters/new?hanzi=%E5%8F%A3')
+    expect(document.querySelector('audio, .audio-btn, [aria-label*="audio" i]')).toBeNull()
+    expect(document.body.textContent).not.toContain('P audio')
+    fireEvent.keyDown(window, { key: 'p' })
+    expect(play).not.toHaveBeenCalled()
+  })
+})
+
+describe('word editor', () => {
+  it('lists what is missing before Save is enabled', async () => {
+    const { wordMissing } = await import('./pages/Words')
+    const f = { text: '', pinyin: '', meaning: '', level: '', order: '', notes: '' }
+    expect(wordMissing(f)).toEqual(['word', 'pinyin', 'meaning', 'level'])
+    expect(wordMissing({ ...f, text: '人', pinyin: 'ren', meaning: 'x', level: '1' })).toEqual(['word (at least 2 hanzi)', 'pinyin (with tone marks)'])
+    expect(wordMissing({ ...f, text: '人口', pinyin: 'ren2 kou3', meaning: 'Population', level: '14' })).toEqual([])
+    expect(wordMissing({ ...f, text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: '14' })).toEqual([])
+  })
+})
+
+describe('word editor suggestions', () => {
+  const ENTRIES: Record<string, { numbered: string; marked: string; gloss: string; short_gloss: string }[]> = {
+    人口: [{ numbered: 'ren2 kou3', marked: 'rénkǒu', gloss: 'population/people', short_gloss: 'population; people' }],
+    干净: [
+      { numbered: 'gan1 jing4', marked: 'gānjìng', gloss: 'clean/neat', short_gloss: 'clean; neat' },
+      { numbered: 'gan1 jing5', marked: 'gānjing', gloss: 'clean (colloquial)', short_gloss: 'clean (colloquial)' },
+    ],
+  }
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      const text = decodeURIComponent(url.split('text=')[1] ?? '')
+      if (url.startsWith('/api/words/dictionary')) return json({ available: true, entries: ENTRIES[text] ?? [] })
+      if (url.startsWith('/api/words/preview')) return json({ text, chars: [], locked: false, reason: null, existing_id: null, rule: 'introduced' })
+      return json({})
+    }))
+  })
+  const wait = () => act(async () => { await new Promise((r) => setTimeout(r, 250)) })
+
+  it('fills pinyin and meaning from a single dictionary entry, like the character editor; several entries wait for a choice', async () => {
+    const { WordEditor } = await import('./pages/Words')
+    render(<SettingsProvider initial={settings()}><WordEditor id={null} /></SettingsProvider>)
+    const [word] = screen.getAllByRole('textbox') as HTMLInputElement[]
+    const pinyin = () => (screen.getByLabelText('Pinyin') as HTMLInputElement).value
+    const meaning = () => (screen.getByLabelText('Meaning') as HTMLInputElement).value
+    fireEvent.change(word, { target: { value: '人口' } })
+    await wait()
+    expect(pinyin()).toBe('rénkǒu')
+    expect(meaning()).toBe('population; people')
+    expect(screen.getByRole('status').textContent).toContain('Filled in automatically: pinyin, meaning')
+    // another word: the earlier suggestions are cleared and nothing is chosen for it
+    fireEvent.change(word, { target: { value: '干净' } })
+    await wait()
+    expect(pinyin()).toBe('')
+    expect(meaning()).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: 'gānjìng' }))
+    expect(pinyin()).toBe('gānjìng')
+    // a meaning typed by hand is kept when another entry is chosen
+    fireEvent.change(screen.getByLabelText('Meaning'), { target: { value: 'tidy' } })
+    fireEvent.click(screen.getByRole('button', { name: 'gānjing' }))
+    expect(pinyin()).toBe('gānjing')
+    expect(meaning()).toBe('tidy')
+  })
+})

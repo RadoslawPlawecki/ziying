@@ -1,0 +1,15 @@
+CC-CEDICT
+Community maintained free Chinese-English dictionary, published by MDBG.
+
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Referenced works: CEDICT - Copyright (C) 1997, 1998 Paul Andrew Denisowski.
+Source: https://www.mdbg.net/chinese/dictionary?page=cc-cedict
+More information: https://cc-cedict.org/wiki/
+
+How Ziying uses it: `ziying setup` downloads the dictionary to your computer and keeps its
+single-character entries, grouped by reading (pinyin), in resources/cedict.db. The app shows
+the readings and English glosses only as suggestions next to the character editor. The
+dictionary itself is not part of the Ziying source code and is not redistributed with it;
+anything derived from it stays under CC BY-SA 4.0.

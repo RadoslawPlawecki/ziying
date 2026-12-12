@@ -1,0 +1,32 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments, caches, dependencies
+.venv
+.pytest_cache/
+.ruff_cache/
+frontend/node_modules/
+
+# User data never enters the repository: data folders, databases, backups, media
+# (folders anchored to the repo root with "/": on Windows git ignores case,
+#  so a bare "Ziying/" would also hide the src/ziying/ package)
+/data/
+/Ziying/
+*.db
+*.db-wal
+*.db-shm
+/backups/
+/media/
+
+# Downloaded third-party data (`ziying setup`): recordings, dictionary, stroke data
+/resources/
+
+# Export files
+ziying-export*.json
+*-export.json
+export*.json
