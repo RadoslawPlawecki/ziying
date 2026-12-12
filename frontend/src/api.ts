@@ -9,7 +9,8 @@ export const KIND_DOT: Record<Kind, string> = {
 }
 
 export type Rating = 1 | 2 | 3 | 4
-export interface Button { rating: Rating; label: string; interval: string; days: number | null }
+/** A rating button; `disabled` + `reason` when the session rules switch it off (Too easy after Incorrect). */
+export interface Button { rating: Rating; label: string; interval: string; days: number | null; disabled?: boolean; reason?: string }
 
 export interface CharRef { id: number; hanzi: string; keyword: string | null; pinyin: string | null; level: number }
 
@@ -122,6 +123,8 @@ export interface AppSettings {
   autoplay_audio: boolean
   autoplay_gif: boolean
   loop_gif: boolean
+  rating_sounds: boolean
+  rating_sound_volume: number
   quiz_good_max_mistakes: number
   quiz_hard_max_mistakes: number
 }
@@ -183,7 +186,14 @@ export interface AnswerSide {
 
 export interface QueueCounts { learning: number; review: number; new: number; new_words?: number }
 
-export interface NextResponse { done: boolean; card?: ReviewCard; counts: QueueCounts; reviewed: number }
+export type SessionPhase = 'reviews' | 'new'
+/** GET /api/sessions/{id}/next: a card, a transition between the phases (no card), or done. `progress`
+ *  counts within the current phase; `counts` and `reviewed` are for the whole session. */
+export interface NextResponse {
+  done: boolean; card?: ReviewCard | null; counts: QueueCounts; reviewed: number
+  phase?: SessionPhase; progress?: { done: number; left: number }
+  transition?: { reviewed: number; seconds: number; new_cards: number }
+}
 
 export interface Milestone { key: string; title: string; reached_at: string; dismissed: boolean }
 
@@ -198,8 +208,15 @@ export interface Summary {
   avg_think_seconds: number | null
   started_at: string
   ended_at: string | null
-  incorrect_cards: { card_id: number; kind: Kind; label: string; character_id: number | null; guest_id: number | null; place_id: number | null; object_id: number | null }[]
+  phases?: PhaseSummary[]
+  incorrect_cards: IncorrectCard[]
   new_milestones?: Milestone[]
+}
+
+export interface PhaseSummary { phase: SessionPhase; reviewed: number; unique_cards: number; counts: Record<string, number>; points: number; seconds: number }
+export interface IncorrectCard {
+  card_id: number; kind: Kind; label: string; display: string; name: string | null; incorrect_count: number; first_incorrect_at: string
+  character_id: number | null; guest_id: number | null; place_id: number | null; object_id: number | null; word_id: number | null
 }
 
 export interface HeatDay { date: string; count: number; points: number }
@@ -270,11 +287,14 @@ export class ApiError extends Error {
   status: number
   missing: string[]
   problems: string[]
-  constructor(status: number, message: string, missing: string[] = [], problems: string[] = []) {
+  /** the field a duplicate key is in (409), e.g. "glyph" */
+  field: string | null
+  constructor(status: number, message: string, missing: string[] = [], problems: string[] = [], field: string | null = null) {
     super(message)
     this.status = status
     this.missing = missing
     this.problems = problems
+    this.field = field
   }
 }
 
@@ -290,13 +310,15 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
     let msg = `${res.status} ${res.statusText}`
     let missing: string[] = []
     let problems: string[] = []
+    let field: string | null = null
     try {
       const j = await res.json()
       msg = typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)
       missing = j.missing ?? []
       problems = j.problems ?? []
+      field = j.field ?? null
     } catch { /* not JSON */ }
-    throw new ApiError(res.status, msg, missing, problems)
+    throw new ApiError(res.status, msg, missing, problems, field)
   }
   return res.json() as Promise<T>
 }

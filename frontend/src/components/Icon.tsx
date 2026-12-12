@@ -10,6 +10,7 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   play: 'M8 5.5v13l10.5-6.5z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9z',
 } as const
 
 export type IconName = keyof typeof PATHS

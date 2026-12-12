@@ -32,6 +32,13 @@ export function navigate(to: string) {
   window.location.hash = to
 }
 
+/** A page with unsaved changes sets a guard: leaving it (any link, Back, closing the tab) asks first.
+ *  The guard returns true when leaving is fine. */
+let leaveGuard: (() => boolean) | null = null
+export function setLeaveGuard(g: (() => boolean) | null) { leaveGuard = g }
+/** May the current page be left? Asks the guard, if there is one. */
+export function canLeave(): boolean { return !leaveGuard || leaveGuard() }
+
 /** Simple line icons (currentColor), shown alone when the sidebar is collapsed. */
 const ICONS: Record<string, string> = {
   dashboard: 'M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z',
@@ -100,9 +107,18 @@ export default function App() {
   const [route, setRoute] = useState<Route>(parseHash)
   const [attention, setAttention] = useState(0)
   useEffect(() => {
-    const on = () => setRoute(parseHash())
+    const on = (e: HashChangeEvent) => {
+      if (!canLeave()) {
+        window.history.replaceState(null, '', e.oldURL) // stay: put the old address back without a new hashchange
+        return
+      }
+      leaveGuard = null
+      setRoute(parseHash())
+    }
+    const unload = (e: BeforeUnloadEvent) => { if (leaveGuard) { e.preventDefault(); e.returnValue = '' } }
     window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
+    window.addEventListener('beforeunload', unload)
+    return () => { window.removeEventListener('hashchange', on); window.removeEventListener('beforeunload', unload) }
   }, [])
   useEffect(() => {
     if (route.path === '/review') return

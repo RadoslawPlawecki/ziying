@@ -6,6 +6,7 @@ import EditCell, { LevelCell } from '../components/EditCell'
 import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import { emptyFilter, FilterBar, passes, StatusPill } from '../components/ItemFilters'
+import { AddField, LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useAddRow, useHighlight, useLevelSort } from '../components/ListTools'
 import { CategorySelect } from '../components/Pickers'
 import { useLabels, useSettings } from '../settings'
 
@@ -17,10 +18,17 @@ export default function GuestsPage() {
   const [groupBy, setGroupBy] = useState<GroupBy>('category-level')
   const folded = useFolded()
   const [err, setErr] = useState('')
-  const [add, setAdd] = useState({ initial: '', name: '', category: '' as Category | '', level: '' })
+  const [sort, setSort, toggleSort] = useLevelSort('guests')
+  const hl = useHighlight(rows !== null)
 
   const load = useCallback(() => { api.get<Guest[]>('/api/content/guests').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
+  const add = useAddRow({ initial: '', name: '', category: '', level: '' }, {
+    toast: (g: Guest) => `${L.t('guest')} ${g.initial} ${g.name ?? ''} added`.trim(),
+    undo: (g: Guest) => api.del(`/api/content/guests/${g.id}`),
+    onAdded: (g: Guest) => { setF(emptyFilter(['category'])); hl.flash(g.id); load() },
+    onUndone: () => load(),
+  })
 
   const update = async (g: Guest, patch: Record<string, unknown>) => {
     setErr('')
@@ -29,14 +37,7 @@ export default function GuestsPage() {
       load()
     } catch (e) { setErr(`${g.initial}: ${(e as Error).message}`); throw e }
   }
-  const create = async () => {
-    setErr('')
-    try {
-      await api.post('/api/content/guests', { ...add, level: add.level ? Number(add.level) : null })
-      setAdd({ initial: '', name: '', category: '', level: add.level }) // the level stays for the next one
-      load()
-    } catch (e) { setErr((e as Error).message) }
-  }
+  const create = () => add.submit((v) => api.post<Guest>('/api/content/guests', { ...v, level: v.level ? Number(v.level) : null }))
   const [deleting, setDeleting] = useState<Guest | null>(null)
 
   if (!rows) return <div className="page"><p className={err ? 'error' : 'muted'}>{err || 'Loading…'}</p></div>
@@ -45,14 +46,14 @@ export default function GuestsPage() {
     { key: 'none', title: 'No category yet (needs attention)', rows: list.filter((g) => !g.category) },
     ...CATEGORIES.map((c) => ({ key: c, title: categoryLabel(c) ?? c, rows: list.filter((g) => g.category === c) })),
   ].filter((g) => g.rows.length > 0)
-  const levels = (list: Guest[]) => byLevel(list, (g) => g.level_effective)
+  const levels = (list: Guest[]) => sortLevelGroups(byLevel(list, (g) => g.level_effective), sort)
   // outer groups, and (for the two-step choices) how each one is split again
   const [outer, inner]: [(l: Guest[]) => Group<Guest>[], ((l: Guest[]) => Group<Guest>[]) | null] =
     groupBy === 'category-level' ? [byCategory, levels]
       : groupBy === 'level-category' ? [levels, byCategory]
         : groupBy === 'category' ? [byCategory, null]
           : groupBy === 'level' ? [levels, null]
-            : [(l) => [{ key: 'all', title: '', rows: l }], null]
+            : [(l) => [{ key: 'all', title: '', rows: sortByLevel(l, (g) => g.level_effective, sort) }], null]
   const groups = outer(shown)
 
   return (
@@ -64,12 +65,20 @@ export default function GuestsPage() {
       </TabIntro>
       {err && <p className="error">{err}</p>}
       <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add a ${L.lc('guest')}`}>
-        <input aria-label="Initial" placeholder="Initial (f-)" value={add.initial} onChange={(e) => setAdd({ ...add, initial: e.target.value })} />
-        <input aria-label="Name" placeholder="Name" value={add.name} onChange={(e) => setAdd({ ...add, name: e.target.value })} />
-        <CategorySelect value={add.category} onChange={(c) => setAdd({ ...add, category: c })} />
-        <input aria-label="Level" className="narrow-input" inputMode="numeric" placeholder="Level" value={add.level}
-               onChange={(e) => setAdd({ ...add, level: e.target.value.replace(/\D/g, '') })} />
-        <button className="btn primary" disabled={!add.initial.trim() || !add.name.trim() || !add.category}>Add {L.lc('guest')}</button>
+        <AddField name="initial" error={add.errors.initial}>
+          <input ref={add.first} {...add.input('initial', 'Initial')} placeholder="Initial (f-)" onChange={(e) => add.set('initial', e.target.value)} />
+        </AddField>
+        <AddField name="name" error={add.errors.name}>
+          <input {...add.input('name', 'Name')} placeholder="Name" onChange={(e) => add.set('name', e.target.value)} />
+        </AddField>
+        <AddField name="category" error={add.errors.category}>
+          <CategorySelect label="Category" value={add.values.category as Category | ''} onChange={(c) => add.set('category', c)} invalid={!!add.errors.category} />
+        </AddField>
+        <AddField name="level" error={add.errors.level} className="narrow">
+          <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
+        </AddField>
+        <button className="btn primary" disabled={add.busy || !add.values.initial.trim() || !add.values.name.trim() || !add.values.category}>Add {L.lc('guest')}</button>
+        {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
       <FilterBar f={f} setF={setF} shown={shown.length} total={rows.length} noun={L.lc('guest')} nouns={L.lc('guests')}
                  placeholder="Search initial, name or notes…">
@@ -82,7 +91,8 @@ export default function GuestsPage() {
         </label>
       </FilterBar>
       <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['category-level', 'Category, then level'], ['level-category', 'Level, then category'], ['category', 'Category'], ['level', 'Level'], ['none', 'Nothing']]} />
+        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['category-level', 'Category, then level'], ['level-category', 'Level, then category'], ['category', 'Category'], ['level', 'Level'], ['none', 'None']]} />
+        <LevelSortSelect value={sort} onChange={setSort} />
         {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
       </div>
       {shown.length === 0 && <EmptyState title={`No ${L.lc('guests')} match these filters`} />}
@@ -94,7 +104,7 @@ export default function GuestsPage() {
           </colgroup>
           <thead>
             <tr>
-              <th>Initial</th><th>Name</th><th>Category</th><th>Level</th>
+              <th>Initial</th><th>Name</th><th>Category</th><LevelHeader dir={sort} onToggle={toggleSort} />
               <th className="num">Used by</th><th>Card</th><th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -106,10 +116,10 @@ export default function GuestsPage() {
                     const k = `${grp.key}:${sub.key}`
                     return [
                       <GroupHeaderRow key={k} sub title={sub.title} n={sub.rows.length} cols={7} open={folded.isOpen(k)} onToggle={() => folded.toggle(k)} />,
-                      ...(folded.isOpen(k) ? sub.rows.map((g) => <Row key={g.id} g={g} update={update} load={load} onDelete={setDeleting} nested={2} />) : []),
+                      ...(folded.isOpen(k) ? sub.rows.map((g) => <Row key={g.id} g={g} hl={hl} update={update} load={load} onDelete={setDeleting} nested={2} />) : []),
                     ]
                   })
-                : grp.rows.map((g) => <Row key={g.id} g={g} update={update} load={load} onDelete={setDeleting} nested={groupBy !== 'none' ? 1 : 0} />))}
+                : grp.rows.map((g) => <Row key={g.id} g={g} hl={hl} update={update} load={load} onDelete={setDeleting} nested={groupBy !== 'none' ? 1 : 0} />))}
             </tbody>
           ))}
         </table>
@@ -124,12 +134,12 @@ export default function GuestsPage() {
   )
 }
 
-function Row({ g, update, load, onDelete, nested }: {
-  g: Guest; update: (g: Guest, p: Record<string, unknown>) => Promise<void>; load: () => void; onDelete: (g: Guest) => void; nested: 0 | 1 | 2
+function Row({ g, hl, update, load, onDelete, nested }: {
+  g: Guest; hl: ReturnType<typeof useHighlight>; update: (g: Guest, p: Record<string, unknown>) => Promise<void>; load: () => void; onDelete: (g: Guest) => void; nested: 0 | 1 | 2
 }) {
   const used = g.used_by ?? 0
   return (
-    <tr className={g.card_suspended ? 'is-suspended' : ''}>
+    <tr ref={hl.ref(g.id)} className={[g.card_suspended ? 'is-suspended' : '', hl.cls(g.id)].filter(Boolean).join(' ') || undefined}>
       <td className={nested === 2 ? 'nested deep' : nested ? 'nested' : ''}><EditCell label={`Initial of ${g.initial}`} value={g.initial} onSave={(v) => update(g, { initial: v })} /></td>
       <td><EditCell label={`Name of ${g.initial}`} value={g.name} onSave={(v) => update(g, { name: v })} invalid={g.missing.includes('name')} /></td>
       <td>

@@ -4,6 +4,7 @@ import AppearanceSettings from '../components/Appearance'
 import { Modal } from '../components/Pickers'
 import { formatBytes, formatNumber, plural } from '../format'
 import { useLabels, useSettings } from '../settings'
+import { playRatingSound } from '../sounds'
 
 const NUMBERS: [keyof AppSettings, string][] = [
   ['new_per_day', 'New cards per day (words not included)'],
@@ -155,6 +156,8 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <SoundSettings on={data.settings.rating_sounds ?? true} volume={data.settings.rating_sound_volume ?? 40} apply={apply} />
+
       <section className="card-block">
         <h2>Scheduler: {name}</h2>
         <p className="tiny muted">
@@ -304,6 +307,46 @@ function ResetProgress() {
           </form>
         </Modal>
       )}
+    </section>
+  )
+}
+
+/** Settings → Sound: the rating tones, on or off, and their volume. Saved at once (the slider when it stops). */
+export function SoundSettings({ on, volume, apply }: { on: boolean; volume: number; apply: (p: Partial<AppSettings>) => Promise<void> }) {
+  const [vol, setVol] = useState(volume)
+  useEffect(() => setVol(volume), [volume])
+  useEffect(() => {
+    if (vol === volume) return
+    const t = window.setTimeout(() => { apply({ rating_sound_volume: vol }) }, 300)
+    return () => window.clearTimeout(t)
+  }, [vol]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="card-block" aria-labelledby="sound-title">
+      <h2 id="sound-title">Sound</h2>
+      <p className="tiny muted">A short, quiet tone when you rate a card: lower for Incorrect, higher for Too easy. It stops the
+        character’s audio first, and never plays while the window is hidden.</p>
+      <div className="settings-list">
+        <div className="inline-select" role="radiogroup" aria-label="Rating sounds">
+          <span>Rating sounds</span>
+          <div className="seg">
+            <label className={on ? 'seg-opt on' : 'seg-opt'}>
+              <input type="radio" name="rating-sounds" checked={on} onChange={() => apply({ rating_sounds: true })} /> On
+            </label>
+            <label className={!on ? 'seg-opt on' : 'seg-opt'}>
+              <input type="radio" name="rating-sounds" checked={!on} onChange={() => apply({ rating_sounds: false })} /> Off
+            </label>
+          </div>
+        </div>
+        <label className="volume-row">Volume
+          <span className="volume-control">
+            <input type="range" min={0} max={100} step={5} value={vol} disabled={!on} aria-label="Rating sound volume"
+                   aria-valuetext={`${vol}%`} onChange={(e) => setVol(Number(e.target.value))} />
+            <output className="volume-value">{vol}%</output>
+            <button type="button" className="btn small ghost" disabled={!on}
+                    onClick={() => playRatingSound(3, { enabled: on, volume: vol })}>Play a sample</button>
+          </span>
+        </label>
+      </div>
     </section>
   )
 }

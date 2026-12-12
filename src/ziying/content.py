@@ -22,6 +22,14 @@ from .pinyin import check_pinyin_tone, fold, has_tone_marks, split_tone, to_mark
 from .settings import category_label, get_settings
 
 
+class FieldError(ValueError):
+    """A value the user typed that cannot be saved, with the field it is in (shown under that field)."""
+
+    def __init__(self, message: str, field: str):
+        self.field = field
+        super().__init__(message)
+
+
 class Incomplete(ValueError):
     """An item that would be saved without every required field. `problems` = [(field, message)]."""
 
@@ -276,21 +284,28 @@ def sync_cards(conn: sqlite3.Connection) -> int:
     return created
 
 
-def card_label(conn: sqlite3.Connection, card: sqlite3.Row) -> str:
+def card_parts(conn: sqlite3.Connection, card: sqlite3.Row) -> tuple[str, str | None]:
+    """What a card is about, in two parts: its key (hanzi, glyph, initial, final or word) and its name
+    (keyword, name or meaning; None while it has none)."""
     if card["kind"] == "guest":
         r = conn.execute("SELECT initial, name FROM guest WHERE id = ?", (card["guest_id"],)).fetchone()
-        return f"{r['initial']} {r['name'] or ''}".strip()
+        return r["initial"], r["name"]
     if card["kind"] == "place":
         r = conn.execute("SELECT final, name FROM place WHERE id = ?", (card["place_id"],)).fetchone()
-        return f"{r['final']} {r['name'] or ''}".strip()
+        return r["final"], r["name"]
     if card["kind"] == "object":
         r = conn.execute("SELECT glyph, meaning FROM object WHERE id = ?", (card["object_id"],)).fetchone()
-        return f"{r['glyph']} {r['meaning'] or ''}".strip()
+        return r["glyph"], r["meaning"]
     if card["kind"] == "word_read":
         r = conn.execute("SELECT text, meaning FROM word WHERE id = ?", (card["word_id"],)).fetchone()
-        return f"{r['text']} {r['meaning'] or ''}".strip()
+        return r["text"], r["meaning"]
     r = conn.execute("SELECT hanzi, keyword FROM character WHERE id = ?", (card["character_id"],)).fetchone()
-    return f"{r['hanzi']} {r['keyword'] or ''}".strip()
+    return r["hanzi"], r["keyword"]
+
+
+def card_label(conn: sqlite3.Connection, card: sqlite3.Row) -> str:
+    key, name = card_parts(conn, card)
+    return f"{key} {name or ''}".strip()
 
 
 # --------------------------------------------------------------------------- lookup (pickers)
@@ -717,6 +732,26 @@ def save_spot(conn, place_id: int, tone: int, data: dict[str, Any]) -> dict[str,
     return next(s for s in spots(conn, place_id, with_characters=True) if s["tone"] == tone)
 
 
+def save_spots(conn, place_id: int, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Save several spots of a place at once (the place view's Edit spots): all of them or, if one is
+    invalid (a spot where characters are set left without a name), none."""
+    seen = set()
+    for it in items:
+        tone = it.get("tone")
+        if tone not in TONES or tone in seen:
+            raise ValueError("each spot needs a different tone 1-5 (5 = neutral)")
+        seen.add(tone)
+    with db.Tx(conn):
+        if conn.execute("SELECT 1 FROM place WHERE id = ?", (place_id,)).fetchone() is None:
+            raise KeyError(place_id)
+        for it in items:
+            try:
+                save_spot(conn, place_id, it["tone"], {k: it[k] for k in ("name", "notes") if k in it})
+            except ValueError as e:
+                raise ValueError(f"Tone {it['tone']}: {e}") from None
+    return spots(conn, place_id, with_characters=True)
+
+
 def media_folder(kind: str) -> Path:
     return db.media_dir() / {"audio": "audio", "sketch": "sketches", "stroke": "strokes"}[kind]
 
@@ -820,7 +855,7 @@ def save_word(conn, data: dict[str, Any], word_id: int | None = None, now: datet
             raise Incomplete(f"word {merged.get('text') or ''}".strip(), problems)
         other = conn.execute("SELECT id FROM word WHERE text = ?", (merged["text"],)).fetchone()
         if other and other["id"] != word_id:
-            raise ValueError(f"The word {merged['text']} already exists")
+            raise FieldError(f"The word {merged['text']} already exists", "text")
         cols = [k for k in WORD_FIELDS if k in merged]
         if word_id is None:
             word_id = conn.execute(

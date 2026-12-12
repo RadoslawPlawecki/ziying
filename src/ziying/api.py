@@ -36,7 +36,9 @@ class SessionIn(BaseModel):
 class AnswerIn(BaseModel):
     card_id: int
     rating: int
-    typed_answer: str | None = None
+    typed_answer: str | None = None  # one-field cards
+    typed_keyword: str | None = None  # scene · read / word · read: the keyword (or meaning) typed
+    typed_pinyin: str | None = None  # ...and the pinyin typed
     think_ms: int | None = None
     quiz_mistakes: int | None = None
 
@@ -79,14 +81,24 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     @app.exception_handler(ValueError)
     async def value_error(_: Request, exc: ValueError):
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        field = getattr(exc, "field", None)  # content.FieldError: the field it is about
+        return JSONResponse(status_code=400, content={"detail": str(exc), **({"field": field} if field else {})})
 
     @app.exception_handler(sqlite3.IntegrityError)
     async def integrity_error(_: Request, exc: sqlite3.IntegrityError):
         msg = str(exc)
+        field = None
         if "UNIQUE" in msg:
-            msg = "That key already exists (" + msg.split(":")[-1].strip() + ")"
-        return JSONResponse(status_code=409, content={"detail": msg})
+            column = msg.split(":")[-1].strip()  # "object.glyph"
+            field = column.split(".")[-1].split(",")[0].strip() or None
+            table = column.split(".")[0]
+            if field and "," not in column:
+                # "There is already an object with this glyph": readable under the field that caused it
+                article = "an" if table[:1] in "aeiou" else "a"
+                msg = f"There is already {article} {table} with this {field.replace('_', ' ')}"
+            else:
+                msg = "That key already exists (" + column + ")"
+        return JSONResponse(status_code=409, content={"detail": msg, **({"field": field} if field else {})})
 
     # ------------------------------------------------------------------ dashboard, progress
     @app.get("/api/dashboard")
@@ -126,18 +138,23 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     @app.get("/api/sessions/{sid}/next")
     def next_card(sid: int, conn=Depends(get_conn)):
+        """The next card, the phase (reviews | new) and the progress within it; or a transition between the
+        phases (card null), or done."""
         try:
-            flt = reviews.session_filter(conn, sid)
+            return reviews.session_next(conn, sid, now())
         except KeyError:
             raise HTTPException(404, "no such session")
-        settings = get_settings(conn)
-        t = now()
-        card = reviews.next_card(conn, flt, settings, t)
-        counts = reviews.queue_counts(conn, flt, settings, t)
-        done = conn.execute("SELECT COUNT(*) FROM review_log WHERE session_id = ?", (sid,)).fetchone()[0]
-        if card is None:
-            return {"done": True, "counts": counts, "reviewed": done}
-        return {"done": False, "card": reviews.card_view(conn, card, settings, t), "counts": counts, "reviewed": done}
+
+    @app.post("/api/sessions/{sid}/phase")
+    def start_phase(sid: int, body: dict[str, Any], conn=Depends(get_conn)):
+        """From the transition screen: go on with the new cards."""
+        if body.get("phase") != "new":
+            raise HTTPException(400, "phase must be new")
+        try:
+            reviews.start_new_phase(conn, sid, now())
+        except KeyError:
+            raise HTTPException(404, "no such session")
+        return {"phase": "new"}
 
     @app.post("/api/sessions/{sid}/answer")
     def answer(sid: int, body: AnswerIn, conn=Depends(get_conn)):
@@ -145,7 +162,9 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(400, "rating must be 1-4")
         try:
             return reviews.answer(conn, body.card_id, body.rating, now(), sid, body.typed_answer, body.think_ms,
-                                  body.quiz_mistakes)
+                                  body.quiz_mistakes, body.typed_keyword, body.typed_pinyin)
+        except reviews.RatingNotAllowed as e:
+            raise HTTPException(409, str(e))
         except KeyError:
             raise HTTPException(404, "no such card")
 
@@ -155,7 +174,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         if res is None:
             raise HTTPException(404, "nothing to undo in this session")
         card = conn.execute("SELECT * FROM card WHERE id = ?", (res["card_id"],)).fetchone()
-        return {**res, "card": reviews.card_view(conn, card, get_settings(conn), now())}
+        return {**res, "card": reviews.card_view(conn, card, get_settings(conn), now(), sid)}
 
     @app.post("/api/sessions/{sid}/end")
     def end(sid: int, conn=Depends(get_conn)):
@@ -342,6 +361,17 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     def lookup(type: str, q: str = "", limit: int = 12, conn=Depends(get_conn)):
         return content.lookup(conn, type, q, limit)
 
+    @app.put("/api/content/places/{place_id}/spots")
+    def put_spots(place_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+        """All spots of a place in one go: {"spots": [{"tone": 1, "name": ..., "notes": ...}, ...]}; all or nothing."""
+        items = body.get("spots")
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            raise HTTPException(400, "spots must be a list")
+        try:
+            return {"spots": content.save_spots(conn, place_id, items)}
+        except KeyError:
+            raise HTTPException(404, "no such place")
+
     @app.put("/api/content/places/{place_id}/spots/{tone}")
     def put_spot(place_id: int, tone: int, body: dict[str, Any], conn=Depends(get_conn)):
         try:
@@ -382,7 +412,12 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         strokes_dir = resources.root() / "strokes"
         strokes_installed = entity == "objects" and strokes_dir.is_dir() and any(strokes_dir.iterdir())
         rows = []
-        for r in conn.execute(f"SELECT t.*, {extra}{card_cols} FROM {table} t ORDER BY t.{key}"):
+        # lesson order: by the first character that uses the item (level, then its position in the level);
+        # items no character uses yet come last; then by key
+        link = {"guest": "FROM character ch WHERE ch.guest_id = t.id", "place": "FROM character ch WHERE ch.place_id = t.id",
+                "object": "FROM character ch JOIN character_object co ON co.character_id = ch.id WHERE co.object_id = t.id"}[table]
+        lesson = f"(SELECT MIN(ch.level * 1000000 + COALESCE(ch.lesson_order, 999999)) {link})"
+        for r in conn.execute(f"SELECT t.*, {extra}{card_cols} FROM {table} t ORDER BY {lesson} IS NULL, {lesson}, t.{key}"):
             d = dict(r)
             d["missing"] = json.loads(d["missing"]) if d["missing"] else []
             if entity == "guests":

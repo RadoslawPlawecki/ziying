@@ -1,7 +1,7 @@
 {
   "name": "frontend",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,8 @@
     "test:node21": "node --import ./tools/node21-compat.mjs node_modules/vitest/vitest.mjs run",
     "fonts": "node tools/copy-fonts.mjs",
     "screenshots": "node tools/screenshots.mjs",
-    "screenshots:patterns": "node tools/pattern-screenshots.mjs"
+    "screenshots:patterns": "node tools/pattern-screenshots.mjs",
+    "screenshots:v05": "node tools/v05-screenshots.mjs"
   },
   "dependencies": {
     "gifenc": "^1.0.3",

@@ -3,7 +3,7 @@ import { api, KINDS, type Dashboard, type ForecastDay, type HeatDay, type Kind, 
 import { navigate } from '../App'
 import EmptyState from '../components/EmptyState'
 import PatternSurface from '../components/PatternSurface'
-import { formatDate, formatDateTime, formatDayMonth, formatDayOfMonth, formatMonthShort, formatNumber, formatWeekday, plural } from '../format'
+import { formatDate, formatDateTime, formatDayMonth, formatDayOfMonth, formatMonth, formatNumber, formatWeekday, plural } from '../format'
 import { useLabels, type Labels } from '../settings'
 
 export function startReview(scope: SessionScope | Record<string, string | number | null | undefined>) {
@@ -101,33 +101,65 @@ export function GoalRing({ done, left }: { done: number; left: number }) {
 
 /** Points per day for the last 16 weeks: columns are weeks (Monday on top). Hover, focus or click
  *  a day to read its points and reviews. */
+export const HEAT_WEEKS = 16
+const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', ''] // Monday first; every other row is labelled
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/** The heatmap's grid: always HEAT_WEEKS complete weeks (Monday to Sunday) ending with the week of the last day
+ *  (today). Days the data does not cover (before its range, after today) are null: empty cells. */
+export function heatGrid(days: HeatDay[], weeks = HEAT_WEEKS): { weeks: { start: string; days: (HeatDay | null)[] }[]; months: (string | null)[] } {
+  const byDate = new Map(days.map((d) => [d.date, d]))
+  const last = new Date(`${days[days.length - 1].date}T12:00:00`)
+  const monday = new Date(last)
+  monday.setDate(last.getDate() - ((last.getDay() + 6) % 7) - 7 * (weeks - 1))
+  const cols = Array.from({ length: weeks }, (_, w) => {
+    const dates = Array.from({ length: 7 }, (_, i) => { const d = new Date(monday); d.setDate(monday.getDate() + w * 7 + i); return d })
+    return { start: isoDay(dates[0]), dates, days: dates.map((d) => byDate.get(isoDay(d)) ?? null) }
+  })
+  // a month's name over the week its first day falls in; the first column gets its month too when the next
+  // name is far enough away not to collide
+  const months: (string | null)[] = cols.map((c) => {
+    const first = c.dates.find((d) => d.getDate() === 1)
+    return first ? formatMonth(first) : null
+  })
+  const next = months.findIndex((m) => m !== null)
+  if (months[0] === null && (next === -1 || next >= 4)) months[0] = formatMonth(cols[0].dates[6])
+  return { weeks: cols.map(({ start, days: ds }) => ({ start, days: ds })), months }
+}
+
 export function Heatmap({ days, activity, longestStreak }: { days: HeatDay[]; activity?: Dashboard['activity']; longestStreak?: number }) {
   const L = useLabels()
   const [picked, setPicked] = useState<HeatDay | null>(null)
   if (!days.length) return null
   const max = Math.max(1, ...days.map((d) => d.points))
   const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / max) * 4)))
-  const firstDow = (new Date(`${days[0].date}T12:00:00`).getDay() + 6) % 7 // Monday = 0
-  const cells: (HeatDay | null)[] = [...Array(firstDow).fill(null), ...days]
-  const weeks: (typeof cells)[] = []
-  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7))
+  const grid = heatGrid(days)
   const describe = (d: HeatDay) => `${formatWeekday(d.date)} ${formatDate(d.date)}: ${plural(d.points, 'point')} · ${plural(d.count, 'review')}`
   const shown = picked ?? days[days.length - 1]
   const total = days.reduce((s, d) => s + d.points, 0)
   return (
     <div className="activity-grid">
     <div className="heatmap-wrap">
-      <div className="heatmap" role="group" aria-label={`Points per day for the last 16 weeks, ${formatNumber(total)} in total`}
-           onMouseLeave={() => setPicked(null)}>
-        {weeks.map((w, i) => (
-          <div key={i} className="heat-col">
-            {w.map((d, j) => d
-              ? <button key={d.date} type="button" className={`heat h${level(d.points)}${shown === d ? ' selected' : ''}`}
-                        aria-label={describe(d)}
-                        onMouseEnter={() => setPicked(d)} onFocus={() => setPicked(d)} onClick={() => setPicked(d)} />
-              : <span key={`x${j}`} className="heat empty" />)}
-          </div>
-        ))}
+      <div className="heatmap-frame">
+        <div className="heat-months" aria-hidden="true">
+          {grid.months.map((m, i) => <span key={i} className="heat-month">{m ?? ''}</span>)}
+        </div>
+        <div className="heat-days" aria-hidden="true">
+          {WEEKDAY_LABELS.map((w, i) => <span key={i} className="heat-day">{w}</span>)}
+        </div>
+        <div className="heatmap" role="group" aria-label={`Points per day for the last ${HEAT_WEEKS} weeks, ${formatNumber(total)} in total`}
+             onMouseLeave={() => setPicked(null)}>
+          {grid.weeks.map((w) => (
+            <div key={w.start} className="heat-col">
+              {w.days.map((d, j) => d
+                ? <button key={d.date} type="button" className={`heat h${level(d.points)}${shown === d ? ' selected' : ''}`}
+                          aria-label={describe(d)}
+                          onMouseEnter={() => setPicked(d)} onFocus={() => setPicked(d)} onClick={() => setPicked(d)} />
+                : <span key={`x${j}`} className="heat out" />)}
+            </div>
+          ))}
+        </div>
       </div>
       <p className="heat-readout" aria-live="polite">
         {picked ? describe(shown) : <>Today: {plural(shown.points, 'point')} · {plural(shown.count, 'review')}</>}
@@ -195,7 +227,7 @@ function Forecast({ initial }: { initial: ForecastDay[] }) {
     : days.map((d, i) => ({ key: d.date, date: d.date, count: d.count,
                             title: `${i === 0 ? 'Today' : `${formatWeekday(d.date, 'short')} ${formatDate(d.date)}`}: ${plural(d.count, 'review')}` }))
   const every = bars.length > 16 ? 5 : 1 // 30 bars: a number under every fifth
-  const month = (i: number) => (i === 0 || formatMonthShort(bars[i].date) !== formatMonthShort(bars[i - 1].date) ? formatMonthShort(bars[i].date) : '')
+  const month = (i: number) => (i === 0 || formatMonth(bars[i].date) !== formatMonth(bars[i - 1].date) ? formatMonth(bars[i].date) : '')
   const max = Math.max(1, ...bars.map((b) => b.count))
   const total = bars.reduce((s, b) => s + b.count, 0)
   return (

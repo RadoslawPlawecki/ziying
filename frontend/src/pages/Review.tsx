@@ -10,29 +10,31 @@ import { type GifHandle } from '../components/GifPlayer'
 import Icon from '../components/Icon'
 import { CategorySelect, EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
 import WritingQuiz from '../components/WritingQuiz'
-import { formatDuration, formatNumber, plural } from '../format'
+import { formatDuration, formatMinutes, formatNumber, plural } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { suggestRating, type QuizResult } from '../quiz'
 import { useLabels, useSettings } from '../settings'
+import { playRatingSound } from '../sounds'
 import { describeFilter, scopeFromParams } from './Dashboard'
 
-type Phase = 'loading' | 'prompt' | 'revealed' | 'done' | 'error'
+/** The screen: a card's prompt or answer, the break between the Reviews and New cards phases, or done. */
+type Phase = 'loading' | 'prompt' | 'revealed' | 'transition' | 'done' | 'error'
 
 const RATING_KEYS: Record<string, Rating> = { '1': 1, '2': 2, '3': 3, '4': 4 }
 export const MILESTONE_KEY = 'ziying-new-milestones'
 
 /** Cards answered with two fields: keyword (scene_read) or meaning (word_read), and pinyin. */
-const TWO_FIELDS = new Set(['scene_read', 'word_read'])
+export const TWO_FIELDS = new Set(['scene_read', 'word_read'])
 
-/** What is logged as the typed answer. Two fields are kept apart by " · ";
- *  an empty one shows as "—" so it is clear which one was left out. */
-export function typedAnswer(kind: string, typed: string, pinyin: string): string | null {
-  const k = typed.trim()
-  if (!TWO_FIELDS.has(kind)) return k || null
-  const py = pinyin.trim()
-  if (!k && !py) return null
-  return `${k || '—'} · ${py || '—'}`
+/** What is logged of the typed answer: two-field cards keep the keyword (or meaning) and the pinyin
+ *  in their own columns, other cards the one typed answer. Empty fields are null. */
+export function typedPayload(kind: string, typed: string, pinyin: string) {
+  const k = typed.trim() || null
+  if (!TWO_FIELDS.has(kind)) return { typed_answer: k }
+  return { typed_keyword: k, typed_pinyin: pinyin.trim() || null }
 }
+
+export const PHASE_LABEL = { reviews: 'Reviews', new: 'New cards' } as const
 
 export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
@@ -65,6 +67,8 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const autoplayAudio = settings?.autoplay_audio ?? true
   const autoplayGif = settings?.autoplay_gif ?? true
   const loopGif = settings?.loop_gif ?? true
+  const sound = useRef({ enabled: true, volume: 40 })
+  sound.current = { enabled: settings?.rating_sounds ?? true, volume: settings?.rating_sound_volume ?? 40 }
   const suggestion = suggestRating(quiz, {
     quiz_good_max_mistakes: settings?.quiz_good_max_mistakes ?? 0,
     quiz_hard_max_mistakes: settings?.quiz_hard_max_mistakes ?? 2,
@@ -101,6 +105,10 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     thinkMs.current = null
     pad.current?.clear()
     currentId.current = next.card?.card_id ?? null
+    if (next.transition && !next.card) {
+      setPhase('transition')
+      return
+    }
     if (next.done || !next.card) {
       setPhase('done')
       return
@@ -165,14 +173,16 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
 
   const rate = useCallback(async (rating: Rating) => {
     if (phase !== 'revealed' || !card || sid === null || lock.current) return
+    if (card.buttons.find((b) => b.rating === rating)?.disabled) return // Too easy after Incorrect: key 4 does nothing
     lock.current = true
     setBusy(true)
     try {
-      stopMedia()
+      stopMedia() // the character audio stops before the tone
+      playRatingSound(rating, sound.current)
       await api.post(`/api/sessions/${sid}/answer`, {
         card_id: card.card_id,
         rating,
-        typed_answer: typedAnswer(card.kind, typed, typedPinyin),
+        ...typedPayload(card.kind, typed, typedPinyin),
         think_ms: thinkMs.current,
         quiz_mistakes: quiz?.attempted ? quiz.mistakes : null,
       })
@@ -190,7 +200,13 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     setBusy(true)
     try {
       const res = await api.post<{ card: ReviewCard }>(`/api/sessions/${sid}/undo`)
-      showCard({ done: false, card: res.card, counts: data?.counts ?? { learning: 0, review: 0, new: 0 }, reviewed: Math.max(0, (data?.reviewed ?? 1) - 1) })
+      // the server may have gone back to the Reviews phase: take the phase and its progress from there,
+      // and show the card that was undone
+      const now = await api.get<NextResponse>(`/api/sessions/${sid}/next`).catch(() => null)
+      showCard({
+        done: false, card: res.card, counts: now?.counts ?? data?.counts ?? { learning: 0, review: 0, new: 0 },
+        reviewed: now?.reviewed ?? Math.max(0, (data?.reviewed ?? 1) - 1), phase: now?.phase ?? data?.phase, progress: now?.progress,
+      })
       flash('Last rating undone')
     } catch {
       flash('Nothing to undo')
@@ -205,6 +221,19 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     flash('Card suspended. You can unsuspend it from its item’s page.')
     await loadNext(sid)
   }, [card, sid, loadNext])
+
+  const startNew = useCallback(async () => {
+    if (sid === null || busy) return
+    setBusy(true)
+    try {
+      await api.post(`/api/sessions/${sid}/phase`, { phase: 'new' })
+      await loadNext(sid)
+    } catch (e) {
+      flash((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }, [sid, busy, loadNext])
 
   const end = useCallback(async () => {
     stopMedia()
@@ -239,16 +268,19 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
         else if (e.key === ' ') { e.preventDefault(); gif.current?.restart() }
         else if (e.key.toLowerCase() === 'e' && !mod) { e.preventDefault(); setEditing(true) }
       }
+      if (phase === 'transition' && e.key === 'Enter') { e.preventDefault(); startNew() }
       if (phase === 'done' && e.key === 'Enter') end()
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
-  }, [phase, editing, typed, typedPinyin, reveal, rate, undo, suspend, end, playAudio])
+  }, [phase, editing, typed, typedPinyin, reveal, rate, undo, suspend, end, startNew, playAudio])
 
-  const left = data ? data.counts.learning + data.counts.review + data.counts.new : 0
-  const reviewed = data?.reviewed ?? 0
-  const total = reviewed + left
-  const position = Math.min(total, reviewed + (card ? 1 : 0))
+  // the counter and the bar cover the current phase only (an older server: the whole session)
+  const done = data?.progress?.done ?? data?.reviewed ?? 0
+  const left = data?.progress ? data.progress.left : data ? data.counts.learning + data.counts.review + data.counts.new : 0
+  const total = done + left
+  const position = Math.min(total, done + (card ? 1 : 0))
+  const phaseLabel = data?.phase ? PHASE_LABEL[data.phase] : null
 
   return (
     <div className={`review kind-${card?.kind ?? 'none'}`}>
@@ -256,7 +288,9 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
         <button className="btn ghost small" onClick={end} title="End the session and go back">End <kbd>Esc</kbd></button>
         {card && <span className="card-type">{L.kind(card.kind)}</span>}
         {data && total > 0 && (
-          <span>{formatNumber(position)} of {formatNumber(total)}{card?.level != null ? ` · Level ${card.level}` : ''}</span>
+          <span className="phase-counter">
+            {phaseLabel && <b>{phaseLabel} · </b>}{formatNumber(position)} of {formatNumber(total)}{card?.level != null ? ` · Level ${card.level}` : ''}
+          </span>
         )}
         <span className="spacer" />
         {data && (
@@ -268,13 +302,26 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
         )}
         <span className="muted">{formatDuration(elapsed)}</span>
       </div>
-      <div className="progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={reviewed}>
-        <span style={{ width: total ? `${(reviewed / total) * 100}%` : '0%' }} />
+      <div className="progress" role="progressbar" aria-label={phaseLabel ? `${phaseLabel} progress` : 'Session progress'}
+           aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+        <span style={{ width: total ? `${(done / total) * 100}%` : '0%' }} />
       </div>
       <p className="tiny muted review-scope">{describeFilter(scopeFromParams(params), L)}</p>
 
       {phase === 'loading' && <p className="muted center">Loading…</p>}
       {phase === 'error' && <p className="error center">{error}</p>}
+      {phase === 'transition' && data?.transition && (
+        <div className="done-box phase-break" role="region" aria-label="Reviews done">
+          <h1>Reviews done</h1>
+          <p className="muted">{plural(data.transition.reviewed, 'card')} · {formatMinutes(data.transition.seconds)}</p>
+          <div className="button-row center-row">
+            <button className="btn primary big" onClick={startNew} disabled={busy}>
+              Start {plural(data.transition.new_cards, 'new card')} <kbd>Enter</kbd>
+            </button>
+            <button className="btn big" onClick={end}>Finish session <kbd>Esc</kbd></button>
+          </div>
+        </div>
+      )}
       {phase === 'done' && (
         <div className="done-box">
           <h1>All done for now</h1>
@@ -285,7 +332,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
 
       {card && (phase === 'prompt' || phase === 'revealed') && (
         <div className="review-body">
-          <CardView card={card} phase={phase} answer={answer} typed={typed} setTyped={setTyped} inputRef={inputRef} pad={pad}
+          <CardView card={card} step={data?.reviewed ?? 0} phase={phase} answer={answer} typed={typed} setTyped={setTyped} inputRef={inputRef} pad={pad}
                     typedPinyin={typedPinyin} setTypedPinyin={setTypedPinyin}
                     onQuiz={setQuiz} gifRef={gif} autoplayGif={autoplayGif} loopGif={loopGif} onPlayAudio={playAudio}
                     extra={editing && answer ? (
@@ -317,8 +364,10 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
                 </div>
                 <div className="rating-buttons">
                   {card.buttons.map((b) => (
-                    <button key={b.rating} className={`rate rate-${b.rating}${suggestion?.rating === b.rating ? ' suggested' : ''}`}
-                            disabled={busy} onClick={() => rate(b.rating)}
+                    // a button the session rules switch off stays focusable with aria-disabled, so its tooltip shows
+                    <button key={b.rating} className={`rate rate-${b.rating}${suggestion?.rating === b.rating ? ' suggested' : ''}${b.disabled ? ' is-disabled' : ''}`}
+                            disabled={busy} aria-disabled={b.disabled || undefined} title={b.disabled ? b.reason : undefined}
+                            onClick={() => { if (!b.disabled) rate(b.rating) }}
                             aria-describedby={suggestion?.rating === b.rating ? 'suggestion-reason' : undefined}>
                       <span className="rate-label">{L.rating(b.rating)}</span>
                       <span className="rate-interval">{b.interval}</span>
@@ -341,9 +390,9 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
 /** One card on both sides: the same container and header, so revealing the answer moves nothing
  *  that was visible. The prompt body (typed answer, drawing) stays, read only, above the answer. */
 function CardView({
-  card, phase, answer, typed, setTyped, typedPinyin, setTypedPinyin, inputRef, pad, onQuiz, gifRef, autoplayGif, loopGif, onPlayAudio, extra,
+  card, step, phase, answer, typed, setTyped, typedPinyin, setTypedPinyin, inputRef, pad, onQuiz, gifRef, autoplayGif, loopGif, onPlayAudio, extra,
 }: {
-  card: ReviewCard; phase: Phase; answer: AnswerSide | null; typed: string; setTyped: (s: string) => void
+  card: ReviewCard; step: number; phase: Phase; answer: AnswerSide | null; typed: string; setTyped: (s: string) => void
   typedPinyin: string; setTypedPinyin: (s: string) => void
   inputRef: React.RefObject<HTMLInputElement | null>; pad: React.RefObject<DrawPadHandle | null>; onQuiz: (r: QuizResult) => void
   gifRef: React.RefObject<GifHandle | null>; autoplayGif: boolean; loopGif: boolean; onPlayAudio: () => void; extra?: React.ReactNode
@@ -353,7 +402,16 @@ function CardView({
   const shown = phase === 'revealed' && answer ? answer : null // the answer side, once it has arrived
   const it = shown?.item
   const readOnly = phase !== 'prompt'
+  const pinyinRef = useRef<HTMLInputElement>(null)
+  const twoFields = TWO_FIELDS.has(card.kind)
 
+  /** Two-field cards: Tab and Shift+Tab move between the two fields only (Enter reveals, as everywhere). */
+  const trapTab = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!twoFields || e.key !== 'Tab') return
+    e.preventDefault()
+    const other = e.currentTarget === inputRef.current ? pinyinRef.current : inputRef.current
+    other?.focus()
+  }
   const field = (label: string, placeholder: string, optional = true,
                  value = typed, onChange = setTyped, ref: React.RefObject<HTMLInputElement | null> | null = inputRef, pinyin = false) => (
     <div className="answer-field">
@@ -362,14 +420,31 @@ function CardView({
         {optional && <span className="muted tiny">Optional</span>}
       </div>
       <input ref={ref ?? undefined} className="answer-input" value={value} placeholder={placeholder} readOnly={readOnly}
-             onChange={(e) => (pinyin ? pinyinChange(e, onChange) : onChange(e.target.value))}
+             onChange={(e) => (pinyin ? pinyinChange(e, onChange) : onChange(e.target.value))} onKeyDown={trapTab}
              autoComplete="off" spellCheck={false} aria-label={label} />
     </div>
   )
-  // the writing area stays after the reveal (what you wrote, next to the answer); the quiz stops taking strokes
+  /** The answer side of a two-field card: what was typed, under the correct keyword (or meaning) and pinyin. */
+  const typedLines = (label: string, correct: React.ReactNode, mine: string, correctPinyin: string) => (
+    <dl className="typed-compare" aria-label="What you typed">
+      {[[label, correct, mine], ['Pinyin', correctPinyin, typedPinyin]].map(([l, c, m]) => (
+        <div key={String(l)} className="tc-row">
+          <dt className="field-label">{l}</dt>
+          <dd className="tc-correct">{c}</dd>
+          <dd className="tc-typed">
+            <span className="muted">You typed </span>
+            {String(m).trim() ? <b>{String(m).trim()}</b> : <span className="muted">nothing</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
+  // the writing area stays after the reveal (what you wrote, next to the answer); the quiz stops taking strokes.
+  // Keyed by card and session step: a card shown again (a learning step) starts with a fresh quiz and message.
+  const workKey = `${card.card_id}-${step}`
   const writing = (size: number) => (
     <div className={readOnly ? 'writing frozen' : 'writing'}>
-      {card.quiz ? <WritingQuiz cardId={card.card_id} size={size} onChange={onQuiz} /> : <DrawPad ref={pad} size={size} />}
+      {card.quiz ? <WritingQuiz key={workKey} cardId={card.card_id} size={size} onChange={onQuiz} /> : <DrawPad key={workKey} ref={pad} size={size} />}
     </div>
   )
   const slot = (glyph: string | null, before: 'empty' | 'static') => (
@@ -431,10 +506,10 @@ function CardView({
                   title={it ? { text: it.meaning, tooltip: it.meaning } : { text: 'Meaning', hint: true }}
                   sub={it ? { text: it.pinyin } : { text: 'Pinyin', hint: true }} />
     )
-    body = (
+    body = shown ? typedLines('Meaning', it.meaning, typed, it.pinyin) : (
       <div className="answer-pair">
         {field('Meaning', 'Meaning…')}
-        {field('Pinyin', 'Pinyin… (jiao4 → jiào)', true, typedPinyin, setTypedPinyin, null, true)}
+        {field('Pinyin', 'Pinyin… (jiao4 → jiào)', true, typedPinyin, setTypedPinyin, pinyinRef, true)}
       </div>
     )
     if (shown) answerBody = (
@@ -453,10 +528,10 @@ function CardView({
                   title={it ? { text: it.keyword, tooltip: it.keyword } : { text: 'Keyword', hint: true }}
                   sub={it ? { text: pinyinLine(it.pinyin) } : { text: 'Pinyin', hint: true }} />
     )
-    body = (
+    body = shown ? typedLines('Keyword', it.keyword, typed, it.pinyin) : (
       <div className="answer-pair">
         {field('Keyword', 'Keyword…')}
-        {field('Pinyin', 'Pinyin… (jiao4 → jiào)', true, typedPinyin, setTypedPinyin, null, true)}
+        {field('Pinyin', 'Pinyin… (jiao4 → jiào)', true, typedPinyin, setTypedPinyin, pinyinRef, true)}
       </div>
     )
   } else {

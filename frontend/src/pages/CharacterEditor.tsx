@@ -360,13 +360,15 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
                 <EntityPicker type="place" value={place} onChange={(m) => { touched('place'); setPlace(m) }} invalid={invalid('place')} level={form.level} />
               </div>
             </div>
-            {place && form.tone && spot && (
-              <div className="spot-preview">
-                {spot.named
-                  ? <>{L.t('spot')}: <b>{spot.name}</b> ({toneName(spot.tone)}) · <a href={`#/places/${place.id}`}>edit</a></>
-                  : <SpotNamer label={`${L.t('spot')} for ${toneName(spot.tone)} in ${place.key} has no name yet`} onSave={nameSpot} />}
-              </div>
-            )}
+            {/* always there, at a reserved height: picking a place or a tone never moves the form */}
+            <div className="spot-preview" aria-live="polite">
+              {place && form.tone && spot && (spot.named
+                ? <>
+                    <span className="spot-line" title={`${spot.name} (${toneName(spot.tone)})`}>{L.t('spot')}: <b>{spot.name}</b> ({toneName(spot.tone)})</span>
+                    <span className="spot-edit">· <a href={`#/places/${place.id}`}>edit</a></span>
+                  </>
+                : <SpotNamer label={`${L.t('spot')} for ${toneName(spot.tone)} in ${place.key} has no name yet`} onSave={nameSpot} />)}
+            </div>
             <div className={`stack-label ${invalid('objects') ? 'invalid' : ''}`}>{L.t('objects')}
               <ObjectTokens value={objects} onChange={setObjects} invalid={invalid('objects')} level={form.level} />
             </div>

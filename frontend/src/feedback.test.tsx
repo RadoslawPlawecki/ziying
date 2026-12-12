@@ -23,14 +23,14 @@ describe('activity', () => {
     ]
     render(<SettingsProvider initial={SETTINGS}><Heatmap days={days} /></SettingsProvider>)
     expect(screen.getByText(/Today: 6 points · 2 reviews/)).toBeTruthy()
-    const day = screen.getByRole('button', { name: /4 Dec 2026: 7 points · 3 reviews/ })
+    const day = screen.getByRole('button', { name: /4 December 2026: 7 points · 3 reviews/ })
     fireEvent.click(day)
     expect(document.querySelector('.heat-readout')?.textContent).toContain('7 points · 3 reviews')
     // the totals moved into the numbers beside the heatmap (each: label, then value)
     const stats = document.querySelector('.activity-stats')?.textContent ?? ''
     expect(stats).toContain('reviews in 16 weeks · 13 points')
     expect(stats).toContain('longest streak–') // not given here
-    expect(stats).toContain('points on the best day, 4 Dec7')
+    expect(stats).toContain('points on the best day, 4 December7')
   })
 
   it('shows recall and the typical answer time of the last 30 days', () => {

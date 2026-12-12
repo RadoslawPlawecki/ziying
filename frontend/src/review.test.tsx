@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SettingsResponse } from './api'
 import { Sidebar } from './App'
 import CardsNav from './components/CardsNav'
-import ReviewPage, { typedAnswer } from './pages/Review'
+import ReviewPage, { typedPayload } from './pages/Review'
 import { DEFAULT_LABELS, SettingsProvider } from './settings'
 
 function settings(over: Record<string, unknown> = {}, labels: Record<string, string> = {}): SettingsResponse {
@@ -11,7 +11,7 @@ function settings(over: Record<string, unknown> = {}, labels: Record<string, str
     settings: {
       scheduler: { name: 'sm2-steps', params: {} }, new_per_day: 10, new_words_per_day: 5, word_unlock: 'introduced', introduce_lowest_level_first: true,
       guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus', ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', day_start_hour: 4,
-      mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false,
+      mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false, rating_sounds: false, rating_sound_volume: 40,
       quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, ...over,
     },
     category_labels: { male: 'Male', female: 'Female', fictional: 'Fictional', custom: 'Custom' },
@@ -79,7 +79,7 @@ describe('review playback', () => {
     await waitFor(() => expect(document.querySelector('.glyph-slot .gif-tile')?.getAttribute('data-autoplay')).toBe('true'))
     expect(screen.queryByText('土')).toBeNull()
     expect(document.querySelectorAll('.glyph-slot')).toHaveLength(1)
-    expect(screen.getByText('Soil').closest('.char-header')).not.toBeNull()
+    expect(screen.getAllByText('Soil')[0].closest('.char-header')).not.toBeNull()
     // P replays the audio
     fireEvent.keyDown(window, { key: 'p' })
     expect(play).toHaveBeenCalledTimes(2)
@@ -111,27 +111,63 @@ describe('review playback', () => {
     }
   })
 
-  it('scene_read has separate keyword and pinyin fields, logged together', async () => {
+  it('scene_read: Tab and Shift+Tab stay in the keyword and pinyin fields', async () => {
     await startReview()
     const keyword = screen.getByLabelText('Keyword') as HTMLInputElement
     const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
     expect(document.activeElement).toBe(keyword)
-    fireEvent.change(keyword, { target: { value: ' soil ' } })
-    fireEvent.change(pinyin, { target: { value: 'tǔ' } })
-    fireEvent.keyDown(pinyin, { key: 'Enter' }) // Enter in either field shows the answer
-    expect(pinyin.readOnly).toBe(true)
-    await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
-    expect(posted.filter((p) => p.url.endsWith('/answer')).map((p) => (p.body as { typed_answer: string }).typed_answer)).toEqual(['soil · tǔ'])
+    fireEvent.keyDown(keyword, { key: 'Tab' })
+    expect(document.activeElement).toBe(pinyin)
+    fireEvent.keyDown(pinyin, { key: 'Tab' }) // never into the page: back to the keyword
+    expect(document.activeElement).toBe(keyword)
+    fireEvent.keyDown(keyword, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(pinyin)
+    fireEvent.keyDown(pinyin, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(keyword)
   })
 
-  it('formats the typed answer: two parts for scene_read, a dash for the empty one', () => {
-    expect(typedAnswer('scene_read', 'soil', 'tǔ')).toBe('soil · tǔ')
-    expect(typedAnswer('scene_read', '', 'tu3')).toBe('— · tu3')
-    expect(typedAnswer('scene_read', 'soil', ' ')).toBe('soil · —')
-    expect(typedAnswer('scene_read', ' ', '')).toBeNull()
-    expect(typedAnswer('word_read', 'half', '')).toBe('half · —')
-    expect(typedAnswer('guest', ' Chaplin ', 'ignored')).toBe('Chaplin')
-    expect(typedAnswer('guest', '', '')).toBeNull()
+  it('scene_read: the pinyin field turns tone numbers into marks and stays editable', async () => {
+    await startReview()
+    const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
+    for (const [typed, shown] of [['lv4', 'lǜ'], ['ni3', 'nǐ'], ['ma5', 'ma'], ['tu3', 'tǔ']]) {
+      fireEvent.change(pinyin, { target: { value: typed } })
+      expect(pinyin.value).toBe(shown)
+    }
+    fireEvent.change(pinyin, { target: { value: 'tǔ x' } }) // still editable after the conversion
+    expect(pinyin.value).toBe('tǔ x')
+    expect(pinyin.readOnly).toBe(false)
+  })
+
+  it('scene_read: Enter reveals; the answer shows what was typed; keyword and pinyin are logged apart', async () => {
+    await startReview()
+    const keyword = screen.getByLabelText('Keyword') as HTMLInputElement
+    const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
+    fireEvent.change(keyword, { target: { value: ' soil ' } })
+    fireEvent.change(pinyin, { target: { value: 'tu3' } })
+    fireEvent.keyDown(pinyin, { key: 'Enter' }) // Enter in either field shows the answer
+    const lines = await screen.findByLabelText('What you typed')
+    const rows = [...lines.querySelectorAll('.tc-row')].map((r) => r.textContent)
+    expect(rows).toEqual(['KeywordSoilYou typed soil', 'PinyintǔYou typed tǔ'])
+    await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
+    const body = posted.find((p) => p.url.endsWith('/answer'))!.body as Record<string, unknown>
+    expect(body).toMatchObject({ rating: 3, typed_keyword: 'soil', typed_pinyin: 'tǔ' })
+    expect(body).not.toHaveProperty('typed_answer')
+  })
+
+  it('an empty field shows as "nothing" on the answer side', async () => {
+    await startReview()
+    fireEvent.change(screen.getByLabelText('Pinyin'), { target: { value: 'tǔ' } })
+    fireEvent.keyDown(window, { key: 'Enter' })
+    const lines = await screen.findByLabelText('What you typed')
+    expect(lines.querySelector('.tc-row')!.textContent).toBe('KeywordSoilYou typed nothing')
+  })
+
+  it('builds the logged answer: two columns for two-field cards, typed_answer for the others', () => {
+    expect(typedPayload('scene_read', ' soil ', 'tǔ')).toEqual({ typed_keyword: 'soil', typed_pinyin: 'tǔ' })
+    expect(typedPayload('scene_read', '', ' ')).toEqual({ typed_keyword: null, typed_pinyin: null })
+    expect(typedPayload('word_read', 'half', '')).toEqual({ typed_keyword: 'half', typed_pinyin: null })
+    expect(typedPayload('guest', ' Chaplin ', 'ignored')).toEqual({ typed_answer: 'Chaplin' })
+    expect(typedPayload('guest', '', '')).toEqual({ typed_answer: null })
   })
 
   it('with the playback settings off nothing autoplays', async () => {
@@ -202,14 +238,33 @@ describe('word cards', () => {
     expect(screen.getByLabelText('Pinyin')).toBeTruthy()
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     fireEvent.keyDown(window, { key: 'Enter' })
-    expect(await screen.findByText('Population')).toBeTruthy()
-    expect(screen.getByText('rénkǒu')).toBeTruthy()
+    // in the header and, as the correct answer, next to what was typed
+    expect((await screen.findAllByText('Population')).length).toBe(2)
+    expect(screen.getAllByText('rénkǒu').length).toBe(2)
     expect(screen.getByText('Person').closest('a')?.getAttribute('href')).toBe('#/characters/5')
     expect(screen.getByText('Create character card').closest('a')?.getAttribute('href')).toBe('#/characters/new?hanzi=%E5%8F%A3')
     expect(document.querySelector('audio, .audio-btn, [aria-label*="audio" i]')).toBeNull()
     expect(document.body.textContent).not.toContain('P audio')
     fireEvent.keyDown(window, { key: 'p' })
     expect(play).not.toHaveBeenCalled()
+  })
+  it('meaning and pinyin work like keyword and pinyin: Tab stays in them, both are logged apart', async () => {
+    render(<SettingsProvider initial={settings()}><ReviewPage params={new URLSearchParams('mode=due')} /></SettingsProvider>)
+    await screen.findByText('人口')
+    const meaning = screen.getByLabelText('Meaning') as HTMLInputElement
+    const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
+    meaning.focus()
+    fireEvent.keyDown(meaning, { key: 'Tab' })
+    expect(document.activeElement).toBe(pinyin)
+    fireEvent.keyDown(pinyin, { key: 'Tab' })
+    expect(document.activeElement).toBe(meaning)
+    fireEvent.change(meaning, { target: { value: 'population' } })
+    fireEvent.change(pinyin, { target: { value: 'ren2kou3' } })
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    fireEvent.keyDown(meaning, { key: 'Enter' })
+    await screen.findByLabelText('What you typed')
+    await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
+    expect(posted.find((p) => p.url.endsWith('/answer'))!.body).toMatchObject({ typed_keyword: 'population', typed_pinyin: 'rénkǒu' })
   })
 })
 

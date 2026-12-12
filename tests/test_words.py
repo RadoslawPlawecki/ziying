@@ -329,7 +329,7 @@ def test_a_v02_database_with_history_migrates_without_changing_anything(loaded):
     cli.prepare_database()
     assert list((client.home / "backups").glob("*pre-upgrade*"))
     with closing(sqlite3.connect(path)) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 7
+        assert c.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 8
         assert c.execute(f"SELECT {CARD_STATE} FROM card ORDER BY id").fetchall() == before_cards
         assert c.execute("SELECT * FROM review_log ORDER BY id").fetchall() == before_logs
         assert {"word", "word_char"} <= {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}

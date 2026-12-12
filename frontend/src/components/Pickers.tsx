@@ -122,8 +122,10 @@ export function EntityPicker({
     <div className="combo">
       {value && !open ? (
         <div className="combo-picked">
-          <button type="button" className="btn small ghost picked" aria-label={`${label}: ${value.label}. Change`} onClick={() => setOpen(true)}>
-                        <MatchLabel m={value} />
+          {/* one line at a fixed height: a long name is cut with an ellipsis, the whole label is in the tooltip */}
+          <button type="button" className="btn small ghost picked" aria-label={`${label}: ${value.label}. Change`} title={value.label}
+                  onClick={() => setOpen(true)}>
+            <span className="picked-text"><MatchLabel m={value} /></span>
           </button>
           <button type="button" className="btn ghost icon-btn" aria-label={`Remove ${L.lc(type)}`} onClick={() => onChange(null)}><Icon name="close" /></button>
         </div>
@@ -249,12 +251,32 @@ function useCreate(type: LookupType, onCreated: Created) {
 
 const looksLikeKey = (s: string) => /^[a-zü]{1,3}-$|^-[a-zü]{1,5}$/i.test(s)
 
-export function CategorySelect({ value, onChange, id, className, label }: {
-  value: Category | ''; onChange: (c: Category | '') => void; id?: string; className?: string; label?: string
+/** The four guest categories as choice chips (one radio group): the selected one is marked with the theme's
+ *  accent-soft background and accent border. Arrow keys move between them, as in any radio group. */
+export function CategoryChips({ value, onChange, label = 'Category', invalid }: {
+  value: Category | ''; onChange: (c: Category) => void; label?: string; invalid?: boolean
+}) {
+  const { categoryLabel } = useSettings()
+  const name = useId()
+  return (
+    <div className={`chip-choice${invalid ? ' invalid' : ''}`} role="radiogroup" aria-label={label}>
+      {CATEGORIES.map((c) => (
+        <label key={c} className={value === c ? 'chip-opt on' : 'chip-opt'}>
+          <input type="radio" name={name} value={c} checked={value === c} onChange={() => onChange(c)} />
+          <span>{categoryLabel(c)}</span>
+        </label>
+      ))}
+    </div>
+  )
+}
+
+export function CategorySelect({ value, onChange, id, className, label, invalid }: {
+  value: Category | ''; onChange: (c: Category | '') => void; id?: string; className?: string; label?: string; invalid?: boolean
 }) {
   const { categoryLabel } = useSettings()
   return (
-    <select id={id} className={className} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Category | '')} required>
+    <select id={id} className={className} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Category | '')} required
+            aria-invalid={invalid || undefined}>
       <option value="" disabled>Choose…</option>
       {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
     </select>
@@ -287,7 +309,7 @@ export function CreateGuestDialog({ text, level: startLevel, onClose, onCreated 
       <form className="mini-form" onSubmit={(e) => { e.preventDefault(); create({ initial, name, category, level: levelValue(level) }) }}>
         <label>Initial<input autoFocus value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="f-" required /></label>
         <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
-        <label>Category<CategorySelect value={category} onChange={setCategory} /></label>
+        <div className="stack-label">Category<CategoryChips value={category} onChange={setCategory} /></div>
         <LevelField value={level} onChange={setLevel} />
         {err && <p className="error">{err}</p>}
         <div className="row-end">

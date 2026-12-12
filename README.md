@@ -84,6 +84,10 @@ editor, they get the character's level, which you can change in the same form; l
 takes the lowest level of the characters that use it.
 
 Characters, guests, places and objects share one **Cards** entry in the sidebar, with a tab for each.
+Guests, places, objects and words can also be added from the **add row** above their list: `Enter` adds,
+the row empties (level included) and the cursor goes back to its first field, the new row is highlighted
+and scrolled into view, and a message offers **Undo** for 5 seconds (for a place also **Open**). A problem
+is shown under the field that caused it, and what you typed stays.
 To stop reviewing an item, use **Suspend from review** (its cards and history stay; *Unsuspend* brings it
 back). Deleting is in the ⋯ menu and asks you to type the item's hanzi, initial, final or glyph.
 
@@ -104,6 +108,13 @@ created), and the level of the last character you saved. Filled-in fields are ma
 **Filters.** Characters can be filtered by level, tone, guest, place, object, status (new, learning, in
 review, mastered, suspended, needs attention) and missing audio or GIF; the filters stay in the address.
 Guests, places and objects have search, level, status and "used by characters" filters of their own.
+Every list, and the Levels view, sorts by **level ↑ or ↓** (the *Sort* menu or a click on the Level column
+header), keeping the lesson order within a level; each list remembers its choice. Guests, places and objects
+follow the lesson order of the first character that uses them, unused ones last.
+
+**A place's spots** are shown read-only. **Edit spots** turns all five into fields; **Save spots** (`Ctrl+Enter`)
+stores them together, **Cancel** (`Esc`) drops the changes. Nothing is saved on its own: while there are
+unsaved changes the page says so and asks before you leave it.
 
 **Needs attention** lists incomplete items with a small form for exactly what each one misses (a category,
 a meaning, a spot name…), so they can be completed in place; their cards come back at once.
@@ -111,7 +122,9 @@ a meaning, a spot name…), so they can be completed in place; their cards come 
 ## Words
 
 A **word** is two or more hanzi, e.g. 人口. Words live in **Cards → Words**: a list (word, pinyin, meaning,
-level, characters, status, due date) with search and filters for level, status and "has missing characters".
+level, characters, status, due date) with search and filters for level, status and "has missing characters",
+and an add row (word, pinyin, meaning, level) that fills pinyin and meaning from the dictionary when the word
+has one entry. **New word** opens the full editor.
 Each word has one card, **Word review**, with its own schedule.
 
 **Required:** the word (2+ hanzi, hanzi only), pinyin with tone marks (tone numbers are accepted and stored as
@@ -153,6 +166,11 @@ Each card has its **own schedule**, even within one character.
 | Scene · write | the keyword | the same |
 | Word review | the word | meaning, pinyin, its characters (hanzi + keyword, or "Create character card"), notes |
 
+**Scene · read and word cards** have two fields, *Keyword* (for a word: *Meaning*) and *Pinyin*; `Tab` and
+`Shift+Tab` move between them, `Enter` reveals, and tone numbers turn into marks as you type (`ming2` → `míng`,
+`lv4` → `lǜ`). The answer side shows each correct value with what you typed beside it, and the review log keeps
+both typed fields.
+
 Prompts never contain audio or the GIF. **Revealing the answer** plays the audio and starts the stroke GIF
 next to the hanzi (Settings: *Play audio when the answer is shown*, *Play stroke GIF when the answer is
 shown*, *Loop the GIF*, on by default). Rating stops them.
@@ -161,6 +179,22 @@ shown*, *Loop the GIF*, on by default). Rating stops them.
 Hanzi Writer quiz that checks stroke order and direction. It never rates the card: it highlights a
 suggested rating (default: 0 corrections → Good, 1–2 → Too hard, more or answer shown early → Incorrect;
 thresholds in Settings) and stores the number of corrections in the review log.
+
+**Two phases.** A session shows the cards that are due first (**Reviews · 12 of 31**), then the new ones
+(**New cards · 3 of 10**). Between them a short screen says how many cards and minutes the reviews took:
+`Enter` starts the new cards, `Esc` finishes the session. With nothing due a session starts with the new
+cards; with no new cards it ends after the reviews. Cards that fall due during the new cards wait for the next
+session. The summary shows the ratings of the whole session, a small table with each phase's ratings, cards,
+recall, time and points, and lists every card rated **Incorrect**
+(most often missed first), with links to edit it and to see its history.
+
+**Too easy after Incorrect.** A card rated Incorrect cannot be rated Too easy again in the same session:
+the button is greyed out, `4` does nothing, and the server refuses it. Undoing the Incorrect lifts this.
+
+**Rating sounds.** Each rating plays a short, quiet tone made in the browser (no sound files): a low falling
+pair for Incorrect, then low, middle and high for Too hard, Good and Too easy. The character's audio stops
+first, and nothing plays while the window is hidden. Settings → Sound: *Rating sounds* On/Off (on by default)
+and the volume (40% by default).
 
 **Keyboard:** type → `Enter` reveals → `1` Incorrect, `2` Too hard, `3` Good, `4` Too easy (`Enter` = Good).
 Also `P` replays the audio, `Space` restarts the stroke GIF, `E` edits in place, `Ctrl+Z` undoes the last
@@ -179,7 +213,7 @@ object → scene read → scene write → word; by default only from the lowest 
 Nothing distracts during a review except the progress bar. The dashboard shows a **daily goal** ring
 (default 50 reviews), the **streak** of study days on which the goal was met, **mastered characters**
 (every card in review with an interval of at least 21 days; total, this week, per level), a 16-week
-**activity heatmap** of points per day (hover or click a day for its points and reviews) and **milestones** (100/250/500/1000 mastered, 7/30/100-day streaks, a level fully
+**activity heatmap** of points per day (one column per week, Monday to Sunday) (hover or click a day for its points and reviews) and **milestones** (100/250/500/1000 mastered, 7/30/100-day streaks, a level fully
 mastered, 100/250/500 words learned), each shown once after a session and listed on the dashboard.
 **Words learned** counts word cards in review with an interval of at least the mastered threshold; word
 reviews count towards the daily goal like any other review.
@@ -326,6 +360,7 @@ npm run build                    # rebuilds src/ziying/static/ (needs Node 20.19
 npm run fonts                    # copies the bundled fonts from their @fontsource packages
 npm run screenshots -- <url> <dir> [font ...]   # every theme and version, against a scratch copy
 npm run screenshots:patterns -- <url> <dir>    # patterns On/Off in every variant + contrast check (empty scratch folder)
+npm run screenshots:v05 -- <url> <dir>         # sessions, summaries, add rows, spots, heatmap (empty scratch folder)
 ```
 
 Font files are allowed only in `frontend/src/assets/fonts/`, each with its licence; the repository scan

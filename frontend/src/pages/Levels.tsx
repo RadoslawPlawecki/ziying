@@ -3,6 +3,7 @@ import { rowToggle } from '../components/Groups'
 import { api, KINDS, type CardCounts, type LevelRow } from '../api'
 import EmptyState from '../components/EmptyState'
 import Icon from '../components/Icon'
+import { LevelHeader, LevelSortSelect, useLevelSort } from '../components/ListTools'
 import { formatNumber, plural } from '../format'
 import { useLabels } from '../settings'
 import { ScopePicker, startReview } from './Dashboard'
@@ -17,6 +18,7 @@ export default function LevelsPage() {
   const [rows, setRows] = useState<LevelRow[] | null>(null)
   const [err, setErr] = useState('')
   const [closed, setClosed] = useState<Set<number>>(new Set())
+  const [sort, setSort, toggleSort] = useLevelSort('levels')
   const load = useCallback(() => { api.get<LevelRow[]>('/api/levels').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
 
@@ -42,6 +44,7 @@ export default function LevelsPage() {
       ) : (
         <>
           <div className="toolbar">
+            <LevelSortSelect value={sort} onChange={setSort} />
             <button className="btn small ghost" onClick={() => setClosed(allClosed ? new Set() : new Set(rows.map((r) => r.number)))}>
               {allClosed ? 'Show card types' : 'Hide card types'}
             </button>
@@ -53,11 +56,11 @@ export default function LevelsPage() {
               </colgroup>
               <thead>
                 <tr>
-                  <th>Level</th><th className="num">Characters</th><th className="num">Cards</th><th>Progress</th>
+                  <LevelHeader dir={sort} onToggle={toggleSort} /><th className="num">Characters</th><th className="num">Cards</th><th>Progress</th>
                   <th className="num">Due today</th><th><span className="sr-only">Review</span></th>
                 </tr>
               </thead>
-              {rows.map((r) => {
+              {(sort === 'asc' ? rows : [...rows].reverse()).map((r) => {
                 const open = !closed.has(r.number)
                 const kinds = KINDS.filter((k) => r.by_kind[k])
                 return (

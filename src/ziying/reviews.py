@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from . import labels as labels_mod
-from .content import LEVEL_SQL, answer_payload, card_label, card_level, iso, prompt_payload, ready_sql
+from .content import LEVEL_SQL, answer_payload, card_label, card_level, card_parts, iso, prompt_payload, ready_sql
 from .db import Tx
 from .scheduler import CardState, Rating, ReviewContext, make_scheduler
 from .settings import get_settings, scheduler_from_settings
@@ -147,7 +147,13 @@ def today_counts(conn: sqlite3.Connection, settings: dict[str, Any], now: dateti
     return {"new_done": cards, "new_done_cards": cards, "new_done_words": words, "reviews_done": reviews_done}
 
 
-def queue_counts(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str, Any], now: datetime) -> dict[str, int]:
+PHASES = ("reviews", "new")
+
+
+def queue_counts(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str, Any], now: datetime,
+                 phase: str | None = None) -> dict[str, int]:
+    """Cards left: learning, due reviews and new cards for today. A session phase narrows it: 'reviews' has
+    no new cards, 'new' no due reviews (cards in learning count in both)."""
     where, args = _filter_sql(flt, settings)
     mode = flt.get("mode", "due")
     now_s = iso(now)
@@ -158,24 +164,25 @@ def queue_counts(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[s
         f"SELECT COUNT(*) FROM card c WHERE {where} AND c.state IN ('learning','relearning')", args
     ).fetchone()[0]
     review = 0
-    if mode in ("due", "overdue"):
+    if mode in ("due", "overdue") and phase != "new":
         cutoff = today if mode == "overdue" else now_s
         op = "<" if mode == "overdue" else "<="
         review = conn.execute(
             f"SELECT COUNT(*) FROM card c WHERE {where} AND c.state = 'review' AND c.due_at {op} ?", (*args, cutoff)
         ).fetchone()[0]
     new, new_words = 0, 0
-    if mode in ("due", "new"):
+    if mode in ("due", "new") and phase != "reviews":
         left = new_left(conn, where, args, settings, now)
         new, new_words = left["cards"] + left["words"], left["words"]
     return {"learning": learning, "review": review, "new": new, "new_words": new_words}
 
 
-def next_card(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str, Any], now: datetime) -> sqlite3.Row | None:
+def next_card(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str, Any], now: datetime,
+              phase: str | None = None) -> sqlite3.Row | None:
     where, args = _filter_sql(flt, settings)
     mode = flt.get("mode", "due")
     now_s = iso(now)
-    counts = queue_counts(conn, flt, settings, now)
+    counts = queue_counts(conn, flt, settings, now, phase)
 
     # 1. learning / relearning cards that are due
     row = conn.execute(
@@ -245,8 +252,27 @@ def quiz_glyph(conn: sqlite3.Connection, card: sqlite3.Row) -> str | None:
     return None
 
 
-def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """A card for the prompt side: no answer, no audio or GIF URL (see answer_view)."""
+TOO_EASY_BLOCKED = "Not available after Incorrect in this session"
+
+
+class RatingNotAllowed(ValueError):
+    """A rating the session rules forbid (Too easy for a card rated Incorrect earlier in the same session)."""
+
+
+def too_easy_blocked(conn: sqlite3.Connection, session_id: int | None, card_id: int) -> bool:
+    """Too easy is not offered for a card rated Incorrect earlier in the same session: it was just forgotten."""
+    if session_id is None:
+        return False
+    return conn.execute(
+        "SELECT 1 FROM review_log WHERE session_id = ? AND card_id = ? AND rating = ? LIMIT 1",
+        (session_id, card_id, int(Rating.INCORRECT)),
+    ).fetchone() is not None
+
+
+def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, Any], now: datetime,
+              session_id: int | None = None) -> dict[str, Any]:
+    """A card for the prompt side: no answer, no audio or GIF URL (see answer_view). Within a session, a
+    button the session rules switch off carries disabled + reason."""
     from . import resources
 
     sched = scheduler_from_settings(settings)
@@ -254,6 +280,7 @@ def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, A
     pv = sched.preview(st, make_ctx(settings, now, card["id"]))
     lab = labels_mod.effective(settings)
     glyph = quiz_glyph(conn, card)
+    blocked = too_easy_blocked(conn, session_id, card["id"])
     return {
         "card_id": card["id"],
         "kind": card["kind"],
@@ -264,7 +291,8 @@ def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, A
         "quiz": bool(glyph and resources.stroke_file(glyph)),
         "buttons": [
             {"rating": int(r), "label": lab[f"rating_{int(r)}"], "interval": format_interval(pv[r], now),
-             "days": pv[r].interval_days}
+             "days": pv[r].interval_days,
+             **({"disabled": True, "reason": TOO_EASY_BLOCKED} if blocked and r == Rating.TOO_EASY else {})}
             for r in Rating
         ],
         "reps": card["reps"],
@@ -289,27 +317,38 @@ def answer(
     typed_answer: str | None = None,
     think_ms: int | None = None,
     quiz_mistakes: int | None = None,
+    typed_keyword: str | None = None,
+    typed_pinyin: str | None = None,
 ) -> dict[str, Any]:
+    """Rate a card. Raises RatingNotAllowed for Too easy on a card rated Incorrect earlier in the session."""
     settings = get_settings(conn)
     sched = scheduler_from_settings(settings)
     rating = Rating(int(rating))
+    clean = lambda v: (str(v).strip() or None) if v is not None else None  # noqa: E731
     with Tx(conn):
         row = conn.execute("SELECT * FROM card WHERE id = ?", (card_id,)).fetchone()
         if row is None:
             raise KeyError(card_id)
+        if rating == Rating.TOO_EASY and too_easy_blocked(conn, session_id, card_id):
+            raise RatingNotAllowed("Too easy is not available for this card: it was rated Incorrect earlier in this session")
+        phase = None
+        if session_id is not None:
+            s = conn.execute("SELECT phase FROM session WHERE id = ?", (session_id,)).fetchone()
+            phase = s["phase"] if s else None
         before = row_to_state(row)
         after = sched.apply(before, rating, make_ctx(settings, now, card_id, think_ms))
         conn.execute(
-            "INSERT INTO review_log(card_id, session_id, reviewed_at, rating, typed_answer, think_ms, "
-            "state_before_json, state_after_json, state_before, interval_before, ease_before, "
-            "state_after, interval_after, ease_after, due_after, scheduler, scheduler_version, params_hash, quiz_mistakes) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO review_log(card_id, session_id, reviewed_at, rating, typed_answer, typed_keyword, typed_pinyin, "
+            "think_ms, state_before_json, state_after_json, state_before, interval_before, ease_before, "
+            "state_after, interval_after, ease_after, due_after, scheduler, scheduler_version, params_hash, quiz_mistakes, "
+            "session_phase) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
-                card_id, session_id, iso(now), int(rating), typed_answer or None, think_ms,
+                card_id, session_id, iso(now), int(rating), clean(typed_answer), clean(typed_keyword), clean(typed_pinyin),
+                think_ms,
                 json.dumps(before.to_json()), json.dumps(after.to_json()),
                 before.state, before.interval_days, before.ease,
                 after.state, after.interval_days, after.ease, iso(after.due_at),
-                sched.name, sched.version, sched.params_hash(), quiz_mistakes,
+                sched.name, sched.version, sched.params_hash(), quiz_mistakes, phase,
             ),
         )
         write_state(conn, card_id, after)
@@ -334,6 +373,10 @@ def undo_last(conn: sqlite3.Connection, session_id: int | None = None) -> dict[s
         if before.state == "new":
             conn.execute("UPDATE card SET introduced_at = NULL WHERE id = ?", (log["card_id"],))
         conn.execute("DELETE FROM review_log WHERE id = ?", (log["id"],))
+        if session_id is not None and log["session_phase"] == "reviews":
+            # undoing the last rating of the Reviews phase from the New cards phase (or its transition) goes back
+            conn.execute("UPDATE session SET phase = 'reviews', new_phase_at = NULL WHERE id = ? AND phase = 'new'",
+                         (session_id,))
         refresh_mastery(conn, get_settings(conn), datetime.fromisoformat(log["reviewed_at"]))
     return {"card_id": log["card_id"], "rating": log["rating"]}
 
@@ -378,7 +421,8 @@ def history(conn: sqlite3.Connection, card_id: int) -> list[dict[str, Any]]:
     return [
         dict(r)
         for r in conn.execute(
-            "SELECT id, reviewed_at, rating, typed_answer, think_ms, quiz_mistakes, state_before, interval_before, "
+            "SELECT id, reviewed_at, rating, typed_answer, typed_keyword, typed_pinyin, think_ms, quiz_mistakes, "
+            "session_phase, state_before, interval_before, "
             "ease_before, state_after, interval_after, ease_after, due_after FROM review_log WHERE card_id = ? ORDER BY id",
             (card_id,),
         )
@@ -462,13 +506,14 @@ def streaks(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -
 
 
 def heatmap(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, weeks: int = 16) -> list[dict[str, Any]]:
-    """Reviews per study day for the last `weeks` weeks, oldest first, ending today."""
+    """Reviews per study day, oldest first, from the Monday that starts `weeks` complete calendar weeks (the
+    last one being this week) up to today. The grid fills the rest of this week with empty days."""
     today = _local_study_date(settings, iso(now))
-    first = today - timedelta(days=weeks * 7 - 1)
+    first = today - timedelta(days=today.weekday() + 7 * (weeks - 1))
     since = iso(datetime.combine(first - timedelta(days=1), datetime.min.time()).astimezone())
     per_day = reviews_per_day(conn, settings, since)
     points = points_per_day(conn, settings, since)
-    days = (first + timedelta(days=i) for i in range(weeks * 7))
+    days = (first + timedelta(days=i) for i in range((today - first).days + 1))
     return [{"date": d.isoformat(), "count": per_day.get(d, 0), "points": points.get(d, 0)} for d in days]
 
 
@@ -736,39 +781,69 @@ def save_level(conn: sqlite3.Connection, number: int, data: dict[str, Any]) -> d
     return dict(conn.execute("SELECT * FROM level WHERE number = ?", (number,)).fetchone())
 
 
+def _rating_counts(logs: list[sqlite3.Row]) -> dict[str, int]:
+    counts = {str(int(r)): 0 for r in Rating}
+    for lg in logs:
+        counts[str(lg["rating"])] += 1
+    return counts
+
+
+def _span(start: str | None, end: str | None) -> int:
+    if not start or not end:
+        return 0
+    return max(0, int((datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()))
+
+
 def session_summary(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]:
     s = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
     if s is None:
         raise KeyError(session_id)
     logs = conn.execute("SELECT * FROM review_log WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
-    counts = {str(int(r)): 0 for r in Rating}
-    for lg in logs:
-        counts[str(lg["rating"])] += 1
     seconds = 0
     if logs:
-        start = datetime.fromisoformat(s["started_at"])
-        end = datetime.fromisoformat(s["ended_at"]) if s["ended_at"] else datetime.fromisoformat(logs[-1]["reviewed_at"])
-        seconds = max(0, int((end - start).total_seconds()))
+        seconds = _span(s["started_at"], s["ended_at"] or logs[-1]["reviewed_at"])
     thinks = [lg["think_ms"] for lg in logs if lg["think_ms"] is not None]
-    incorrect_ids = sorted({lg["card_id"] for lg in logs if lg["rating"] == Rating.INCORRECT})
+
+    # each phase on its own: Reviews from the start to its last rating, New cards from the moment it started
+    phases = []
+    for name in PHASES:
+        part = [lg for lg in logs if lg["session_phase"] == name]
+        if not part:
+            continue
+        begin = (s["new_phase_at"] or s["started_at"]) if name == "new" else s["started_at"]
+        phases.append({
+            "phase": name, "reviewed": len(part), "unique_cards": len({lg["card_id"] for lg in part}),
+            "counts": _rating_counts(part), "points": sum(POINTS.get(lg["rating"], 0) for lg in part),
+            "seconds": _span(begin, part[-1]["reviewed_at"]),
+        })
+
+    # cards rated Incorrect: how often, most often first, then in the order they were first missed
+    missed: dict[int, dict[str, Any]] = {}
+    for lg in logs:
+        if lg["rating"] == Rating.INCORRECT:
+            m = missed.setdefault(lg["card_id"], {"count": 0, "first": lg["reviewed_at"]})
+            m["count"] += 1
     incorrect = []
-    for cid in incorrect_ids:
+    for cid, m in sorted(missed.items(), key=lambda kv: (-kv[1]["count"], kv[1]["first"], kv[0])):
         card = conn.execute("SELECT * FROM card WHERE id = ?", (cid,)).fetchone()
         if card:
+            key, name = card_parts(conn, card)
             incorrect.append({
-                "card_id": cid, "kind": card["kind"], "label": card_label(conn, card),
+                "card_id": cid, "kind": card["kind"], "label": card_label(conn, card), "display": key, "name": name,
+                "incorrect_count": m["count"], "first_incorrect_at": m["first"],
                 "character_id": card["character_id"], "guest_id": card["guest_id"], "place_id": card["place_id"],
-                "object_id": card["object_id"],
+                "object_id": card["object_id"], "word_id": card["word_id"],
             })
     return {
         "session_id": session_id,
         "filter": json.loads(s["filter_json"] or "{}"),
         "reviewed": len(logs),
         "unique_cards": len({lg["card_id"] for lg in logs}),
-        "counts": counts,
+        "counts": _rating_counts(logs),
         "points": sum(POINTS.get(lg["rating"], 0) for lg in logs),
         "seconds": seconds,
         "avg_think_seconds": round(sum(thinks) / len(thinks) / 1000, 1) if thinks else None,
+        "phases": phases,
         "incorrect_cards": incorrect,
         "started_at": s["started_at"],
         "ended_at": s["ended_at"],
@@ -776,10 +851,66 @@ def session_summary(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]
 
 
 def start_session(conn: sqlite3.Connection, flt: dict[str, Any], now: datetime) -> int:
+    """A session of mode 'new' has new cards only, so it starts in that phase; the others start with Reviews."""
     clean = {k: flt[k] for k in SCOPE_KEYS if flt.get(k) is not None}
+    new_only = clean.get("mode") == "new"
     return conn.execute(
-        "INSERT INTO session(started_at, filter_json) VALUES (?, ?)", (iso(now), json.dumps(clean))
+        "INSERT INTO session(started_at, filter_json, phase, new_phase_at) VALUES (?, ?, ?, ?)",
+        (iso(now), json.dumps(clean), "new" if new_only else "reviews", iso(now) if new_only else None),
     ).lastrowid
+
+
+def start_new_phase(conn: sqlite3.Connection, session_id: int, now: datetime) -> None:
+    """Move a session on to its New cards phase (from the transition screen). Doing it twice changes nothing."""
+    if conn.execute("SELECT 1 FROM session WHERE id = ?", (session_id,)).fetchone() is None:
+        raise KeyError(session_id)
+    conn.execute("UPDATE session SET phase = 'new', new_phase_at = COALESCE(new_phase_at, ?) WHERE id = ?",
+                 (iso(now), session_id))
+
+
+def session_next(conn: sqlite3.Connection, session_id: int, now: datetime) -> dict[str, Any]:
+    """The next card of a session, in two phases:
+    1. Reviews: cards in learning and due review cards;
+    2. New cards: today's new cards, and the learning steps of those just introduced.
+    When Reviews is over and new cards are left, the answer is a transition (no card): the user chooses to
+    go on (start_new_phase) or to finish. A session without due cards starts in New cards at once; one
+    without new cards ends after Reviews. `progress` counts within the phase: done + left."""
+    s = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
+    if s is None:
+        raise KeyError(session_id)
+    flt = json.loads(s["filter_json"] or "{}")
+    settings = get_settings(conn)
+    phase = s["phase"]
+    done_in = lambda p: conn.execute(  # noqa: E731
+        "SELECT COUNT(*) FROM review_log WHERE session_id = ? AND session_phase = ?", (session_id, p)).fetchone()[0]
+    reviewed = conn.execute("SELECT COUNT(*) FROM review_log WHERE session_id = ?", (session_id,)).fetchone()[0]
+    card = None
+    if phase == "reviews":
+        card = next_card(conn, flt, settings, now, "reviews")
+        if card is None and queue_counts(conn, flt, settings, now, "new")["new"] > 0:
+            if done_in("reviews") == 0:  # nothing was due: straight to the new cards, no transition
+                start_new_phase(conn, session_id, now)
+                phase = "new"
+            else:
+                last = conn.execute("SELECT MAX(reviewed_at) FROM review_log WHERE session_id = ? AND session_phase = 'reviews'",
+                                    (session_id,)).fetchone()[0]
+                return {
+                    "done": False, "card": None, "phase": "reviews", "reviewed": reviewed,
+                    "counts": queue_counts(conn, flt, settings, now),
+                    "progress": {"done": done_in("reviews"), "left": 0},
+                    "transition": {"reviewed": done_in("reviews"), "seconds": _span(s["started_at"], last),
+                                   "new_cards": queue_counts(conn, flt, settings, now, "new")["new"]},
+                }
+    if phase == "new":
+        card = next_card(conn, flt, settings, now, "new")
+    left = queue_counts(conn, flt, settings, now, phase)
+    out = {
+        "done": card is None, "phase": phase, "reviewed": reviewed, "counts": queue_counts(conn, flt, settings, now),
+        "progress": {"done": done_in(phase), "left": left["learning"] + left["review"] + left["new"]},
+    }
+    if card is not None:
+        out["card"] = card_view(conn, card, settings, now, session_id)
+    return out
 
 
 def end_session(conn: sqlite3.Connection, session_id: int, now: datetime) -> list[dict[str, Any]]:

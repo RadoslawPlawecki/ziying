@@ -17,9 +17,10 @@ import re
 import sqlite3
 from pathlib import Path
 
-# user_version of the v0.3 schema. Databases of v0.1 (user_version 1-5) are upgraded by migrate_to_v6(),
-# v0.2 databases (6) by migrate_to_v7(), which adds words.
-SCHEMA_VERSION = 7
+# user_version of the v0.5 schema. Databases of v0.1 (user_version 1-5) are upgraded by migrate_to_v6(),
+# v0.2 databases (6) by migrate_to_v7(), which adds words, and v0.3/v0.4 ones (7) by migrate_to_v8(), which adds
+# the session phases and the typed keyword / pinyin of the review log.
+SCHEMA_VERSION = 8
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 GUEST_CATEGORIES = ("male", "female", "fictional", "custom")
@@ -181,7 +182,9 @@ CREATE TABLE IF NOT EXISTS session (
   id INTEGER PRIMARY KEY,
   started_at TEXT NOT NULL,
   ended_at TEXT,
-  filter_json TEXT NOT NULL DEFAULT '{}'
+  filter_json TEXT NOT NULL DEFAULT '{}',
+  phase TEXT NOT NULL DEFAULT 'reviews',     -- reviews (learning + due cards) | new (new cards); see reviews.py
+  new_phase_at TEXT                          -- when the New cards phase started (NULL: not reached)
 );
 
 CREATE TABLE IF NOT EXISTS review_log (       -- append-only; the source of truth
@@ -190,7 +193,9 @@ CREATE TABLE IF NOT EXISTS review_log (       -- append-only; the source of trut
   session_id INTEGER REFERENCES session(id) ON DELETE SET NULL,
   reviewed_at TEXT NOT NULL,
   rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 4),  -- 1 Incorrect .. 4 Too easy
-  typed_answer TEXT,
+  typed_answer TEXT,                          -- what was typed, for one-field cards
+  typed_keyword TEXT,                         -- scene · read and word · read: the keyword (or meaning) typed
+  typed_pinyin TEXT,                          -- ...and the pinyin typed
   think_ms INTEGER,                           -- prompt shown -> reveal
   state_before_json TEXT NOT NULL,            -- full card state, for undo and audits
   state_after_json TEXT NOT NULL,
@@ -199,7 +204,8 @@ CREATE TABLE IF NOT EXISTS review_log (       -- append-only; the source of trut
   scheduler TEXT NOT NULL,
   scheduler_version TEXT NOT NULL,
   params_hash TEXT NOT NULL,
-  quiz_mistakes INTEGER                       -- writing quiz: corrected strokes (NULL = no quiz)
+  quiz_mistakes INTEGER,                      -- writing quiz: corrected strokes (NULL = no quiz)
+  session_phase TEXT                          -- the session phase it was given in: reviews | new (NULL before v0.5)
 );
 CREATE INDEX IF NOT EXISTS log_card ON review_log(card_id, reviewed_at);
 CREATE INDEX IF NOT EXISTS log_time ON review_log(reviewed_at);
@@ -298,8 +304,10 @@ def init_db(conn: sqlite3.Connection) -> None:
         with Tx(conn):
             if has_content_tables(conn) and version < 6:
                 migrate_to_v6(conn)
-            if has_content_tables(conn) and version < SCHEMA_VERSION:
+            if has_content_tables(conn) and version < 7:
                 migrate_to_v7(conn)
+            if has_content_tables(conn) and version < SCHEMA_VERSION:
+                migrate_to_v8(conn)
             _run_script(conn, SCHEMA)
             backfill(conn)
             from .settings import migrate_appearance
@@ -475,6 +483,24 @@ def migrate_to_v7(conn: sqlite3.Connection) -> None:
     conn.execute(f"INSERT INTO card_v7({cols}) SELECT {cols} FROM card")
     conn.execute("DROP TABLE card")
     conn.execute("ALTER TABLE card_v7 RENAME TO card")
+
+
+# columns added in v0.5: (table, column, definition). Old rows keep NULL (old review rows keep their typed_answer).
+V8_COLUMNS = (
+    ("session", "phase", "TEXT NOT NULL DEFAULT 'reviews'"),
+    ("session", "new_phase_at", "TEXT"),
+    ("review_log", "typed_keyword", "TEXT"),
+    ("review_log", "typed_pinyin", "TEXT"),
+    ("review_log", "session_phase", "TEXT"),
+)
+
+
+def migrate_to_v8(conn: sqlite3.Connection) -> None:
+    """v0.3/v0.4 -> v0.5: new columns only, no rows are rewritten. Sessions of earlier versions end up in
+    the 'reviews' phase, which does not matter once they are over."""
+    for table, column, definition in V8_COLUMNS:
+        if table in tables(conn) and column not in columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def backfill(conn: sqlite3.Connection) -> None:

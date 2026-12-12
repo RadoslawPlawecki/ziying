@@ -3,7 +3,11 @@
    one with showToast(). */
 import { useEffect, useState } from 'react'
 
-export interface ToastMessage { text: string; detail?: string; link?: { label: string; href: string } }
+/** `action`: a button such as Undo (it closes the toast); `ms`: how long it stays (default: the host's). */
+export interface ToastMessage {
+  text: string; detail?: string; link?: { label: string; href: string }
+  action?: { label: string; run: () => void }; ms?: number
+}
 
 const EVENT = 'ziying:toast'
 
@@ -28,7 +32,7 @@ export default function ToastHost({ ms = 7000 }: { ms?: number }) {
   }, [])
   useEffect(() => {
     if (!t || held) return
-    const timer = window.setTimeout(() => setT(null), ms)
+    const timer = window.setTimeout(() => setT(null), t.ms ?? ms)
     return () => window.clearTimeout(timer)
   }, [t, ms, held])
   return (
@@ -41,6 +45,11 @@ export default function ToastHost({ ms = 7000 }: { ms?: number }) {
             {t.detail && <div className="toast-detail">{t.detail}</div>}
           </div>
           {t.link && <a href={t.link.href} onClick={() => setT(null)}>{t.link.label}</a>}
+          {t.action && (
+            <button type="button" className="btn small toast-action" onClick={() => { const run = t.action!.run; setT(null); run() }}>
+              {t.action.label}
+            </button>
+          )}
         </div>
       )}
     </div>

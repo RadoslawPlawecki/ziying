@@ -84,13 +84,19 @@ def post(client, url, body):
     return r.json()
 
 
-def drain(client, sid, rating=3, limit=80):
-    """Answer every card a session serves; return the cards in order."""
+def drain(client, sid, rating=3, limit=80, new_phase=True):
+    """Answer every card a session serves; return the cards in order. At the transition between Reviews and
+    New cards it goes on (new_phase) or stops there."""
     seen = []
     for _ in range(limit):
         n = client.get(f"/api/sessions/{sid}/next").json()
         if n["done"]:
             return seen
+        if n.get("transition"):
+            if not new_phase:
+                return seen
+            post(client, f"/api/sessions/{sid}/phase", {"phase": "new"})
+            continue
         seen.append(n["card"])
         client.post(f"/api/sessions/{sid}/answer", json={"card_id": n["card"]["card_id"], "rating": rating})
     raise AssertionError("session did not finish")

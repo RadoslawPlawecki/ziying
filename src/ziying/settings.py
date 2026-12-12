@@ -31,6 +31,8 @@ DEFAULTS: dict[str, Any] = {
     "autoplay_audio": True,  # play audio when the answer is shown
     "autoplay_gif": True,  # play the stroke GIF when the answer is shown
     "loop_gif": True,  # default: loop; off = play once, then hold the last frame
+    "rating_sounds": True,  # a short synthesised tone when a card is rated
+    "rating_sound_volume": 40,  # its volume, 0-100 %
     "quiz_good_max_mistakes": 0,  # writing quiz: up to this many mistakes suggests Good
     "quiz_hard_max_mistakes": 2,  # ...up to this many suggests Too hard; more (or 'show answer') suggests Incorrect
 }
@@ -45,11 +47,11 @@ CHOICES = {"appearance_mode": MODES, "light_theme": THEMES, "dark_theme": THEMES
            "background_patterns": PATTERNS}
 CATEGORY_NAMES = {"male": "Male", "female": "Female", "fictional": "Fictional"}
 INT_SETTINGS = ("new_per_day", "new_words_per_day", "day_start_hour", "mastered_interval_days",
-                "quiz_good_max_mistakes", "quiz_hard_max_mistakes")
+                "quiz_good_max_mistakes", "quiz_hard_max_mistakes", "rating_sound_volume")
 REMOVED = ("reviews_per_day", "daily_goal")
 log = logging.getLogger(__name__)
 _logged: set[tuple[str, str]] = set()
-BOOL_SETTINGS = ("introduce_lowest_level_first", "autoplay_audio", "autoplay_gif", "loop_gif")
+BOOL_SETTINGS = ("introduce_lowest_level_first", "autoplay_audio", "autoplay_gif", "loop_gif", "rating_sounds")
 
 
 def category_label(settings: dict[str, Any], category: str | None) -> str | None:
@@ -139,6 +141,8 @@ def update_settings(conn: sqlite3.Connection, patch: dict[str, Any]) -> dict[str
             raise ValueError(f"{key} must be a number of at least 0")
     if "day_start_hour" in patch and not 0 <= patch["day_start_hour"] <= 23:
         raise ValueError("day_start_hour must be between 0 and 23")
+    if "rating_sound_volume" in patch and not 0 <= patch["rating_sound_volume"] <= 100:
+        raise ValueError("rating_sound_volume must be between 0 and 100")
     if "mastered_interval_days" in patch and patch["mastered_interval_days"] < 1:
         raise ValueError("mastered_interval_days must be at least 1")
     current = get_settings(conn)

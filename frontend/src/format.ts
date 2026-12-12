@@ -1,5 +1,5 @@
 // Every date, time and number the interface shows goes through this module. The locale is always
-// en-GB, whatever the browser or system language: "6 Dec 2026, 14:05".
+// en-GB, whatever the browser or system language, with full month names: "6 December 2026, 14:05".
 
 export const LOCALE = 'en-GB'
 
@@ -11,19 +11,19 @@ const day = (d: DateLike) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.tes
 
 const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(LOCALE, opts)
 
-/** 6 Dec 2026 */
-export const formatDate = (d: DateLike) => fmt({ day: 'numeric', month: 'short', year: 'numeric' }).format(day(d))
-/** 6 Dec */
-export const formatDayMonth = (d: DateLike) => fmt({ day: 'numeric', month: 'short' }).format(day(d))
-/** Dec */
-export const formatMonthShort = (d: DateLike) => fmt({ month: 'short' }).format(day(d))
+/** 6 December 2026 */
+export const formatDate = (d: DateLike) => fmt({ day: 'numeric', month: 'long', year: 'numeric' }).format(day(d))
+/** 6 December */
+export const formatDayMonth = (d: DateLike) => fmt({ day: 'numeric', month: 'long' }).format(day(d))
+/** December */
+export const formatMonth = (d: DateLike) => fmt({ month: 'long' }).format(day(d))
 /** 6 */
 export const formatDayOfMonth = (d: DateLike) => fmt({ day: 'numeric' }).format(day(d))
 /** Sunday */
 export const formatWeekday = (d: DateLike, style: 'long' | 'short' = 'long') => fmt({ weekday: style }).format(day(d))
 /** 14:05 */
 export const formatTime = (d: DateLike) => fmt({ hour: '2-digit', minute: '2-digit', hour12: false }).format(toDate(d))
-/** 6 Dec 2026, 14:05 */
+/** 6 December 2026, 14:05 */
 export const formatDateTime = (d: DateLike) => `${formatDate(d)}, ${formatTime(d)}`
 
 /** 1,234 · 2.5 */
@@ -37,6 +37,9 @@ export function formatBytes(n: number): string {
   if (n >= 1048576) return `${formatNumber(n / 1048576, 1)} MiB`
   return `${formatNumber(Math.max(1, Math.round(n / 1024)))} KiB`
 }
+
+/** "12 min", "under a minute" (a phase's length on the transition screen) */
+export const formatMinutes = (seconds: number) => (seconds < 60 ? 'under a minute' : `${formatNumber(Math.round(seconds / 60))} min`)
 
 /** 3:07 */
 export const formatDuration = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`

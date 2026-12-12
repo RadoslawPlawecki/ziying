@@ -4,6 +4,7 @@ import { api, type CharacterRow, type Guest, type Obj, type Place } from '../api
 import { navigate } from '../App'
 import EmptyState from '../components/EmptyState'
 import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
+import { LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useLevelSort } from '../components/ListTools'
 import { Modal } from '../components/Pickers'
 import { formatNumber, plural } from '../format'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
@@ -39,6 +40,7 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
   const [objects, setObjects] = useState<Obj[]>([])
   const [bulk, setBulk] = useState(false)
   const [groupBy, setGroupBy] = useState<GroupBy>('level')
+  const [sort, setSort, toggleSort] = useLevelSort('characters')
   const folded = useFolded()
   const [err, setErr] = useState('')
   const set = (k: keyof Filters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
@@ -60,7 +62,9 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
   useEffect(() => { const t = window.setTimeout(load, 150); return () => window.clearTimeout(t) }, [load])
 
   const statusLabel = (st: CharacterRow['status']) => STATUS.find(([k]) => k === st)?.[1] ?? st
-  const groups: Group<CharacterRow>[] = !rows ? [] : groupBy === 'level' ? byLevel(rows, (r) => r.level) : [{ key: 'all', title: '', rows }]
+  const groups: Group<CharacterRow>[] = !rows ? []
+    : groupBy === 'level' ? sortLevelGroups(byLevel(rows, (r) => r.level), sort)
+      : [{ key: 'all', title: '', rows: sortByLevel(rows, (r) => r.level, sort) }]
   return (
     <div className="page">
       <CardsNav current="/characters" />
@@ -119,7 +123,8 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
         </div>
       </div>
       <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'Nothing']]} />
+        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'None']]} />
+        <LevelSortSelect value={sort} onChange={setSort} />
         {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
       </div>
       {err && <p className="error">{err}</p>}
@@ -129,7 +134,7 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
           <table className="data-table clickable">
             <thead>
               <tr>
-                <th>Hanzi</th><th>Keyword</th><th>Pinyin</th><th>Level</th><th>{L.t('guest')}</th><th>{L.t('place')} · {L.t('spot')}</th>
+                <th>Hanzi</th><th>Keyword</th><th>Pinyin</th><LevelHeader dir={sort} onToggle={toggleSort} /><th>{L.t('guest')}</th><th>{L.t('place')} · {L.t('spot')}</th>
                 <th>{L.t('objects')}</th><th>Status</th><th>Audio</th><th>GIF</th>
               </tr>
             </thead>

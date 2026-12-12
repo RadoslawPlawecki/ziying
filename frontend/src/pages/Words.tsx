@@ -7,6 +7,7 @@ import EmptyState from '../components/EmptyState'
 import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
 import { BackLink } from '../components/Icon'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
+import { AddField, LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useAddRow, useHighlight, useLevelSort } from '../components/ListTools'
 import { showToast } from '../components/Toast'
 import { formatDate, plural } from '../format'
 import { pinyinChange } from '../pinyinInput'
@@ -59,8 +60,34 @@ export default function WordsPage() {
   const [groupBy, setGroupBy] = useState<GroupBy>('level')
   const folded = useFolded()
   const [deleting, setDeleting] = useState<Word | null>(null)
+  const [sort, setSort, toggleSort] = useLevelSort('words')
+  const hl = useHighlight(rows !== null)
   const load = useCallback(() => { api.get<Word[]>('/api/content/words').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
+  const add = useAddRow({ text: '', pinyin: '', meaning: '', level: '' }, {
+    toast: (w: Word) => `${L.t('word')} ${w.text} ${w.meaning} added`,
+    link: (w: Word) => ({ label: 'Open', href: `#/words/${w.id}` }),
+    undo: (w: Word) => api.del(`/api/content/words/${w.id}`),
+    onAdded: (w: Word) => { setQ(''); setLevel(''); setStatus(''); setMissingOnly(''); hl.flash(w.id); load() },
+    onUndone: () => load(),
+  })
+  const create = () => add.submit((v) => api.post<Word>('/api/content/words', { ...v, text: v.text.trim(), level: v.level ? Number(v.level) : null }))
+  // like the word editor: a single dictionary entry fills pinyin and meaning, where they are empty or were filled before
+  const autoFilled = useRef<{ pinyin: string; meaning: string }>({ pinyin: '', meaning: '' })
+  useEffect(() => {
+    const text = add.values.text.trim()
+    if ([...text].length < 2) return
+    const t = window.setTimeout(() => {
+      api.get<{ available: boolean; entries: WordDictEntry[] }>(`/api/words/dictionary?text=${encodeURIComponent(text)}`).then((d) => {
+        if (d.entries.length !== 1) return
+        const e = d.entries[0]
+        if (!add.values.pinyin || add.values.pinyin === autoFilled.current.pinyin) add.set('pinyin', e.marked)
+        if (!add.values.meaning || add.values.meaning === autoFilled.current.meaning) add.set('meaning', e.short_gloss)
+        autoFilled.current = { pinyin: e.marked, meaning: e.short_gloss }
+      }).catch(() => {})
+    }, 250)
+    return () => window.clearTimeout(t)
+  }, [add.values.text]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!rows) return <div className="page"><CardsNav current="/words" /><p className={err ? 'error' : 'muted'}>{err || 'Loading…'}</p></div>
   const needle = q.trim().toLowerCase()
@@ -71,7 +98,9 @@ export default function WordsPage() {
     && (!status || w.status === status)
     && (!missingOnly || (missingOnly === 'yes') === w.chars.some((c) => c.missing)))
   const active = [q, level, status, missingOnly].filter((v) => v.trim()).length
-  const groups: Group<Word>[] = groupBy === 'level' ? byLevel(shown, (w) => w.level) : [{ key: 'all', title: '', rows: shown }]
+  const groups: Group<Word>[] = groupBy === 'level'
+    ? sortLevelGroups(byLevel(shown, (w) => w.level), sort)
+    : [{ key: 'all', title: '', rows: sortByLevel(shown, (w) => w.level, sort) }]
 
   return (
     <div className="page">
@@ -81,6 +110,25 @@ export default function WordsPage() {
         until every character in it is in your characters and has been introduced.
       </TabIntro>
       {err && <p className="error">{err}</p>}
+      <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add a ${L.lc('word')}`}>
+        <AddField name="text" error={add.errors.text}>
+          <input ref={add.first} {...add.input('text', L.t('word'))} className="glyph" lang="zh-CN" placeholder={`${L.t('word')} (人口)`}
+                 onChange={(e) => add.set('text', e.target.value)} />
+        </AddField>
+        <AddField name="pinyin" error={add.errors.pinyin}>
+          <input {...add.input('pinyin', 'Pinyin')} placeholder="Pinyin (ren2kou3)" onChange={(e) => pinyinChange(e, (v) => add.set('pinyin', v))} />
+        </AddField>
+        <AddField name="meaning" error={add.errors.meaning}>
+          <input {...add.input('meaning', 'Meaning')} placeholder="Meaning" onChange={(e) => add.set('meaning', e.target.value)} />
+        </AddField>
+        <AddField name="level" error={add.errors.level} className="narrow">
+          <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
+        </AddField>
+        <button className="btn primary" disabled={add.busy || [...add.values.text.trim()].length < 2 || !add.values.pinyin.trim() || !add.values.meaning.trim() || !add.values.level}>
+          Add {L.lc('word')}
+        </button>
+        {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
+      </form>
       <div className="filters" role="search" aria-label={`Filter ${L.lc('words')}`}>
         <input type="search" className="filter-search" aria-label={`Search ${L.lc('words')}`} placeholder={`Search ${L.lc('word')}, pinyin or meaning…`}
                value={q} onChange={(e) => setQ(e.target.value)} />
@@ -105,7 +153,8 @@ export default function WordsPage() {
         </div>
       </div>
       <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'Nothing']]} />
+        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'None']]} />
+        <LevelSortSelect value={sort} onChange={setSort} />
         {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
       </div>
       {rows.length === 0 && <EmptyState title={`No ${L.lc('words')} yet`}><a href="#/words/new">Add the first one</a>, or import a words.csv.</EmptyState>}
@@ -119,7 +168,7 @@ export default function WordsPage() {
             </colgroup>
             <thead>
               <tr>
-                <th>{L.t('word')}</th><th>Pinyin</th><th>Meaning</th><th>Level</th><th>Characters</th><th>Status</th><th>Due</th>
+                <th>{L.t('word')}</th><th>Pinyin</th><th>Meaning</th><LevelHeader dir={sort} onToggle={toggleSort} /><th>Characters</th><th>Status</th><th>Due</th>
                 <th><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -127,7 +176,7 @@ export default function WordsPage() {
               <tbody key={`${groupBy}-${grp.key}`} className="group">
                 {groupBy !== 'none' && <GroupHeaderRow title={grp.title} n={grp.rows.length} cols={8} open={folded.isOpen(grp.key)} onToggle={() => folded.toggle(grp.key)} />}
                 {folded.isOpen(grp.key) && grp.rows.map((w) => (
-                  <tr key={w.id} className={w.card?.suspended ? 'is-suspended' : ''}>
+                  <tr key={w.id} ref={hl.ref(w.id)} className={[w.card?.suspended ? 'is-suspended' : '', hl.cls(w.id)].filter(Boolean).join(' ') || undefined}>
                     <td className="hanzi-cell word-cell" lang="zh-CN"><a href={`#/words/${w.id}`}>{w.text}</a></td>
                     <td>{w.pinyin}</td>
                     <td>{w.meaning}</td>

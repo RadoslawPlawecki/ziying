@@ -6,6 +6,7 @@ import EditCell, { LevelCell } from '../components/EditCell'
 import { byLevel, FoldAll, GroupBySelect, GroupHeaderRow, useFolded, type Group, type GroupBy } from '../components/Groups'
 import { emptyFilter, FilterBar, passes, StatusPill } from '../components/ItemFilters'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
+import { AddField, LevelHeader, LevelSortSelect, sortByLevel, sortLevelGroups, useAddRow, useHighlight, useLevelSort } from '../components/ListTools'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
 
@@ -17,24 +18,27 @@ export default function ObjectsPage() {
   const folded = useFolded()
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState<number | null>(null)
-  const [add, setAdd] = useState({ glyph: '', meaning: '', level: '' })
+  const [sort, setSort, toggleSort] = useLevelSort('objects')
+  const hl = useHighlight(rows !== null)
   const load = useCallback(() => { api.get<Obj[]>('/api/content/objects').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
+  const add = useAddRow({ glyph: '', meaning: '', level: '' }, {
+    toast: (o: Obj) => `${L.t('object')} ${o.glyph} ${o.meaning ?? ''} added`.trim(),
+    undo: (o: Obj) => api.del(`/api/content/objects/${o.id}`),
+    onAdded: (o: Obj) => { setF(emptyFilter(['gif'])); hl.flash(o.id); load() }, // filters cleared, so the new row shows
+    onUndone: () => load(),
+  })
 
   const update = async (o: Obj, patch: Record<string, unknown>) => {
     setErr('')
     try { await api.put(`/api/content/objects/${o.id}`, patch); load() } catch (e) { setErr(`${o.glyph}: ${(e as Error).message}`); throw e }
   }
-  const create = async () => {
-    setErr('')
-    try {
-      const o = await api.post<Obj>('/api/content/objects', { ...add, level: add.level ? Number(add.level) : null })
-      setAdd({ glyph: '', meaning: '', level: add.level }) // the level stays for the next one
-      const blob = await strokeGifFor(o.glyph) // a GIF the same way as characters, when stroke data exists
-      if (blob) await uploadMedia('stroke', { object_id: o.id }, blob, gifName(o.glyph))
-      load()
-    } catch (e) { setErr((e as Error).message) }
-  }
+  const create = () => add.submit(async (v) => {
+    const o = await api.post<Obj>('/api/content/objects', { ...v, level: v.level ? Number(v.level) : null })
+    // a GIF the same way as characters, when stroke data exists; the object is added even if this fails
+    strokeGifFor(o.glyph).then((blob) => blob && uploadMedia('stroke', { object_id: o.id }, blob, gifName(o.glyph)).then(load)).catch(() => {})
+    return o
+  })
   const [noData, setNoData] = useState<Set<number>>(new Set())
   const makeGif = async (o: Obj) => {
     setBusy(o.id)
@@ -50,7 +54,9 @@ export default function ObjectsPage() {
   const shown = rows.filter((o) => passes(f, o, [o.glyph, o.meaning, o.notes]) && (!f.gif || f.gif === gifState(o)))
   // a GIF it has, one that can still be made, or none possible (no stroke data for the glyph)
   const gifState = (o: Obj) => o.stroke_gif_path ? 'yes' : (o.has_stroke_data === false || noData.has(o.id)) ? 'na' : 'no'
-  const groups: Group<Obj>[] = groupBy === 'level' ? byLevel(shown, (o) => o.level_effective) : [{ key: 'all', title: '', rows: shown }]
+  const groups: Group<Obj>[] = groupBy === 'level'
+    ? sortLevelGroups(byLevel(shown, (o) => o.level_effective), sort)
+    : [{ key: 'all', title: '', rows: sortByLevel(shown, (o) => o.level_effective, sort) }]
   return (
     <div className="page">
       <CardsNav current="/objects" />
@@ -60,11 +66,17 @@ export default function ObjectsPage() {
       </TabIntro>
       {err && <p className="error">{err}</p>}
       <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add an ${L.lc('object')}`}>
-        <input aria-label="Glyph" className="glyph" lang="zh-CN" placeholder="Glyph" value={add.glyph} onChange={(e) => setAdd({ ...add, glyph: e.target.value })} />
-        <input aria-label="Meaning" placeholder="Meaning" value={add.meaning} onChange={(e) => setAdd({ ...add, meaning: e.target.value })} />
-        <input aria-label="Level" className="narrow-input" inputMode="numeric" placeholder="Level" value={add.level}
-               onChange={(e) => setAdd({ ...add, level: e.target.value.replace(/\D/g, '') })} />
-        <button className="btn primary" disabled={!add.glyph.trim() || !add.meaning.trim()}>Add {L.lc('object')}</button>
+        <AddField name="glyph" error={add.errors.glyph}>
+          <input ref={add.first} {...add.input('glyph', 'Glyph')} className="glyph" lang="zh-CN" placeholder="Glyph" onChange={(e) => add.set('glyph', e.target.value)} />
+        </AddField>
+        <AddField name="meaning" error={add.errors.meaning}>
+          <input {...add.input('meaning', 'Meaning')} placeholder="Meaning" onChange={(e) => add.set('meaning', e.target.value)} />
+        </AddField>
+        <AddField name="level" error={add.errors.level} className="narrow">
+          <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
+        </AddField>
+        <button className="btn primary" disabled={add.busy || !add.values.glyph.trim() || !add.values.meaning.trim()}>Add {L.lc('object')}</button>
+        {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
       <FilterBar f={f} setF={setF} shown={shown.length} total={rows.length} noun={L.lc('object')} nouns={L.lc('objects')}
                  placeholder="Search glyph, meaning or notes…">
@@ -78,7 +90,8 @@ export default function ObjectsPage() {
         </label>
       </FilterBar>
       <div className="list-tools">
-        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'Nothing']]} />
+        <GroupBySelect value={groupBy} onChange={setGroupBy} options={[['level', 'Level'], ['none', 'None']]} />
+        <LevelSortSelect value={sort} onChange={setSort} />
         {groupBy !== 'none' && <FoldAll groups={groups} folded={folded} />}
       </div>
       {shown.length === 0 && <EmptyState title={`No ${L.lc('objects')} match these filters`} />}
@@ -90,7 +103,7 @@ export default function ObjectsPage() {
           </colgroup>
           <thead>
             <tr>
-              <th>Glyph</th><th>Meaning</th><th>Level</th><th>GIF</th><th className="num">Used by</th><th>Card</th>
+              <th>Glyph</th><th>Meaning</th><LevelHeader dir={sort} onToggle={toggleSort} /><th>GIF</th><th className="num">Used by</th><th>Card</th>
               <th><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
@@ -98,7 +111,7 @@ export default function ObjectsPage() {
           <tbody key={`${groupBy}-${grp.key}`} className="group">
             {groupBy !== 'none' && <GroupHeaderRow title={grp.title} n={grp.rows.length} cols={7} open={folded.isOpen(grp.key)} onToggle={() => folded.toggle(grp.key)} />}
             {folded.isOpen(grp.key) && grp.rows.map((o) => (
-              <tr key={o.id} className={o.card_suspended ? 'is-suspended' : ''}>
+              <tr key={o.id} ref={hl.ref(o.id)} className={[o.card_suspended ? 'is-suspended' : '', hl.cls(o.id)].filter(Boolean).join(' ') || undefined}>
                 <td className={groupBy !== 'none' ? 'hanzi-cell nested' : 'hanzi-cell'}><span lang="zh-CN">{o.glyph}</span></td>
                 <td><EditCell label={`Meaning of ${o.glyph}`} value={o.meaning} onSave={(v) => update(o, { meaning: v })} invalid={o.missing.includes('meaning')} /></td>
                 <td><LevelCell item={o} name={o.glyph} onSave={(level) => update(o, { level })} /></td>
