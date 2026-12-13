@@ -8,6 +8,7 @@ import { formatDateTime, formatDuration, formatNumber, formatPercent, plural } f
 import { useLabels } from '../settings'
 import { describeFilter } from './Dashboard'
 import { MILESTONE_KEY, PHASE_LABEL } from './Review'
+import { Presence } from '../components/Presence'
 
 /** Where Edit goes for a card: the character or word editor, a place's page; guests and objects are edited
  *  in their lists, which open with the row highlighted. */
@@ -54,7 +55,6 @@ function PhaseTable({ phases }: { phases: PhaseSummary[] }) {
             <th scope="col" className="num">Cards</th>
             <th scope="col" className="num">Recalled</th>
             <th scope="col" className="num">Time</th>
-            <th scope="col" className="num">Points</th>
           </tr>
         </thead>
         <tbody>
@@ -67,7 +67,6 @@ function PhaseTable({ phases }: { phases: PhaseSummary[] }) {
                 <td className="num">{formatNumber(p.unique_cards)}</td>
                 <td className="num">{formatPercent(recalled / Math.max(1, p.reviewed))}</td>
                 <td className="num">{formatDuration(p.seconds)}</td>
-                <td className="num">{formatNumber(p.points)}</td>
               </tr>
             )
           })}
@@ -110,7 +109,7 @@ export default function SummaryPage({ id }: { id: number }) {
     <div className="page narrow">
       <PatternSurface as="header" className="page-band">
         <h1>Session summary</h1>
-        <p className="muted band-sub">{formatDateTime(s.started_at)} · {describeFilter(s.filter, L)}</p>
+        <p className="muted band-sub parts"><span>{formatDateTime(s.started_at)}</span><span>{describeFilter(s.filter, L)}</span></p>
       </PatternSurface>
       {milestones.length > 0 && (
         <div className="milestone-toast" role="status">
@@ -123,7 +122,6 @@ export default function SummaryPage({ id }: { id: number }) {
       )}
       <div className="summary-tiles">
         <div className="tile"><div className="tile-value">{formatNumber(s.reviewed)}</div><div className="tile-label">reviews</div></div>
-        <div className="tile"><div className="tile-value">{formatNumber(s.points)}</div><div className="tile-label">points</div></div>
         <div className="tile"><div className="tile-value">{formatNumber(s.unique_cards)}</div><div className="tile-label">different cards</div></div>
         <div className="tile"><div className="tile-value">{formatPercent(correct / total)}</div><div className="tile-label">recalled</div></div>
         <div className="tile"><div className="tile-value">{formatDuration(s.seconds)}</div><div className="tile-label">time spent</div></div>
@@ -163,7 +161,7 @@ export default function SummaryPage({ id }: { id: number }) {
       <div className="button-row">
         <button className="btn primary big" onClick={() => navigate('/')}>Back to dashboard <kbd>Enter</kbd></button>
       </div>
-      {history !== null && <HistoryModal cardId={history} onClose={() => setHistory(null)} />}
+      <Presence>{history !== null && <HistoryModal cardId={history} onClose={() => setHistory(null)} />}</Presence>
     </div>
   )
 }

@@ -1,4 +1,5 @@
-/* The app's places: sidebar items, their G-shortcuts and the document titles, in one list. */
+/* The app's places: sidebar items, their G-shortcuts, the document titles and the data each page opens with. */
+import { api } from './api'
 import type { IconName } from './components/Icon'
 
 export type LibraryKind = 'characters' | 'words' | 'guests' | 'places' | 'objects'
@@ -47,7 +48,7 @@ export function activeItem(path: string): string {
   return ''
 }
 
-/** "Characters · Zìyǐng"; the dashboard is "Zìyǐng 字影". */
+/** "Characters, Zìyǐng"; the dashboard is "Zìyǐng 字影". */
 export function documentTitle(path: string, t: (k: string) => string): string {
   const id = activeItem(path)
   if (id === 'dashboard' && path === '/') return 'Zìyǐng 字影'
@@ -55,6 +56,28 @@ export function documentTitle(path: string, t: (k: string) => string): string {
     review: 'Review', attention: 'Needs attention', dashboard: 'Session summary',
     ...Object.fromEntries(navItems(t).map((n) => [n.id, n.label])),
   }
-  if (path === '/settings/licences') return 'Sources and licences · Zìyǐng'
-  return named[id] ? `${named[id]} · Zìyǐng` : 'Zìyǐng 字影'
+  if (path === '/settings/licences') return 'Sources and licences – Zìyǐng'
+  return named[id] ? `${named[id]} – Zìyǐng` : 'Zìyǐng 字影'
+}
+
+/** The GET requests a page makes when it opens (the same URLs, so the cache in api.ts serves them). */
+export function routeData(path: string): string[] {
+  const p = path.split('?')[0]
+  const lists = { guests: '/api/content/guests', places: '/api/content/places', objects: '/api/content/objects' }
+  if (p === '/') return ['/api/dashboard', '/api/sessions']
+  if (p === '/levels') return ['/api/levels', '/api/content/characters', '/api/content/words']
+  if (p === '/library/characters') return ['/api/content/characters', lists.guests, lists.places, lists.objects]
+  if (p === '/library/words') return ['/api/content/words']
+  if (p === '/library/guests') return [lists.guests]
+  if (p === '/library/places') return [lists.places]
+  if (p === '/library/objects') return [lists.objects]
+  if (p === '/attention') return ['/api/needs-attention']
+  if (p === '/import') return ['/api/backups']
+  if (p === '/settings') return ['/api/settings', '/api/resources', '/api/progress']
+  return []
+}
+
+/** Load a page's data ahead of opening it; resolves when it is there (or failed: the page shows the error). */
+export function prefetchRoute(path: string): Promise<void> {
+  return Promise.all(routeData(path).map((u) => api.get(u).catch(() => null))).then(() => undefined)
 }

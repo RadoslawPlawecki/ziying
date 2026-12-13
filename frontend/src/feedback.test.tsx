@@ -15,31 +15,21 @@ const SETTINGS = {
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('activity', () => {
-  it('shows the points and reviews of a day, today by default', () => {
+  it('shows the reviews of a day, today by default; points only shade the cells', () => {
     const days = [
       { date: '2026-12-04', count: 3, points: 7 },
       { date: '2026-12-05', count: 0, points: 0 },
       { date: '2026-12-06', count: 2, points: 6 },
     ]
     render(<SettingsProvider initial={SETTINGS}><Heatmap days={days} /></SettingsProvider>)
-    expect(screen.getByText(/Today: 6 points · 2 reviews/)).toBeTruthy()
-    const day = screen.getByRole('button', { name: /4 December 2026: 7 points · 3 reviews/ })
+    expect(screen.getByText('Today: 2 reviews')).toBeTruthy()
+    const day = screen.getByRole('button', { name: /4 December 2026: 3 reviews/ })
     fireEvent.click(day)
-    expect(document.querySelector('.heat-readout')?.textContent).toContain('7 points · 3 reviews')
-    // the totals moved into the numbers beside the heatmap (each: label, then value)
-    const stats = document.querySelector('.activity-stats')?.textContent ?? ''
-    expect(stats).toContain('reviews in 16 weeks · 13 points')
-    expect(stats).toContain('longest streak–') // not given here
-    expect(stats).toContain('points on the best day, 4 December7')
-  })
-
-  it('shows recall and the typical answer time of the last 30 days', () => {
-    const days = [{ date: '2026-12-06', count: 4, points: 10 }]
-    render(<SettingsProvider initial={SETTINGS}><Heatmap days={days} activity={{ days: 30, answers: 4, recall: 0.75, median_think_ms: 3200 }} longestStreak={5} /></SettingsProvider>)
-    const stats = document.querySelector('.activity-stats')?.textContent ?? ''
-    expect(stats).toContain('recalled, last 30 days75%')
-    expect(stats).toContain('typical answer time3.2 s')
-    expect(stats).toContain('longest streak5 days')
+    expect(document.querySelector('.heat-readout')?.textContent).toContain('4 December 2026: 3 reviews')
+    expect(document.body.textContent).not.toMatch(/point/i)
+    expect(day.className).toContain('h4') // the most points: the darkest cell
+    expect(document.querySelector('.heat-legend')?.textContent).toBe('LessMore')
+    expect(document.querySelectorAll('.heat-legend .heat')).toHaveLength(4)
   })
 })
 
@@ -74,7 +64,8 @@ describe('reset progress', () => {
       return json({})
     }))
     render(<SettingsProvider initial={SETTINGS}><SettingsPage /></SettingsProvider>)
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset progress…' }))
+    // the Settings page is large: under a full parallel run it can take over a second to appear
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset progress…' }, { timeout: 5000 }))
     const dialog = screen.getByRole('dialog')
     const go = screen.getAllByRole('button', { name: 'Reset progress' }).find((b) => dialog.contains(b)) as HTMLButtonElement
     expect(go.disabled).toBe(true)
@@ -152,10 +143,10 @@ describe('toast', () => {
   it('shows a confirmation with a link and goes away on its own', async () => {
     const { default: ToastHost, showToast } = await import('./components/Toast')
     render(<ToastHost ms={50} />)
-    act(() => showToast({ text: '十 added to level 1', detail: 'Its 2 cards are ready for review.', link: { label: 'Open', href: '#/characters/1' } }))
-    expect(document.querySelector('.toast-title')?.textContent).toBe('十 added to level 1')
+    act(() => showToast({ text: '十 added to Level 1', detail: '2 cards ready for review', link: { label: 'Open', href: '#/characters/1' } }))
+    expect(document.querySelector('.toast-title')?.textContent).toBe('十 added to Level 1')
     expect(document.querySelector('.toast-title [lang="zh-CN"]')?.textContent).toBe('十')
-    expect(screen.getByText('Its 2 cards are ready for review.')).toBeTruthy()
+    expect(screen.getByText('2 cards ready for review')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/characters/1')
     await act(async () => { await new Promise((r) => setTimeout(r, 80)) })
     expect(document.querySelector('.toast-title')).toBeNull()
@@ -163,9 +154,9 @@ describe('toast', () => {
   it('says where a saved character went and whether it can be reviewed', async () => {
     const { savedMessage } = await import('./pages/CharacterEditor')
     expect(savedMessage({ hanzi: '十', level: 1, missing: [] }, true))
-      .toEqual({ text: '十 added to level 1', detail: 'Its 2 cards are ready for review.' })
-    expect(savedMessage({ hanzi: '十', level: 1, missing: [] }, false).text).toBe('十 updated (level 1)')
-    expect(savedMessage({ hanzi: '十', level: 1, missing: ['guest'] }, true).detail).toMatch(/needs attention/)
+      .toEqual({ text: '十 added to Level 1', detail: '2 cards ready for review' })
+    expect(savedMessage({ hanzi: '十', level: 1, missing: [] }, false).text).toBe('十 updated in Level 1')
+    expect(savedMessage({ hanzi: '十', level: 1, missing: ['guest'] }, true).detail).toMatch(/Needs attention/)
   })
 })
 

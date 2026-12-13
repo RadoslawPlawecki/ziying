@@ -14,7 +14,7 @@ def test_custom_labels_change_only_the_labels_payload(loaded):
     assert default["preset"] == "memory-palace"
     assert {k: default["labels"][k] for k in ("guest", "places", "spot", "object", "scene")} == {
         "guest": "Guest", "places": "Places", "spot": "Spot", "object": "Object", "scene": "Scene"}
-    assert default["labels"]["review_scene_read"] == "Scene · read"
+    assert default["labels"]["review_scene_read"] == "Scene (read)"
     export_before = client.get("/api/export").json()
     template_before = client.get("/api/import/templates/characters.csv").text
 

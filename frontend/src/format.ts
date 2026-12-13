@@ -15,6 +15,13 @@ const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(LOCALE
 export const formatDate = (d: DateLike) => fmt({ day: 'numeric', month: 'long', year: 'numeric' }).format(day(d))
 /** 6 December */
 export const formatDayMonth = (d: DateLike) => fmt({ day: 'numeric', month: 'long' }).format(day(d))
+/** "7–13 December", or "30 November – 6 December" across months (and with the years when they differ). */
+export function formatDayRange(a: DateLike, b: DateLike): string {
+  const da = day(a), db = day(b)
+  if (da.getFullYear() !== db.getFullYear()) return `${formatDate(da)} – ${formatDate(db)}`
+  if (da.getMonth() !== db.getMonth()) return `${formatDayMonth(da)} – ${formatDayMonth(db)}`
+  return `${formatDayOfMonth(da)}–${formatDayMonth(db)}`
+}
 /** December */
 export const formatMonth = (d: DateLike) => fmt({ month: 'long' }).format(day(d))
 /** 6 */
@@ -26,7 +33,7 @@ export const formatTime = (d: DateLike) => fmt({ hour: '2-digit', minute: '2-dig
 /** 6 December 2026, 14:05 */
 export const formatDateTime = (d: DateLike) => `${formatDate(d)}, ${formatTime(d)}`
 
-/** 1,234 · 2.5 */
+/** 1,234, 2.5 */
 export const formatNumber = (n: number, digits = 0) =>
   new Intl.NumberFormat(LOCALE, { maximumFractionDigits: digits, minimumFractionDigits: 0 }).format(n)
 

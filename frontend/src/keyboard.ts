@@ -16,9 +16,13 @@ export interface ShortcutHandlers {
   disabled: () => boolean
 }
 
+let pendingG = 0
+/** True right after G (the next key goes to a page), so a page's own one-letter keys (P, E) stay out of it. */
+export const awaitingG = () => pendingG > 0 && Date.now() - pendingG < 1500
+
 /** Installs the shortcuts; returns the cleanup. */
 export function installShortcuts(h: ShortcutHandlers): () => void {
-  let pendingG = 0
+  pendingG = 0
   const on = (e: KeyboardEvent) => {
     if (h.disabled() || e.defaultPrevented) return
     const mod = e.ctrlKey || e.metaKey
@@ -40,5 +44,5 @@ export function installShortcuts(h: ShortcutHandlers): () => void {
     if (e.key === '[') { e.preventDefault(); h.toggleSidebar() }
   }
   window.addEventListener('keydown', on)
-  return () => window.removeEventListener('keydown', on)
+  return () => { window.removeEventListener('keydown', on); pendingG = 0 }
 }

@@ -227,8 +227,8 @@ export const THEMES: Theme[] = [
 ]
 
 export const THEME_IDS = THEMES.map((t) => t.id)
-export const DEFAULT_LIGHT_THEME = 'xuan'
-export const DEFAULT_DARK_THEME = 'xuan'
+export const DEFAULT_LIGHT_THEME = 'sky'
+export const DEFAULT_DARK_THEME = 'sky'
 
 /** A variant with a name of its own (shown in Settings → Appearance instead of the family's). */
 export const VARIANT_NAMES: Record<string, Partial<Record<ResolvedMode, { name: string; hanzi: string }>>> = {
@@ -262,15 +262,16 @@ function declarations(p: Palette) {
   return [...TOKENS.map((t) => `--${t}: ${p[t]};`), `--chevron: ${chevron(p['text-secondary'])};`].join(' ')
 }
 
-/** The seal 印章 as the app icon (the browser tab): 字影 in the on-accent colour on a rounded square in the
- *  button fill, so it follows the theme. The sidebar's seal is the same, with a roughened edge (components/
- *  Seal.tsx); the favicon has no filter: at 16 px it would only blur. */
-export function faviconSvg(p: Palette) {
-  return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='10' fill='${p['accent-fill']}'/>` +
-    `<text x='32' y='42' font-size='28' font-weight='700' text-anchor='middle' fill='${p['on-accent']}' ` +
-    `font-family='PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif'>字影</text></svg>`
+/** The app icon (the browser tab), exactly as in v0.5.0: a bold 字 in the on-accent colour on an accent tile,
+ *  so it follows the theme. No outline: it would close up the counters of the glyph at small sizes. */
+export function faviconSvg(p: Pick<Palette, 'accent' | 'on-accent'>) {
+  return `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='12' fill='${p.accent}'/>` +
+    `<text x='32' y='48' font-size='44' font-weight='700' text-anchor='middle' fill='${p['on-accent']}' ` +
+    `font-family='PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif'>字</text></svg>`
 }
-export const faviconHref = (p: Palette) => `data:image/svg+xml,${encodeURIComponent(faviconSvg(p))}`
+/** The icon in index.html before the theme is applied: the one v0.5.0 shipped (its default teal). */
+export const FAVICON_FALLBACK = { accent: '#2f6f6a', 'on-accent': '#ffffff' }
+export const faviconHref = (p: Pick<Palette, 'accent' | 'on-accent'>) => `data:image/svg+xml,${encodeURIComponent(faviconSvg(p))}`
 
 /** Every theme x variant as CSS. The attribute selectors work on any element, so a theme card or the
  *  preview can show another variant by setting data-theme and data-mode on its own box. Before the

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, peek } from '../api'
 import { formatBytes, formatDateTime } from '../format'
 import { useLabels } from '../settings'
 
@@ -23,7 +23,7 @@ export default function ImportPage() {
   const [report, setReport] = useState<Report | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [backups, setBackups] = useState<Backups | null>(null)
+  const [backups, setBackups] = useState<Backups | null>(() => peek('/api/backups'))
 
   const loadBackups = () => api.get<Backups>('/api/backups').then(setBackups)
   useEffect(() => { loadBackups() }, [])
@@ -80,7 +80,7 @@ export default function ImportPage() {
       <p className="tiny muted">
         CSV templates:{' '}
         {['characters', 'words', 'guests', 'places', 'spots', 'objects'].map((e, i) => (
-          <span key={e}>{i > 0 && ' · '}<a href={`/api/import/templates/${e}.csv`}>{e}.csv</a></span>
+          <span key={e}>{i > 0 && ', '}<a href={`/api/import/templates/${e}.csv`}>{e}.csv</a></span>
         ))}
         . In characters.csv, <code>guest</code> is an initial, <code>place</code> a final, <code>objects</code> a space-separated
         list of glyphs in {L.lc('scene')} order and <code>audio</code> a |-separated list of paths inside your media folder. In

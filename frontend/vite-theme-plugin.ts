@@ -6,13 +6,13 @@
 import type { Plugin } from 'vite'
 import { bootScript } from './src/theme/appearance.ts'
 import { fontCss } from './src/theme/fonts.ts'
-import { DEFAULT_LIGHT_THEME, faviconHref, themeById, themeCss } from './src/theme/themes.ts'
+import { FAVICON_FALLBACK, faviconHref, themeCss } from './src/theme/themes.ts'
 
 export function appearanceHead() {
   return [
     { tag: 'script', children: bootScript(), injectTo: 'head-prepend' as const },
     { tag: 'style', attrs: { id: 'ziying-theme' }, children: `${themeCss()}\n${fontCss()}`, injectTo: 'head-prepend' as const },
-    { tag: 'link', attrs: { rel: 'icon', type: 'image/svg+xml', href: faviconHref(themeById(DEFAULT_LIGHT_THEME)!.light) }, injectTo: 'head' as const },
+    { tag: 'link', attrs: { rel: 'icon', type: 'image/svg+xml', href: faviconHref(FAVICON_FALLBACK) }, injectTo: 'head' as const },
   ]
 }
 

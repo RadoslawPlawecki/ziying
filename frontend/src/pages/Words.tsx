@@ -1,9 +1,11 @@
 /* Words: multi-character items reviewed with one "word review" card each. A word stays locked until
    every character in it exists and has been introduced (or the rule chosen in Settings). */
+import Field from '../components/Field'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, type Word, type WordChip, type WordDictEntry, type WordPreview, type WordStatus } from '../api'
+import { api, ApiError, peek, type Word, type WordChip, type WordDictEntry, type WordPreview, type WordStatus } from '../api'
 import { refreshCounts } from '../App'
 import EmptyState from '../components/EmptyState'
+import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import Icon, { BackLink } from '../components/Icon'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
@@ -15,6 +17,8 @@ import { showToast } from '../components/Toast'
 import { formatDate } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
+import { focusRow, PeekPanel, type PeekItem } from '../components/Peek'
+import { Presence } from '../components/Presence'
 
 const STATUS: [WordStatus, string][] = [
   ['locked', 'Locked'], ['new', 'New'], ['learning', 'Learning'], ['review', 'In review'], ['suspended', 'Suspended'],
@@ -54,13 +58,23 @@ const STATUS_ORDER: WordStatus[] = ['learning', 'review', 'new', 'locked', 'susp
 
 export default function WordsPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
-  const [rows, setRows] = useState<Word[] | null>(null)
+  const [rows, setRows] = useState<Word[] | null>(() => peek('/api/content/words'))
   const [err, setErr] = useState('')
   const [view, setView] = useListView('/library/words', params, FILTER_KEYS, DEFAULTS)
   const fold = useFoldState(`words-${view.group}`)
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Word[]>('/api/content/words').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
+  // the peek panel: opened by a click or Enter, it follows J/K
+  const [peeked, setPeeked] = useState<PeekItem | null>(null)
+  const lastRow = useRef<number | null>(null)
+  const onActive = useCallback((w: Word | null) => { if (w) setPeeked((p) => (p == null ? p : (lastRow.current = w.id, { kind: 'word', id: w.id }))) }, [])
+  const closePeek = useCallback(() => {
+    const id = lastRow.current
+    setPeeked(null)
+    if (id != null) window.requestAnimationFrame(() => focusRow(`r:${id}`))
+  }, [])
+  const peekId = peeked?.kind === 'word' ? peeked.id : null
   const add = useAddRow({ text: '', pinyin: '', meaning: '', level: '' }, {
     toast: (w: Word) => `${L.t('word')} ${w.text} ${w.meaning} added`,
     link: (w: Word) => ({ label: 'Open', href: `#/words/${w.id}` }),
@@ -143,29 +157,32 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
         </button>
         {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
-      {!rows && !err && <p className="muted">Loading…</p>}
+      {!rows && !err && <ListSkeleton />}
       {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('words')} yet`}><a href="#/words/new">Add the first one</a>, or import a words.csv.</EmptyState>}
       {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('words')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
         <GroupedList label={L.t('words')} groups={groups} grouped={view.group !== 'none'} fold={fold}
-          columns="minmax(4.5rem, auto) minmax(8rem, 1.3fr) minmax(6rem, 1fr) minmax(0, 1.6fr)" focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
-          rowKey={(w) => w.id} href={(w) => `/words/${w.id}`} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
-          renderRow={(w) => {
+          columns={[
+            { key: 'word', width: '5.5rem', label: L.t('word') }, { key: 'meaning', width: 'minmax(8rem, 1.3fr)', label: 'Meaning' },
+            { key: 'pinyin', width: 'minmax(6rem, 1fr)', label: 'Pinyin' }, { key: 'missing', width: '6rem', hideBelow: 760 },
+            { key: 'due', width: '9.5rem', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
+          ]} statusLabels={STATUS_ORDER.map((st) => statusLabel(st))} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          rowKey={(w) => w.id} onOpen={(w) => { lastRow.current = w.id; setPeeked({ kind: 'word', id: w.id }) }} onActive={onActive} selected={peekId} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
+          renderRow={(w, show) => {
             const missing = w.chars.filter((c) => c.missing).length
             return (
               <>
                 <span className="cell-hanzi" lang="zh-CN">{w.text}</span>
                 <span className="cell-main">{w.meaning}</span>
                 <span className="cell-pinyin">{w.pinyin}</span>
-                <span className="cell-meta">
-                  {missing > 0 && <span className="meta-plain warn-text">{missing} missing</span>}
-                  {w.card?.due_at && !w.locked && <span className="meta-plain muted">Due {formatDate(w.card.due_at)}</span>}
-                  <WordStatusPill w={w} />
-                </span>
+                {show('missing') && <span className="cell-num warn-text">{missing > 0 ? `${missing} missing` : ''}</span>}
+                <span className="cell-num">{w.card?.due_at && !w.locked ? formatDate(w.card.due_at) : ''}</span>
+                <span className="cell-status"><WordStatusPill w={w} /></span>
               </>
             )
           }} />
       )}
+      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} listKind="word" />}
     </div>
   )
 }
@@ -268,8 +285,8 @@ export function WordEditor({ id }: { id: number | null }) {
     try {
       const saved = id === null ? await api.post<Word>('/api/content/words', body) : await api.put<Word>(`/api/content/words/${id}`, body)
       showToast({
-        text: id === null ? `${saved.text} added to level ${saved.level}` : `${saved.text} updated (level ${saved.level})`,
-        detail: saved.locked ? `Locked for now. ${saved.reason}. ${saved.hint}` : id === null ? 'Its card is ready for review.' : 'The changes show from its next review.',
+        text: id === null ? `${saved.text} added to Level ${saved.level}` : `${saved.text} updated in Level ${saved.level}`,
+        detail: saved.locked ? `Locked for now: ${saved.reason}. ${saved.hint}` : id === null ? '1 card ready for review' : 'Changes show from its next review',
         link: { label: 'Open', href: `#/words/${saved.id}` },
       })
       if (then === 'close') navigate('/library/words')
@@ -303,15 +320,15 @@ export function WordEditor({ id }: { id: number | null }) {
       {err && <p className="error">{err}</p>}
       <form className="form-section" onSubmit={(e) => { e.preventDefault(); save('close') }}>
         <div className="field-row word-row">
-          <label>{L.t('word')}
+          <Field label={L.t('word')}>
             <input ref={textInput} className="hanzi-input word-input" lang="zh-CN" value={form.text} onChange={set('text')} autoFocus={id === null} />
-          </label>
-          <label>Level
+          </Field>
+          <Field label="Level">
             <input inputMode="numeric" className="narrow-input" value={form.level} onChange={(e) => setForm((f) => ({ ...f, level: e.target.value.replace(/\D/g, '') }))} />
-          </label>
-          <label>Order in level
+          </Field>
+          <Field label="Order in level" optional>
             <input inputMode="numeric" className="narrow-input" value={form.order} onChange={(e) => setForm((f) => ({ ...f, order: e.target.value.replace(/\D/g, '') }))} />
-          </label>
+          </Field>
         </div>
         {duplicate && <p className="error">This {L.lc('word')} already exists: <a href={`#/words/${preview!.existing_id}`}>open it</a>.</p>}
 
@@ -358,11 +375,11 @@ export function WordEditor({ id }: { id: number | null }) {
           </p>
         )}
         <div className="field-row word-meaning-row">
-          <label className={fc('pinyin')}>Pinyin<input value={form.pinyin} placeholder="Tone marks or numbers (ren2kou3 → rénkǒu)"
-                 onChange={(e) => { setAuto((a) => a.filter((x) => x !== 'pinyin')); pinyinChange(e, (pinyin) => setForm((f) => ({ ...f, pinyin }))) }} /></label>
-          <label className={fc('meaning')}>Meaning<input value={form.meaning} onChange={set('meaning')} /></label>
+          <Field label="Pinyin" className={fc('pinyin')}><input value={form.pinyin} placeholder="Tone marks or numbers (ren2kou3 → rénkǒu)"
+                 onChange={(e) => { setAuto((a) => a.filter((x) => x !== 'pinyin')); pinyinChange(e, (pinyin) => setForm((f) => ({ ...f, pinyin }))) }} /></Field>
+          <Field label="Meaning" className={fc('meaning')}><input value={form.meaning} onChange={set('meaning')} /></Field>
         </div>
-        <label>Notes<textarea rows={3} value={form.notes} onChange={set('notes')} /></label>
+        <Field label="Notes" optional><textarea rows={3} value={form.notes} onChange={set('notes')} /></Field>
 
         {missing.length > 0 && <p className="muted tiny">To save, fill in: {missing.join(', ')}.</p>}
         <div className="row-end">
@@ -374,11 +391,11 @@ export function WordEditor({ id }: { id: number | null }) {
           <button className="btn primary" disabled={missing.length > 0 || saving || duplicate} title="Ctrl+S">Save and close</button>
         </div>
       </form>
-      {deleting && w && (
+      <Presence>{deleting && w && (
         <DeleteDialog what={`${L.lc('word')} ${w.text}`} keyText={w.text} suspended={!!w.card?.suspended} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/words/${w.id}/suspend`, { suspended: true }); load() }}
                       onDelete={async () => { await api.del(`/api/content/words/${w.id}`); navigate('/library/words') }} />
-      )}
+      )}</Presence>
     </div>
   )
 }

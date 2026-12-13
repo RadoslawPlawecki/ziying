@@ -215,6 +215,18 @@ COMPLETE_SQL = """
 """
 
 WORD_UNLOCK_RULES = ("introduced", "review", "mastered")
+_ACTIVE_CHAR_CARD = "c.character_id = ch.id AND c.suspended = 0"
+# a character's status, as the Characters list and the dashboard's character wall show it (alias ch)
+CHARACTER_STATUS_SQL = (
+    "CASE WHEN ch.missing IS NOT NULL THEN 'attention' "
+    f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {_ACTIVE_CHAR_CARD}) THEN 'suspended' "
+    "  WHEN EXISTS (SELECT 1 FROM mastery m WHERE m.character_id = ch.id) THEN 'mastered' "
+    f"  WHEN EXISTS (SELECT 1 FROM card c WHERE {_ACTIVE_CHAR_CARD} AND c.state IN ('learning', 'relearning')) THEN 'learning' "
+    f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {_ACTIVE_CHAR_CARD} AND c.state != 'new') THEN 'new' "
+    "  ELSE 'review' END"
+)
+
+
 # when the scene · read card of a character (alias sc, character ch) counts for unlocking its words
 _UNLOCK_CONDITION = {
     "introduced": "sc.state <> 'new'",
@@ -517,11 +529,26 @@ def character_full(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | N
     out["cards"] = [
         dict(r)
         for r in conn.execute(
-            "SELECT id, kind, state, suspended, due_at, interval_days, reps, lapses FROM card "
+            "SELECT id, kind, state, suspended, due_at, interval_days, ease, reps, lapses FROM card "
             "WHERE character_id = ? ORDER BY kind",
             (char_id,),
         )
     ]
+    out["status"] = conn.execute(f"SELECT {CHARACTER_STATUS_SQL} FROM character ch WHERE ch.id = ?", (char_id,)).fetchone()[0]
+    # the words that use this character, with their card and status (the peek panel lists them)
+    settings = get_settings(conn)
+    out["words"] = []
+    for r in conn.execute(
+        "SELECT w.id, w.text, w.pinyin, w.meaning, w.level, c.state AS card_state, c.suspended AS card_suspended, "
+        "c.due_at AS card_due_at FROM word w LEFT JOIN card c ON c.word_id = w.id AND c.kind = 'word_read' "
+        "WHERE EXISTS (SELECT 1 FROM word_char wc WHERE wc.word_id = w.id AND wc.hanzi = ?) "
+        "ORDER BY w.level, w.lesson_order, w.id",
+        (ch["hanzi"],),
+    ):
+        w = dict(r)
+        lock = lock_status(char_chips(conn, w["text"], settings), settings)
+        w["status"] = word_status({"locked": lock["locked"], "card": {"state": w["card_state"], "suspended": w["card_suspended"]}})
+        out["words"].append(w)
     lvl = conn.execute("SELECT title FROM level WHERE number = ?", (ch["level"],)).fetchone()
     out["level_title"] = lvl["title"] if lvl else None
     out["missing"] = json.loads(ch["missing"]) if ch["missing"] else []
@@ -933,12 +960,13 @@ def char_chips(conn, text: str, settings: dict[str, Any] | None = None) -> list[
     out = []
     for ch in word_chars(text):
         r = conn.execute(
-            f"SELECT ch.id, ch.keyword, sc.state, ({cond}) AS ok FROM character ch "
+            f"SELECT ch.id, ch.keyword, ch.pinyin, sc.state, ({cond}) AS ok, {CHARACTER_STATUS_SQL} AS status FROM character ch "
             "LEFT JOIN card sc ON sc.character_id = ch.id AND sc.kind = 'scene_read' WHERE ch.hanzi = ?",
             (ch,),
         ).fetchone()
         out.append({
             "hanzi": ch, "character_id": r["id"] if r else None, "keyword": r["keyword"] if r else None,
+            "pinyin": r["pinyin"] if r else None, "status": r["status"] if r else None,
             "missing": r is None, "unlocks": bool(r and r["ok"]),
         })
     return out
@@ -988,7 +1016,7 @@ def word_row(conn, word_id: int, settings: dict[str, Any] | None = None) -> dict
     out = dict(r)
     out["chars"] = char_chips(conn, r["text"], settings)
     out.update(lock_status(out["chars"], settings))
-    card = conn.execute("SELECT id, state, suspended, due_at, interval_days FROM card WHERE kind = 'word_read' AND word_id = ?",
+    card = conn.execute("SELECT id, state, suspended, due_at, interval_days, ease FROM card WHERE kind = 'word_read' AND word_id = ?",
                         (word_id,)).fetchone()
     out["card"] = dict(card) if card else None
     return out

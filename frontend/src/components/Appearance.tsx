@@ -83,7 +83,7 @@ function FontPicker({ kind, value, uiFont, onChange }: { kind: 'ui' | 'scene'; v
           <span className={kind === 'ui' ? 'font-sample' : 'font-sample scene'} data-ui-font={kind === 'ui' ? f.id : uiFont}
                 data-scene-font={kind === 'scene' ? f.id : undefined}>
             {f.id === 'same' ? `Same as the UI font (${UI_FONTS.find((u) => u.id === uiFont)?.name ?? 'UI font'})` : f.name}
-            {kind === 'ui' && <span className="font-sample-text"> · Review lǜ, nǚ, zhōngwén</span>}
+            {kind === 'ui' && <span className="font-sample-text">Review lǜ, nǚ, zhōngwén</span>}
           </span>
         </label>
       ))}
@@ -122,12 +122,12 @@ export function AppearancePreview({ appearance, now }: { appearance: Appearance;
           </div>
         </div>
         <div className="preview-chips">
-          <span className="chip cat-chip cat-guest">{L.t('guest')} · l- Lisa</span>
-          <span className="chip cat-chip cat-place">{L.t('place')} · -ü the garden</span>
-          <span className="chip cat-chip cat-object">{L.t('object')} · 纟 silk</span>
+          <span className="chip cat-chip cat-guest">{L.t('guest')}: l- Lisa</span>
+          <span className="chip cat-chip cat-place">{L.t('place')}: -ü the garden</span>
+          <span className="chip cat-chip cat-object">{L.t('object')}: 纟 silk</span>
         </div>
         <div className="scene-panel">Lisa waits in the garden, winding green silk thread around her fingers.</div>
-        <p className="preview-sample">Il1 0O · ǖ ǘ ǚ ǜ · <a href="#/settings" onClick={(e) => e.preventDefault()}>a link</a></p>
+        <p className="preview-sample parts"><span>Il1 0O</span><span>ǖ ǘ ǚ ǜ</span><a href="#/settings" onClick={(e) => e.preventDefault()}>a link</a></p>
         <div className="rating-buttons">
           {RATINGS.map((r) => (
             <span key={r} className={`rate rate-${r}`}>

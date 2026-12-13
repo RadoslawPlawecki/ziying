@@ -14,12 +14,15 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+import { outDir } from './outdir.mjs'
 
-const [base, out] = process.argv.slice(2)
-if (!base || !out) {
-  console.error('usage: node tools/v05-screenshots.mjs <base-url> <out-dir>')
+const [base, outArg] = process.argv.slice(2)
+if (!base) {
+  console.error('usage: node tools/v05-screenshots.mjs <base-url> [out-dir]  (out-dir outside the repository; default: the temp folder)')
   process.exit(2)
 }
+const out = outDir(outArg, 'v05')
+console.log(`screenshots in ${out}`)
 const THEMES = [['light', 'sky'], ['dark', 'dunhuang']]
 const VIEW = { width: 1280, height: 860 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))

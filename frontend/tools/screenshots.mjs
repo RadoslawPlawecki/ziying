@@ -13,12 +13,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+import { outDir } from './outdir.mjs'
 
-const [base, out, ...fontArgs] = process.argv.slice(2)
-if (!base || !out) {
-  console.error('usage: node tools/screenshots.mjs <base-url> <out-dir> [ui-font ...]')
+const [base, outArg, ...fontArgs] = process.argv.slice(2)
+if (!base) {
+  console.error('usage: node tools/screenshots.mjs <base-url> [out-dir] [ui-font ...]  (out-dir outside the repository; default: the temp folder)')
   process.exit(2)
 }
+const out = outDir(outArg, 'themes')
+console.log(`screenshots in ${out}`)
 const fonts = fontArgs.length ? fontArgs : ['source-sans-3']
 const THEMES = ['focus', 'sky', 'ink', 'dunhuang', 'porcelain', 'classic'] // as in src/theme/themes.ts
 const VIEW = { width: 1280, height: 860 }

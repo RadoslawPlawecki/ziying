@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, type SidebarCounts } from './api'
 import CommandSearch from './components/CommandSearch'
 import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
 import ToastHost from './components/Toast'
+import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
-import { documentTitle, navItems, redirectOf } from './nav'
+import { documentTitle, navItems, prefetchRoute, redirectOf } from './nav'
 import { useLabels } from './settings'
 import DashboardPage from './pages/Dashboard'
 import ReviewPage from './pages/Review'
@@ -20,8 +21,22 @@ import ImportPage from './pages/ImportExport'
 import SettingsPage from './pages/Settings'
 import LicencesPage from './pages/Licences'
 import LevelsPage from './pages/Levels'
+import { Presence } from './components/Presence'
 
-export interface Route { path: string; params: URLSearchParams }
+export interface Route { path: string; params: URLSearchParams; key: string }
+
+/* Each history entry gets a key (in history.state), so Back can bring back where the page was scrolled to. */
+const scrollOf = new Map<string, number>()
+function entryKey(): string {
+  const st = window.history?.state as { key?: string } | null
+  if (st?.key) return st.key
+  const key = Math.random().toString(36).slice(2, 10)
+  window.history?.replaceState?.({ ...(st ?? {}), key }, '', window.location.href)
+  return key
+}
+
+/** Wait at most this long for a page's data before showing it with placeholders. */
+export const DATA_WAIT_MS = 300
 
 function parseHash(): Route {
   const raw = window.location.hash.replace(/^#/, '') || '/'
@@ -29,10 +44,10 @@ function parseHash(): Route {
   const moved = redirectOf(path || '/')
   if (moved) {
     // an old address (the Cards tabs): show the library page and put its address in place, query and all
-    window.history?.replaceState?.(null, '', `#${moved}${query ? `?${query}` : ''}`)
-    return { path: moved, params: new URLSearchParams(query || '') }
+    window.history?.replaceState?.(window.history.state, '', `#${moved}${query ? `?${query}` : ''}`)
+    return { path: moved, params: new URLSearchParams(query || ''), key: entryKey() }
   }
-  return { path: path || '/', params: new URLSearchParams(query || '') }
+  return { path: path || '/', params: new URLSearchParams(query || ''), key: entryKey() }
 }
 
 /** Ask the sidebar to count again (after adding, deleting or answering). */
@@ -49,11 +64,69 @@ export function setLeaveGuard(g: (() => boolean) | null) { leaveGuard = g }
 /** May the current page be left? Asks the guard, if there is one. */
 export function canLeave(): boolean { return !leaveGuard || leaveGuard() }
 
+/** When the sidebar folds or unfolds, its width and <main>'s left edge move together over 200 ms (one animated
+ *  length on .app, --side-cur; folding waits 80 ms for the labels to fade). The page's layout keeps the width it
+ *  had until that ends (it only shifts; what sticks out is clipped), so nothing reflows mid-animation; then it
+ *  takes the new width once, under a 120 ms crossfade (a view transition where the browser has them). */
+function useFoldReflow(collapsed: boolean, main: React.RefObject<HTMLElement | null>) {
+  const first = useRef(true)
+  useLayoutEffect(() => {
+    if (first.current) { first.current = false; return }
+    const el = main.current
+    const app = el?.parentElement
+    const frame = el?.querySelector<HTMLElement>(':scope > .page-frame')
+    if (!el || !app || !frame || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    // the width has not started to move yet: this is still the old one
+    frame.style.width = `${frame.getBoundingClientRect().width}px`
+    el.classList.add('is-folding')
+    // once only: a late end of the previous fold must not undo this one
+    let done = false
+    const settle = () => {
+      frame.style.width = ''
+      el.classList.remove('is-folding')
+    }
+    const onEnd = (e: TransitionEvent) => { if (e.target === app && e.propertyName === '--side-cur') release() }
+    const release = () => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      app.removeEventListener('transitionend', onEnd)
+      app.removeEventListener('transitioncancel', onEnd)
+      const doc = document as Document & { startViewTransition?: (f: () => void) => unknown }
+      if (doc.startViewTransition && frame.isConnected) doc.startViewTransition(settle)
+      else settle()
+    }
+    // the transition of --side-cur (getAnimations starts it now, delay included): release when it has run,
+    // also when it is cancelled
+    const move = app.getAnimations?.()?.find((a) => (a as CSSTransition).transitionProperty === '--side-cur')
+    move?.finished.then(release, release)
+    app.addEventListener('transitionend', onEnd)
+    app.addEventListener('transitioncancel', onEnd)
+    // no transition (narrow window, review): release at once; else a safety net if no end ever comes
+    const timer = window.setTimeout(release, move ? 5000 : 0)
+    return () => {
+      if (done) return
+      done = true
+      window.clearTimeout(timer)
+      app.removeEventListener('transitionend', onEnd)
+      app.removeEventListener('transitioncancel', onEnd)
+      settle()
+    }
+  }, [collapsed, main])
+}
+
 export default function App() {
   const L = useLabels()
   const [route, setRoute] = useState<Route>(parseHash)
+  // the sidebar follows the address at once; the page itself waits (up to DATA_WAIT_MS) for its data
+  const [navPath, setNavPath] = useState(route.path)
+  const pending = useRef(0)
+  const shownKey = useRef(route.key)
+  const restoring = useRef(false)
+  useEffect(() => { if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual' }, [])
   const [counts, setCounts] = useState<SidebarCounts | null>(null)
   const [collapsed, setCollapsed] = useState(isNarrow)
+  const mainRef = useRef<HTMLElement>(null)
   const [searching, setSearching] = useState(false)
   useEffect(() => {
     const on = (e: HashChangeEvent) => {
@@ -62,7 +135,16 @@ export default function App() {
         return
       }
       leaveGuard = null
-      setRoute(parseHash())
+      scrollOf.set(shownKey.current, window.scrollY)
+      const next = parseHash()
+      setNavPath(next.path)
+      const token = ++pending.current
+      const show = () => {
+        if (token !== pending.current) return // a later click won
+        restoring.current = scrollOf.has(next.key)
+        startTransition(() => setRoute(next))
+      }
+      Promise.race([prefetchRoute(next.path), new Promise((r) => window.setTimeout(r, DATA_WAIT_MS))]).then(show)
     }
     const unload = (e: BeforeUnloadEvent) => { if (leaveGuard) { e.preventDefault(); e.returnValue = '' } }
     window.addEventListener('hashchange', on)
@@ -73,8 +155,15 @@ export default function App() {
   useEffect(() => {
     if (route.path === '/review') return
     loadCounts()
-    window.scrollTo?.(0, 0)
   }, [route.path, loadCounts])
+  // a new page starts at the top; Back and Forward return to where that page was left
+  useLayoutEffect(() => {
+    if (shownKey.current === route.key) return
+    shownKey.current = route.key
+    const y = restoring.current ? scrollOf.get(route.key) ?? 0 : 0
+    restoring.current = false
+    window.scrollTo?.(0, y)
+  }, [route.key])
   useEffect(() => {
     window.addEventListener('ziying:attention', loadCounts)
     window.addEventListener('ziying:counts', loadCounts)
@@ -94,7 +183,8 @@ export default function App() {
     toggleSidebar: () => setCollapsed((c) => !c),
     go: (key) => {
       const item = navItems(L.t).find((n) => n.key === key)
-      if (item) navigate(item.href)
+      if (item?.id === 'review') void openReview(item.href, document.querySelector<HTMLElement>('.sidebar a.nav-item[data-nav="review"]'))
+      else if (item) navigate(item.href)
       return !!item
     },
   }), [L])
@@ -121,13 +211,18 @@ export default function App() {
   else if (p === '/levels') page = <LevelsPage />
   else page = <DashboardPage />
 
-  if (p === '/review') return <div className="app app-review"><main>{page}</main></div>
+  // one shell for every page (never mounted again); only the page inside <main> changes, fading in
+  const review = p === '/review'
+  useFoldReflow(collapsed, mainRef)
   return (
-    <div className={collapsed ? 'app side-collapsed' : 'app'}>
-      <Sidebar path={p} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />
-      <main>{page}</main>
-      {searching && <CommandSearch onClose={() => setSearching(false)} />}
+    <div className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}`}>
+      <Sidebar path={navPath} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />
+      <main ref={mainRef}>
+        <div className="page-frame" key={p}>{page}</div>
+      </main>
+      <Presence>{searching && <CommandSearch onClose={() => setSearching(false)} />}</Presence>
       <ToastHost />
+      <NothingToReviewHost />
     </div>
   )
 }

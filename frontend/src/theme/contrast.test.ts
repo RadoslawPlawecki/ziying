@@ -147,9 +147,39 @@ describe('contrast in every theme x variant', () => {
     expect(out).toEqual([])
   })
 
+  it('sidebar hover (6 %) and current item (10 %) tints of the text colour keep labels and icons readable', () => {
+    const out: string[] = []
+    for (const t of THEMES) for (const v of ['light', 'dark'] as const) {
+      const p = t[v]
+      const hover = over(p.text, p.surface, 0.06)
+      const active = over(p.text, p.surface, 0.10)
+      const checks: [string, string, string, number][] = [
+        ['text on hover', p.text, hover, 7], ['text-secondary on hover', p['text-secondary'], hover, 4.5],
+        ['ink-strong on active', p['ink-strong'], active, 7], ['accent icon on active', p.accent, active, 3],
+      ]
+      for (const [what, fg, bg, min] of checks) if (contrast(fg, bg) < min) out.push(`${t.id} ${v}: ${what} ${contrast(fg, bg).toFixed(2)}:1`)
+    }
+    expect(out).toEqual([])
+  })
+
   it('the border is visible against the background', () => {
     const bad = THEMES.flatMap((t) => (['light', 'dark'] as const)
       .filter((v) => contrast(t[v].border, t[v].bg) < 1.1).map((v) => `${t.id} ${v}`))
     expect(bad).toEqual([])
+  })
+})
+
+describe('the Delete button of the edit dialogs (danger text, a danger tint on hover)', () => {
+  it('keeps at least 4.5:1 on the dialog surface, plain and hovered, in every theme x variant', () => {
+    const out: string[] = []
+    for (const t of THEMES)
+      for (const variant of ['light', 'dark'] as const) {
+        const p = t[variant] as Record<string, string>
+        for (const bg of [p.surface, over(p.danger, p.surface, 0.1)]) {
+          const r = contrast(p.danger, bg)
+          if (r < 4.5) out.push(`${t.id} ${variant}: danger ${p.danger} on ${bg} = ${r.toFixed(2)}:1`)
+        }
+      }
+    expect(out).toEqual([])
   })
 })

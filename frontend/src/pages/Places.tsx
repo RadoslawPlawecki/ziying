@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, type CharRef, type Place } from '../api'
+import Field from '../components/Field'
+import { api, peek, type CharRef, type Place } from '../api'
 import { navigate, refreshCounts, setLeaveGuard } from '../App'
 import { toneName } from '../components/Details'
 import EditCell from '../components/EditCell'
 import EmptyState from '../components/EmptyState'
+import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import Icon, { BackLink } from '../components/Icon'
 import { ITEM_STATUS, itemStatus, statusLabel } from '../components/ItemFilters'
@@ -16,13 +18,16 @@ import PatternSurface from '../components/PatternSurface'
 import { showToast } from '../components/Toast'
 import { plural } from '../format'
 import { useLabels } from '../settings'
+import { Presence } from '../components/Presence'
+import { PeekPanel, type PeekItem } from '../components/Peek'
+import { UsedByGrid } from '../components/UsedBy'
 
 const FILTER_KEYS = ['level', 'status', 'used', 'spots']
 const DEFAULTS = { group: 'level', sort: 'final' }
 
 export default function PlacesPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
-  const [rows, setRows] = useState<Place[] | null>(null)
+  const [rows, setRows] = useState<Place[] | null>(() => peek('/api/content/places'))
   const [err, setErr] = useState('')
   const [view, setView] = useListView('/library/places', params, FILTER_KEYS, DEFAULTS)
   const fold = useFoldState(`places-${view.group}`)
@@ -89,12 +94,16 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
         <button className="btn" disabled={add.busy || !add.values.final.trim() || !add.values.name.trim()}>Add {L.lc('place')}</button>
         {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
-      {!rows && !err && <p className="muted">Loading…</p>}
+      {!rows && !err && <ListSkeleton />}
       {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('places')} yet`}>Add one above, or import them in <a href="#/import">Import and backup</a>.</EmptyState>}
       {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('places')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
         <GroupedList label={L.t('places')} groups={groups} grouped={view.group !== 'none'} fold={fold}
-          columns="3.5rem minmax(7rem, 1fr) minmax(0, 2.6fr)" focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          columns={[
+            { key: 'final', width: '3.5rem', label: 'Final' }, { key: 'name', width: 'minmax(7rem, 1fr)', label: 'Name' },
+            ...[1, 2, 3, 4, 5].map((t) => ({ key: `spot${t}`, width: '7rem', label: `${L.t('spot')} ${t}` })),
+            { key: 'status', width: 'var(--col-status)', label: 'Status' },
+          ]} statusLabels={ITEM_STATUS.map(([, l]) => l)} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(p) => p.id} href={(p) => `/places/${p.id}`} rowClass={(p) => (p.card_suspended ? 'is-suspended' : undefined)}
           renderRow={(p) => {
             const st = itemStatus(p)
@@ -102,17 +111,19 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
               <>
                 <span className="cell-key k-place">{p.final}</span>
                 <span className="cell-main">{p.name ?? <span className="muted">no name yet</span>}</span>
-                <span className="cell-meta">
-                  <span className="spot-strip" aria-label={`${L.t('spots')}: ${p.spots.map((s) => `${s.tone} ${s.name ?? 'not named'}`).join(', ')}`}>
-                    {p.spots.map((s) => (
-                      <span key={s.tone} className={!s.name && s.character_count ? 'spot-pip warn-text' : s.name ? 'spot-pip' : 'spot-pip muted'}
-                            title={`${toneName(s.tone)}: ${s.name ?? 'not named'}${s.character_count ? ` · ${plural(s.character_count, 'character')}` : ''}`}>
-                        <span className="muted">{s.tone}</span> {s.name ?? '—'}
-                      </span>
-                    ))}
-                  </span>
-                  <StatusChip status={st} label={statusLabel(st)} />
-                </span>
+                {[1, 2, 3, 4, 5].map((tone) => {
+                  // five equal columns, one per tone: a long name is cut short (full name in the tooltip), an empty spot is "—"
+                  const s = p.spots.find((x) => x.tone === tone)
+                  const name = s?.name ?? null
+                  const used = s?.character_count ?? 0
+                  return (
+                    <span key={tone} className={`cell-spot${!name && used ? ' warn-text' : !name ? ' muted' : ''}`}
+                          title={`${toneName(tone)}: ${name ?? 'not named'}${used ? ` (${plural(used, 'character')})` : ''}`}>
+                      {name ?? '—'}
+                    </span>
+                  )
+                })}
+                <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
               </>
             )
           }} />
@@ -133,6 +144,8 @@ export function PlaceDetail({ id }: { id: number }) {
     try { await api.put(`/api/content/places/${id}`, patch); load() } catch (e) { setErr((e as Error).message); throw e }
   }
   const [deleting, setDeleting] = useState(false)
+  // a character of a spot opens its peek panel here
+  const [peeked, setPeeked] = useState<PeekItem | null>(null)
   const spotEdit = useSpotEdit(p, id, load)
 
   if (!p) return <div className="page"><p className={err ? 'error' : 'muted'}>{err || 'Loading…'}</p></div>
@@ -145,11 +158,16 @@ export function PlaceDetail({ id }: { id: number }) {
       </PatternSurface>
       {err && <p className="error">{err}</p>}
       <div className="form-grid two">
-        <label>Final<EditCell className="" label="Final" value={p.final} onSave={(v) => save({ final: v })} /></label>
-        <label>Name<EditCell className="" label="Name" value={p.name} onSave={(v) => save({ name: v })} invalid={p.missing.includes('name')} /></label>
-        <label>Level<EditCell className="" label="Level" value={p.level != null ? String(p.level) : ''} onSave={(v) => save({ level: v ? Number(v) : null })} />
-          <span className="tiny muted">Empty: the lowest level of its characters.</span></label>
-        <label className="span2">Notes<EditCell className="" label="Notes" value={p.notes} onSave={(v) => save({ notes: v })} /></label>
+        <Field label="Final"><EditCell className="" label="Final" value={p.final} onSave={(v) => save({ final: v })} /></Field>
+        <Field label="Name"><EditCell className="" label="Name" value={p.name} onSave={(v) => save({ name: v })} invalid={p.missing.includes('name')} /></Field>
+        <Field label="Level" optional hint="Empty: the lowest level of its characters.">
+          <EditCell className="" label="Level" value={p.level != null ? String(p.level) : ''} onSave={(v) => save({ level: v ? Number(v) : null })} />
+        </Field>
+        <Field label="Notes" optional className="span2"><EditCell className="" label="Notes" value={p.notes} onSave={(v) => save({ notes: v })} /></Field>
+      </div>
+      <div className="used-head place-used-head">
+        {/* every character is shown below, by spot: the heading alone, as in the dialogs when all of them fit */}
+        <h3>{p.used_by.length ? `Used by ${plural(p.used_by.length, 'character')}, by ${L.lc('spot')}` : 'Not used by any character yet'}</h3>
       </div>
       <div className="block-head spots-head">
         <h2>{L.t('spots')}</h2>
@@ -185,13 +203,12 @@ export function PlaceDetail({ id }: { id: number }) {
               ? <textarea className="spot-notes" rows={2} aria-label={`Notes for the ${L.lc('spot')} for ${toneName(s.tone)}`} placeholder="Notes"
                           value={spotEdit.draft[i]?.notes ?? ''} onChange={(e) => spotEdit.change(i, 'notes', e.target.value)} />
               : s.notes ? <p className="spot-notes notes-text">{s.notes}</p> : null}
-            <div className="used-by">
-              {(s.characters ?? []).map((c) => (
-                <a key={c.id} className="chip" href={`#/characters/${c.id}`} title={`${c.keyword ?? ''} · Level ${c.level}`}>
-                  <span className="glyph" lang="zh-CN">{c.hanzi}</span> {c.keyword}
-                </a>
-              ))}
-              {!s.characters?.length && <span className="tiny muted">No characters here yet.</span>}
+            <div className="spot-used">
+              {s.characters?.length
+                ? <UsedByGrid rows={Infinity} data={s.characters.map((c) => ({ ...c, tone: s.tone }))} total={s.characters.length}
+                              allHref={`#/library/characters?place_id=${p.id}`} onOpen={(cid) => setPeeked({ kind: 'character', id: cid })}
+                              label={`Characters at the ${L.lc('spot')} for ${toneName(s.tone)}`} />
+                : <span className="tiny muted">No characters here yet.</span>}
             </div>
           </section>
         ))}
@@ -200,14 +217,16 @@ export function PlaceDetail({ id }: { id: number }) {
         <SuspendButton entity="places" id={p.id} suspended={!!p.card_suspended} onDone={load} />
         {p.card_suspended ? <span className="tiny muted">Its card is not reviewed.</span> : null}
         <MoreMenu label={`More actions for ${p.final}`}>
-          <DeleteMenuItem onClick={() => setDeleting(true)} disabledReason={p.used_by.length ? 'Used by characters' : undefined} />
+          {/* always active: in use, the next step says why it cannot go and offers Suspend */}
+          <DeleteMenuItem onClick={() => setDeleting(true)} />
         </MoreMenu>
       </div>
-      {deleting && (
-        <DeleteDialog what={`${L.lc('place')} ${p.final}`} keyText={p.final} suspended={!!p.card_suspended} onClose={() => setDeleting(false)}
+      <Presence>{deleting && (
+        <DeleteDialog what={`${L.lc('place')} ${p.final}`} keyText={p.final} suspended={!!p.card_suspended} usedBy={p.used_by.length} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/places/${id}/suspend`, { suspended: true }); load() }}
                       onDelete={async () => { await api.del(`/api/content/places/${id}`); navigate('/library/places') }} />
-      )}
+      )}</Presence>
+      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
     </div>
   )
 }
@@ -234,14 +253,14 @@ export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
     try {
       await api.put(`/api/content/places/${id}/spots`, { spots: draft })
       setEditing(false)
-      showToast({ text: 'Spots saved' })
+      showToast({ text: `Spots of ${p?.final ?? 'the place'} saved`, detail: `${draft.filter((d) => d.name.trim()).length} of 5 named` })
       reload()
     } catch (e) {
       setError((e as Error).message) // the changes stay, so they can be corrected
     } finally {
       setBusy(false)
     }
-  }, [id, draft, reload])
+  }, [id, draft, reload, p])
 
   useEffect(() => {
     if (!editing) return

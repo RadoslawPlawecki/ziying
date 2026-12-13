@@ -1,5 +1,5 @@
 """The anti-generic design rules, checked in the front end's sources: no gradients,
-no backdrop blur, no soft glowing shadows, no violet in the theme tokens, and no emoji as navigation labels."""
+no backdrop blur, no soft glowing shadows, no violet in the theme tokens, no emoji as navigation labels, and no middle dot as a separator."""
 
 import colorsys
 import re
@@ -78,3 +78,67 @@ def test_no_emoji_in_navigation_labels():
     bad = [f"{p.name}: {line.strip()[:80]}" for p in nav if p.exists()
            for line in p.read_text(encoding="utf-8").splitlines() if EMOJI.search(line)]
     assert bad == []
+
+
+# v0.6.1: the logo is 字影 in the accent colour (字 alone when small) and the ring a plain circle stroke;
+# textures (turbulence filters, brush strokes) belong to the background patterns only (theme/patterns.ts, drawn by
+# PatternSurface).
+PATTERN_FILES = {"patterns.ts", "PatternSurface.tsx"}
+
+
+def test_no_brush_marks_outside_the_background_patterns():
+    bad = []
+    for p in sources():
+        if p.name in PATTERN_FILES:
+            continue
+        text = without_comments(p.read_text(encoding="utf-8"))
+        for i, line in enumerate(text.splitlines(), 1):
+            if re.search(r"perfect-freehand|feTurbulence|feDisplacementMap|brush-mark|BrushMark|BrushRing|brush-ring", line):
+                bad.append(f"{p.relative_to(ROOT)}:{i}: {line.strip()[:100]}")
+    assert bad == []
+
+
+def test_perfect_freehand_is_gone():
+    pkg = (ROOT / "frontend" / "package.json").read_text(encoding="utf-8")
+    assert "perfect-freehand" not in pkg
+    assert not (ROOT / "src" / "ziying" / "licenses" / "perfect-freehand-mit.txt").exists()
+    assert "perfect-freehand" not in (SRC / "pages" / "Licences.tsx").read_text(encoding="utf-8")
+
+
+def test_sidebar_hover_and_current_item_are_tints_not_fills():
+    css = (SRC / "index.css").read_text(encoding="utf-8")
+    hover = re.search(r"\.nav-item:hover\s*\{([^}]*)\}", css).group(1)
+    active = re.search(r"\.nav-item\.active[^{]*\{([^}]*)\}", css).group(1)
+    assert "color-mix(in srgb, var(--text) 6%, transparent)" in hover
+    assert "color-mix(in srgb, var(--text) 10%, transparent)" in active
+    assert "surface-2" not in hover and "surface-2" not in active
+
+
+def test_the_seal_is_gone():
+    assert not (SRC / "components" / "Seal.tsx").exists()
+    bad = [f"{p.relative_to(ROOT)}" for p in sources()
+           if re.search(r"\bSeal\b|brand-seal|class(Name)?=\"seal", without_comments(p.read_text(encoding="utf-8")))]
+    assert bad == []
+
+
+def test_popovers_menus_and_dialogs_animate_transform_and_opacity_only():
+    css = (SRC / "index.css").read_text(encoding="utf-8")
+    for name in ("pop-in", "pop-out", "veil-in", "veil-out"):
+        frames = re.search(r"@keyframes " + name + r" \{(.*?)\}\s*\}", css, re.S).group(1)
+        props = set(re.findall(r"([a-z-]+)\s*:", frames))
+        assert props <= {"opacity", "transform"}, (name, props)
+    assert re.search(r"\.pop-anim \{ animation: pop-in 140ms ease-out; \}", css)
+    assert re.search(r"\.pop-anim\.is-leaving \{ animation: pop-out 100ms ease-in", css)
+
+
+def test_no_middle_dot_in_ui_strings():
+    """Separate pieces with a gap, a label and value, a new line or commas: never " · " (or a lone "·")."""
+    assert hits("\u00b7") == []
+
+
+def test_default_card_labels_have_no_middle_dot():
+    from ziying import labels
+
+    out = labels.effective({})
+    assert out["review_scene_read"] == "Scene (read)" and out["review_scene_write"] == "Scene (write)"
+    assert not [v for v in out.values() if "\u00b7" in str(v)]

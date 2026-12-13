@@ -64,7 +64,7 @@ export function useListView(base: string, params: URLSearchParams, filterKeys: s
       const q = viewToQuery(next, d)
       written.current = q
       // keep any one-off keys (open=, highlight=) out of the rewritten address
-      window.history?.replaceState?.(null, '', `#${base}${q ? `?${q}` : ''}`)
+      window.history?.replaceState?.(window.history.state, '', `#${base}${q ? `?${q}` : ''}`)
       return next
     })
   }, [base]) // eslint-disable-line react-hooks/exhaustive-deps

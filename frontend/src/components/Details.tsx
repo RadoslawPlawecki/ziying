@@ -3,7 +3,7 @@ import { useLabels } from '../settings'
 
 export const toneName = (t: number) => (t === 5 ? 'neutral tone' : `tone ${t}`)
 
-/** "Place -ei · Spot: Kitchen (tone 1)" */
+/** "Place -ei, Spot: Kitchen (tone 1)" */
 export function PlaceSpot({ ch }: { ch: Pick<Character, 'place' | 'spot' | 'tone'> }) {
   const L = useLabels()
   if (!ch.place) return <span className="muted">None</span>
@@ -11,7 +11,7 @@ export function PlaceSpot({ ch }: { ch: Pick<Character, 'place' | 'spot' | 'tone
     <>
             {L.t('place')} {ch.place.final}{ch.place.name ? <b> {ch.place.name}</b> : null}
       {ch.spot && (
-        <> · {L.t('spot')}: {ch.spot.named
+        <>, {L.t('spot').toLowerCase()} {ch.spot.named
           ? <>{ch.spot.name} <span className="muted">({toneName(ch.spot.tone)})</span></>
           : <span className="muted">not named yet ({toneName(ch.spot.tone)})</span>}</>
       )}
@@ -29,14 +29,14 @@ export function GuestLine({ g }: { g: Guest | null }) {
   )
 }
 
-/** Guest · Place · Spot · Objects, as a two-column facts list. */
+/** Guest, Place, Spot, Objects, as a two-column facts list. */
 export function CharacterFacts({ ch }: { ch: Character }) {
   const L = useLabels()
   return (
     <dl className="facts">
       <dt className="cat-guest">{L.t('guest')}</dt>
       <dd><GuestLine g={ch.guest} /></dd>
-      <dt className="cat-place">{L.t('place')} · {L.t('spot')}</dt>
+      <dt className="cat-place">{L.t('place')} and {L.lc('spot')}</dt>
       <dd><PlaceSpot ch={ch} /></dd>
       <dt className="cat-object">{L.t('objects')}</dt>
       <dd>
@@ -54,12 +54,77 @@ export function CharacterFacts({ ch }: { ch: Character }) {
   )
 }
 
-/** The answer side of a scene card below the header: the facts, the scene, the sketch and notes. */
+/** Guest | Place and spot | Objects as three equal columns: a small label in its category colour, the main
+ *  value, then a muted detail line ("b-, Male"; "-ai, Upstairs, tone 2"). Stacked below 900 px. */
+export function CharacterColumns({ ch }: { ch: Character }) {
+  const L = useLabels()
+  const g = ch.guest
+  const spot = spotText(ch)
+  return (
+    <div className="answer-columns">
+      <section className="answer-col" aria-label={L.t('guest')}>
+        <h3 className="answer-col-label cat-guest">{L.t('guest')}</h3>
+        {g ? (
+          <>
+            <div className="answer-col-main">{g.name || g.initial}</div>
+            <div className="answer-col-sub muted">{[g.initial, g.category_label].filter(Boolean).join(', ')}</div>
+          </>
+        ) : <div className="answer-col-sub muted">None</div>}
+      </section>
+      <section className="answer-col" aria-label={`${L.t('place')} and ${L.lc('spot')}`}>
+        <h3 className="answer-col-label cat-place">{L.t('place')} and {L.lc('spot')}</h3>
+        {ch.place ? (
+          <>
+            <div className="answer-col-main">{ch.place.name || ch.place.final}</div>
+            <div className="answer-col-sub muted">{[ch.place.final, spot].filter(Boolean).join(', ')}</div>
+          </>
+        ) : <div className="answer-col-sub muted">None</div>}
+      </section>
+      <section className="answer-col" aria-label={L.t('objects')}>
+        <h3 className="answer-col-label cat-object">{L.t('objects')}</h3>
+        {ch.objects.length ? ch.objects.map((o) => (
+          <div key={o.id} className="answer-col-main answer-object">
+            <span className="glyph" lang="zh-CN">{o.glyph}</span>{o.meaning || <i className="muted">no meaning</i>}
+          </div>
+        )) : <div className="answer-col-sub muted">None</div>}
+      </section>
+    </div>
+  )
+}
+
+function spotText(ch: Character): string | null {
+  return ch.spot ? (ch.spot.named ? `${ch.spot.name}, ${toneName(ch.spot.tone)}` : `spot not named yet, ${toneName(ch.spot.tone)}`) : null
+}
+
+/** The same in the peek panel: a two-column grid, the label (in its category colour) 120 px on the left and
+ *  the value on the right: the name (600) over a muted detail line; objects one per line, the glyph in a
+ *  24 px column. */
+export function MemoryGrid({ ch }: { ch: Character }) {
+  const L = useLabels()
+  const g = ch.guest
+  const none = <span className="muted">None</span>
+  return (
+    <dl className="memory-grid">
+      <dt className="cat-guest">{L.t('guest')}</dt>
+      <dd>{g ? <><div className="memory-main">{g.name || g.initial}</div>
+        <div className="memory-sub">{[g.initial, g.category_label].filter(Boolean).join(', ')}</div></> : none}</dd>
+      <dt className="cat-place">{L.t('place')} and {L.lc('spot')}</dt>
+      <dd>{ch.place ? <><div className="memory-main">{ch.place.name || ch.place.final}</div>
+        <div className="memory-sub">{[ch.place.final, spotText(ch)].filter(Boolean).join(', ')}</div></> : none}</dd>
+      <dt className="cat-object">{L.t('objects')}</dt>
+      <dd className="memory-objects">{ch.objects.length ? ch.objects.map((o) => (
+        <div key={o.id} className="memory-object"><span className="glyph" lang="zh-CN">{o.glyph}</span><span>{o.meaning || <i className="muted">no meaning</i>}</span></div>
+      )) : none}</dd>
+    </dl>
+  )
+}
+
+/** The answer side of a scene card below the header: guest, place and objects, the scene, the sketch and notes. */
 export function CharacterBody({ ch }: { ch: Character }) {
   const L = useLabels()
   return (
     <div className="details">
-      <CharacterFacts ch={ch} />
+      <CharacterColumns ch={ch} />
       {ch.scene && <div className="scene-panel" aria-label={L.t('scene')}>{ch.scene}</div>}
       {ch.sketch_path && (
         <div className="details-block">

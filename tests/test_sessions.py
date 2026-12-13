@@ -136,7 +136,7 @@ def test_too_easy_is_refused_after_incorrect_in_the_same_session(loaded):
             break
         rate(client, sid, n["card"]["card_id"], 3)
     four = next(b for b in n["card"]["buttons"] if b["rating"] == 4)
-    assert four["disabled"] and four["reason"] == "Not available after Incorrect in this session"
+    assert four["disabled"] and four["reason"] == "Not after Incorrect"
     assert not any(b.get("disabled") for b in n["card"]["buttons"] if b["rating"] != 4)
     assert rate(client, sid, card["card_id"], 3).status_code == 200
 

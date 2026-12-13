@@ -1,11 +1,16 @@
 /* The toolbar of a library list: search, the Filter popover (field → value → a removable chip), the Display
-   popover (group by, sort, visible columns, fold/unfold all), the result count and the empty-result line. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+   popover (group by, sort, visible columns, fold/unfold all), the result count and the empty-result line.
+   Both popovers share one layout: a grid of 32 px rows, labels in an 80 px column and controls in a 220 px one,
+   12 px padding and the same width every time; they open and close with the animation of components/Presence. */
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ListView } from '../listState'
 import { formatNumber } from '../format'
 import Icon from './Icon'
+import { PopPanel, Presence } from './Presence'
 
-export interface FilterField { key: string; label: string; values: [string, string][] }
+/** A filter: its values as [id, label]. With `chipOnly`, the chip shows the value's label alone ("2+ misses,
+ *  30 days"), when the label would only repeat it. */
+export interface FilterField { key: string; label: string; values: [string, string][]; chipOnly?: boolean }
 export interface Choice { id: string; label: string }
 
 function usePopover() {
@@ -25,8 +30,8 @@ function usePopover() {
 }
 
 /** A list of choices with a narrowing field: ↑/↓ move, Enter picks, Backspace in an empty field goes back. */
-function PickList({ items, onPick, onBack, placeholder, label }: {
-  items: [string, string][]; onPick: (v: string) => void; onBack?: () => void; placeholder: string; label: string
+function PickList({ items, onPick, onBack, placeholder, label, caption }: {
+  items: [string, string][]; onPick: (v: string) => void; onBack?: () => void; placeholder: string; label: string; caption: string
 }) {
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
@@ -35,8 +40,9 @@ function PickList({ items, onPick, onBack, placeholder, label }: {
   const shown = items.filter(([, l]) => l.toLowerCase().includes(q.trim().toLowerCase()))
   useEffect(() => { setAt(0) }, [q])
   return (
-    <div className="pick">
-      <input ref={input} className="pick-input" value={q} placeholder={placeholder} aria-label={label}
+    <div className="pop-grid pick">
+      <span className="pop-label" aria-hidden="true">{caption}</span>
+      <input ref={input} className="pick-input pop-control" value={q} placeholder={placeholder} aria-label={label}
              role="combobox" aria-expanded="true" aria-controls={`pick-${label}`} aria-activedescendant={shown[at] ? `pick-${label}-${at}` : undefined}
              onChange={(e) => setQ(e.target.value)}
              onKeyDown={(e) => {
@@ -45,7 +51,7 @@ function PickList({ items, onPick, onBack, placeholder, label }: {
                else if (e.key === 'Enter') { e.preventDefault(); if (shown[at]) onPick(shown[at][0]) }
                else if (e.key === 'Backspace' && !q && onBack) { e.preventDefault(); onBack() }
              }} />
-      <div className="pick-list" role="listbox" id={`pick-${label}`} aria-label={label}>
+      <div className="pick-list pop-control-col" role="listbox" id={`pick-${label}`} aria-label={label}>
         {shown.length === 0 && <div className="pick-empty muted">No match</div>}
         {shown.map(([v, l], i) => (
           <div key={v} id={`pick-${label}-${i}`} role="option" aria-selected={i === at} className="pick-option"
@@ -70,14 +76,16 @@ function FilterButton({ fields, view, setView, editing, setEditing }: {
       <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} onClick={() => pop.setOpen(!pop.open)}>
         <Icon name="filter" />Filter
       </button>
-      {pop.open && (
-        <div className="popover" role="dialog" aria-label={f ? `Filter by ${f.label}` : 'Filter'}>
-          {!f
-            ? <PickList key="fields" label="Filter field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} />
-            : <PickList key={f.key} label={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)}
-                        onPick={(v) => { setView({ filters: { ...view.filters, [f.key]: v } }); pop.setOpen(false) }} />}
-        </div>
-      )}
+      <Presence>
+        {pop.open && (
+          <PopPanel className="popover filter-pop" role="dialog" aria-label={f ? `Filter by ${f.label}` : 'Filter'}>
+            {!f
+              ? <PickList key="fields" label="Filter field" caption="Field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} />
+              : <PickList key={f.key} label={f.label} caption={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)}
+                          onPick={(v) => { setView({ filters: { ...view.filters, [f.key]: v } }); pop.setOpen(false) }} />}
+          </PopPanel>
+        )}
+      </Presence>
     </div>
   )
 }
@@ -87,48 +95,61 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
   columns: Choice[]; defaultCols: string[]; onFold?: (fold: boolean) => void; allFolded?: boolean
 }) {
   const pop = usePopover()
+  const id = useId()
   const cols = view.cols ?? defaultCols
+  const asc = view.dir === 'asc'
   const toggleCol = (id: string) => setView({ cols: cols.includes(id) ? cols.filter((c) => c !== id) : columns.map((c) => c.id).filter((c) => c === id || cols.includes(c)) })
   return (
     <div className="pop" ref={pop.box}>
       <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} onClick={() => pop.setOpen(!pop.open)}>
         <Icon name="display" />Display
       </button>
-      {pop.open && (
-        <div className="popover display-pop" role="dialog" aria-label="Display">
-          {groups.length > 1 && (
-            <label className="pop-row">Group by
-              <select value={view.group} onChange={(e) => setView({ group: e.target.value })}>
-                {groups.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-              </select>
-            </label>
-          )}
-          <div className="pop-row">
-            <label htmlFor="display-sort">Sort</label>
-            <span className="pop-inline">
-              <select id="display-sort" value={view.sort} onChange={(e) => setView({ sort: e.target.value })}>
-                {sorts.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </select>
-              <button type="button" className="btn small" aria-label={view.dir === 'asc' ? 'Ascending, click for descending' : 'Descending, click for ascending'}
-                      onClick={() => setView({ dir: view.dir === 'asc' ? 'desc' : 'asc' })}>{view.dir === 'asc' ? 'A→Z, 1→9' : 'Z→A, 9→1'}</button>
-            </span>
-          </div>
-          {columns.length > 0 && (
-            <fieldset className="pop-cols">
-              <legend>Columns</legend>
-              {columns.map((c) => (
-                <label key={c.id} className="pop-check"><input type="checkbox" checked={cols.includes(c.id)} onChange={() => toggleCol(c.id)} />{c.label}</label>
-              ))}
-            </fieldset>
-          )}
-          {onFold && view.group !== 'none' && (
-            <div className="pop-actions">
-              <button type="button" className="btn small" onClick={() => onFold(true)} disabled={allFolded}>Fold all</button>
-              <button type="button" className="btn small" onClick={() => onFold(false)}>Unfold all</button>
+      <Presence>
+        {pop.open && (
+          <PopPanel className="popover display-pop" role="dialog" aria-label="Display">
+            <div className="pop-grid">
+              {groups.length > 1 && (
+                <>
+                  <label className="pop-label" htmlFor={`${id}-group`}>Group by</label>
+                  <select id={`${id}-group`} className="pop-control" value={view.group} onChange={(e) => setView({ group: e.target.value })}>
+                    {groups.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
+                  </select>
+                </>
+              )}
+              <label className="pop-label" htmlFor={`${id}-sort`}>Sort</label>
+              <div className="pop-control pop-sort">
+                <select id={`${id}-sort`} value={view.sort} onChange={(e) => setView({ sort: e.target.value })}>
+                  {sorts.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select>
+                <button type="button" className="btn pop-dir" title={asc ? 'Ascending' : 'Descending'}
+                        aria-label={asc ? 'Ascending, click for descending' : 'Descending, click for ascending'}
+                        onClick={() => setView({ dir: asc ? 'desc' : 'asc' })}>
+                  <Icon name={asc ? 'arrow-up' : 'arrow-down'} />
+                </button>
+              </div>
+              {columns.length > 0 && (
+                <>
+                  <span className="pop-label pop-label-top" id={`${id}-cols`}>Columns</span>
+                  <div className="pop-control-col pop-cols" role="group" aria-labelledby={`${id}-cols`}>
+                    {columns.map((c) => (
+                      <label key={c.id} className="pop-check"><input type="checkbox" checked={cols.includes(c.id)} onChange={() => toggleCol(c.id)} />{c.label}</label>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
-          )}
-        </div>
-      )}
+            {onFold && view.group !== 'none' && (
+              <>
+                <hr className="pop-sep" />
+                <div className="pop-actions">
+                  <button type="button" className="btn" onClick={() => onFold(true)} disabled={allFolded}>Fold all</button>
+                  <button type="button" className="btn" onClick={() => onFold(false)}>Unfold all</button>
+                </div>
+              </>
+            )}
+          </PopPanel>
+        )}
+      </Presence>
     </div>
   )
 }
@@ -143,7 +164,7 @@ export default function ListToolbar({
   const [editing, setEditing] = useState<string | null>(null)
   const chips = useMemo(() => Object.entries(view.filters).filter(([, v]) => v).map(([k, v]) => {
     const f = fields.find((x) => x.key === k)
-    return { key: k, label: f?.label ?? k, value: f?.values.find(([id]) => id === v)?.[1] ?? v }
+    return { key: k, label: f?.label ?? k, value: f?.values.find(([id]) => id === v)?.[1] ?? v, bare: !!f?.chipOnly }
   }), [view.filters, fields])
   const search = useRef<HTMLInputElement>(null)
   return (
@@ -167,7 +188,7 @@ export default function ListToolbar({
           {chips.map((c) => (
             <span key={c.key} className="filter-chip">
               <button type="button" className="filter-chip-main" onClick={() => setEditing(c.key)} title="Change this filter">
-                <span className="muted">{c.label}</span> {c.value}
+                {c.bare ? c.value : <><span className="muted">{c.label}</span> {c.value}</>}
               </button>
               <button type="button" className="filter-chip-x" aria-label={`Remove the ${c.label} filter`}
                       onClick={() => { const { [c.key]: _, ...rest } = view.filters; setView({ filters: rest }) }}>

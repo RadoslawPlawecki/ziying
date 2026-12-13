@@ -19,7 +19,7 @@ function settings(over: Record<string, unknown> = {}, labels: Record<string, str
 }
 
 const CARD = {
-  card_id: 7, kind: 'scene_read', kind_label: 'Scene · read', state: 'new', level: 14, prompt: { hanzi: '土' }, quiz: false,
+  card_id: 7, kind: 'scene_read', kind_label: 'Scene (read)', state: 'new', level: 14, prompt: { hanzi: '土' }, quiz: false,
   buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', interval: `${r} d`, days: r })), reps: 0, lapses: 0,
 }
 const ANSWER = {
@@ -125,6 +125,22 @@ describe('review playback', () => {
     expect(document.activeElement).toBe(keyword)
   })
 
+  it('scene_read: a Tab key cap in the Keyword field, hidden from screen readers, described in words', async () => {
+    await startReview()
+    const keyword = screen.getByLabelText('Keyword') as HTMLInputElement
+    const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
+    const hintOf = (el: HTMLElement) => el.parentElement!.querySelector('.key-hint')!
+    expect(hintOf(keyword).textContent).toBe('Tab')
+    expect(hintOf(keyword).tagName).toBe('KBD')
+    expect(pinyin.parentElement!.querySelector('.key-hint')).toBeNull() // the Pinyin field shows nothing
+    expect(hintOf(keyword).getAttribute('aria-hidden')).toBe('true')
+    expect(document.getElementById(keyword.getAttribute('aria-describedby')!)?.textContent).toBe('Press Tab to move to Pinyin')
+    // the input keeps room at the top right for the key cap, so it never covers what is typed
+    expect(keyword.parentElement!.className).toBe('hint-input')
+    fireEvent.keyDown(keyword, { key: 'Tab' })
+    expect(document.activeElement).toBe(pinyin)
+  })
+
   it('scene_read: the pinyin field turns tone numbers into marks and stays editable', async () => {
     await startReview()
     const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
@@ -144,9 +160,10 @@ describe('review playback', () => {
     fireEvent.change(keyword, { target: { value: ' soil ' } })
     fireEvent.change(pinyin, { target: { value: 'tu3' } })
     fireEvent.keyDown(pinyin, { key: 'Enter' }) // Enter in either field shows the answer
-    const lines = await screen.findByLabelText('What you typed')
+    const lines = await screen.findByLabelText('Your answer')
     const rows = [...lines.querySelectorAll('.tc-row')].map((r) => r.textContent)
-    expect(rows).toEqual(['KeywordSoilYou typed soil', 'PinyintǔYou typed tǔ'])
+    expect(rows).toEqual(['KeywordSoilCorrect', 'PinyintǔCorrect']) // a match is a check (and "Correct" for screen readers)
+    expect(lines.querySelectorAll('.tc-ok svg')).toHaveLength(2)
     await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
     const body = posted.find((p) => p.url.endsWith('/answer'))!.body as Record<string, unknown>
     expect(body).toMatchObject({ rating: 3, typed_keyword: 'soil', typed_pinyin: 'tǔ' })
@@ -157,8 +174,8 @@ describe('review playback', () => {
     await startReview()
     fireEvent.change(screen.getByLabelText('Pinyin'), { target: { value: 'tǔ' } })
     fireEvent.keyDown(window, { key: 'Enter' })
-    const lines = await screen.findByLabelText('What you typed')
-    expect(lines.querySelector('.tc-row')!.textContent).toBe('KeywordSoilYou typed nothing')
+    const lines = await screen.findByLabelText('Your answer')
+    expect(lines.querySelector('.tc-row')!.textContent).toBe('KeywordSoilSkipped')
   })
 
   it('builds the logged answer: two columns for two-field cards, typed_answer for the others', () => {
@@ -200,11 +217,14 @@ describe('labels', () => {
     )
     const items = Array.from(document.querySelectorAll('.sidebar .nav-item')).map((a) => a.querySelector('.nav-text')?.textContent)
     // Needs attention is hidden while nothing needs it
-    expect(items).toEqual(['Dashboard', 'Review', 'Levels', 'Characters', 'Words', 'Visitors', 'Stages', 'Props', 'Import and backup', 'Settings'])
+    // then the footer; the collapse button, the mode and GitHub are icon buttons, not rows
+    expect(items).toEqual(['Dashboard', 'Review', 'Levels', 'Characters', 'Words', 'Visitors', 'Stages', 'Props', 'Import and backup', 'Settings', 'Dark'])
     expect(document.querySelector('.sidebar a[aria-current="page"] .nav-text')?.textContent).toBe('Visitors')
     expect(document.querySelector('a[href="#/review?mode=due"] .nav-count')?.textContent).toBe('4')
     expect(document.querySelector('a[href="#/library/words"] .nav-count')).toBeNull() // 0: no count
-    expect(document.querySelector('.sidebar .brush-mark')).not.toBeNull()
+    expect(document.querySelector('.sidebar .brush-mark')).toBeNull() // v0.6.1: the current item is a tint, no brush mark
+    expect(document.querySelector('.side-section-head .nav-text')?.textContent).toBe('Library') // sentence case
+    expect(document.querySelector('.sidebar .brand-mark')?.textContent).toBe('字影') // the logo, no seal
   })
 })
 
@@ -262,7 +282,7 @@ describe('word cards', () => {
     fireEvent.change(pinyin, { target: { value: 'ren2kou3' } })
     await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
     fireEvent.keyDown(meaning, { key: 'Enter' })
-    await screen.findByLabelText('What you typed')
+    await screen.findByLabelText('Your answer')
     await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
     expect(posted.find((p) => p.url.endsWith('/answer'))!.body).toMatchObject({ typed_keyword: 'population', typed_pinyin: 'rénkǒu' })
   })

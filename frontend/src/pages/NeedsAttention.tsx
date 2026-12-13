@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, type AttentionRow, type Category, type Match, type NeedsAttention } from '../api'
+import { PageSkeleton } from '../components/Skeleton'
+import { api, peek, type AttentionRow, type Category, type Match, type NeedsAttention } from '../api'
 import { toneName } from '../components/Details'
 import { CategorySelect, EntityPicker, ObjectTokens } from '../components/Pickers'
 import { useLabels } from '../settings'
@@ -10,7 +11,7 @@ type Entity = 'guests' | 'places' | 'objects' | 'characters'
  *  they are complete; saving one brings its cards back at once. */
 export default function NeedsAttentionPage() {
   const L = useLabels()
-  const [d, setD] = useState<NeedsAttention | null>(null)
+  const [d, setD] = useState<NeedsAttention | null>(() => peek('/api/needs-attention'))
   const [fixed, setFixed] = useState(0)
   const load = useCallback(() => {
     api.get<NeedsAttention>('/api/needs-attention').then((r) => {
@@ -19,7 +20,7 @@ export default function NeedsAttentionPage() {
     })
   }, [])
   useEffect(load, [load])
-  if (!d) return <div className="page"><p className="muted">Loading…</p></div>
+  if (!d) return <PageSkeleton />
   const done = () => { setFixed((n) => n + 1); load() }
 
   if (d.total === 0)
@@ -32,7 +33,7 @@ export default function NeedsAttentionPage() {
 
   const section = (entity: Entity, title: string, rows: AttentionRow[]) => rows.length > 0 && (
     <section className="attention-section">
-      <h2>{title} <span className="group-count">{rows.length}</span></h2>
+      <h2>{title} <span className="count-chip">{rows.length}</span></h2>
       {rows.map((r) => <Fixer key={`${entity}-${r.id}-${r.fields.join()}`} entity={entity} row={r} onDone={done} />)}
     </section>
   )

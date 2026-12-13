@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
-import { api, type AppSettings, type ResourceStatus, type SettingsResponse } from '../api'
+import Field from '../components/Field'
+import { PageSkeleton } from '../components/Skeleton'
+import { api, peek, type AppSettings, type ResourceStatus, type SettingsResponse } from '../api'
 import AppearanceSettings from '../components/Appearance'
 import { Modal } from '../components/Pickers'
 import { formatBytes, formatNumber, plural } from '../format'
 import { useLabels, useSettings } from '../settings'
 import { playRatingSound } from '../sounds'
+import { Presence } from '../components/Presence'
 
 const NUMBERS: [keyof AppSettings, string][] = [
   ['new_per_day', 'New cards per day (words not included)'],
@@ -21,23 +24,29 @@ const BOOLS: [keyof AppSettings, string][] = [
   ['loop_gif', 'Loop the GIF (otherwise it plays once and holds the last frame)'],
 ]
 
+const generalOf = (d: SettingsResponse) =>
+  Object.fromEntries([...NUMBERS, ...BOOLS, ['word_unlock'] as const].map(([k]) => [k, d.settings[k]]))
+const paramsOf = (d: SettingsResponse) => Object.fromEntries(Object.entries(d.settings.scheduler.params).map(([k, v]) => [k, fmt(v)]))
+
 export default function SettingsPage() {
   const L = useLabels()
   const { save: saveSettings, reload } = useSettings()
-  const [data, setData] = useState<SettingsResponse | null>(null)
-  const [general, setGeneral] = useState<Record<string, any>>({})
-  const [params, setParams] = useState<Record<string, string>>({})
-  const [customLabel, setCustomLabel] = useState('')
-  const [labels, setLabels] = useState<Record<string, string>>({})
-  const [res, setRes] = useState<ResourceStatus | null>(null)
+  // opened from the cache when the data is there (api.ts), so the page appears whole at once
+  const first = useState(() => peek<SettingsResponse>('/api/settings'))[0]
+  const [data, setData] = useState<SettingsResponse | null>(first)
+  const [general, setGeneral] = useState<Record<string, any>>(() => (first ? generalOf(first) : {}))
+  const [params, setParams] = useState<Record<string, string>>(() => (first ? paramsOf(first) : {}))
+  const [customLabel, setCustomLabel] = useState(first?.settings.guest_custom_category_label ?? '')
+  const [labels, setLabels] = useState<Record<string, string>>(() => ({ ...first?.labels.labels }))
+  const [res, setRes] = useState<ResourceStatus | null>(() => peek('/api/resources'))
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
 
   const load = () =>
     api.get<SettingsResponse>('/api/settings').then((d) => {
       setData(d)
-      setGeneral(Object.fromEntries([...NUMBERS, ...BOOLS, ['word_unlock'] as const].map(([k]) => [k, d.settings[k]])))
-      setParams(Object.fromEntries(Object.entries(d.settings.scheduler.params).map(([k, v]) => [k, fmt(v)])))
+      setGeneral(generalOf(d))
+      setParams(paramsOf(d))
       setCustomLabel(d.settings.guest_custom_category_label)
       setLabels({ ...d.labels.labels })
     })
@@ -49,7 +58,7 @@ export default function SettingsPage() {
     return () => window.clearTimeout(t)
   }, [res])
 
-  if (!data) return <div className="page"><p className="muted">Loading…</p></div>
+  if (!data) return <PageSkeleton />
   const name = data.settings.scheduler.name
   const docs = data.param_docs?.[name] ?? {}
   const defaults = data.default_params?.[name] ?? {}
@@ -250,7 +259,7 @@ interface ProgressCounts { reviews: number; sessions: number; cards_started: num
  *  a dialog that says what is cleared and kept, and a phrase typed by hand (checked by the server too).
  *  A backup is made first. */
 function ResetProgress() {
-  const [counts, setCounts] = useState<ProgressCounts | null>(null)
+  const [counts, setCounts] = useState<ProgressCounts | null>(() => peek('/api/progress'))
   const [open, setOpen] = useState(false)
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -277,7 +286,7 @@ function ResetProgress() {
       <h2 id="reset-title">Reset progress</h2>
       <p className="tiny muted measure">
         Start learning from scratch with the same content: every card becomes new again and the review history,
-        sessions, mastered characters, milestones, streak and points are cleared. Characters, guests, places,
+        sessions, mastered characters, milestones and streak are cleared. Characters, guests, places,
         objects, audio, GIFs and settings are kept. A backup is made first, so it can be undone with
         {' '}<code>ziying restore</code>.
       </p>
@@ -286,27 +295,27 @@ function ResetProgress() {
         <button className="btn danger" disabled={nothing} onClick={() => setOpen(true)}>Reset progress…</button>
         {nothing && <span className="tiny muted">There is no progress to reset.</span>}
       </div>
-      {open && (
-        <Modal title="Reset all progress?" onClose={close}>
-          <form className="mini-form" onSubmit={(e) => { e.preventDefault(); reset() }}>
+      <Presence>{open && (
+        <Modal title="Reset all progress?" onClose={close} size="confirm"
+          onSubmit={(e) => { e.preventDefault(); if (matches && !busy) reset() }}
+          footer={<><span className="spacer" />
+            <button type="button" className="btn primary" onClick={close}>Keep my progress</button>
+            <button className="btn danger" data-primary disabled={!matches || busy}>{busy ? 'Resetting…' : 'Reset progress'}</button></>}>
+          <div className="mini-form">
             <p>This clears:</p>
             <ul className="reset-list">
-              <li>{plural(counts.reviews, 'review')} in {plural(counts.sessions, 'session')}, with their points</li>
+              <li>{plural(counts.reviews, 'review')} in {plural(counts.sessions, 'session')}</li>
               <li>the progress of {formatNumber(counts.cards_started)} of {plural(counts.cards, 'card')} (all become new)</li>
               <li>{plural(counts.mastered, 'mastered character')} and {plural(counts.milestones, 'milestone')}</li>
             </ul>
             <p className="tiny muted">Your content and settings stay. A backup is made before anything is cleared.</p>
-            <label>Type <b className="phrase">{counts.phrase}</b> to confirm
+            <Field label={<>Type <b className="phrase">{counts.phrase}</b> to confirm</>}>
               <input autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
-            </label>
+            </Field>
             {err && <p className="error">{err}</p>}
-            <div className="row-end">
-              <button type="button" className="btn primary" onClick={close}>Keep my progress</button>
-              <button className="btn danger" disabled={!matches || busy}>{busy ? 'Resetting…' : 'Reset progress'}</button>
-            </div>
-          </form>
+          </div>
         </Modal>
-      )}
+      )}</Presence>
     </section>
   )
 }

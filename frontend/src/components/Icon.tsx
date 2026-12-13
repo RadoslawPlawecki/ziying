@@ -7,6 +7,8 @@ const PATHS = {
   'chevrons-left': 'M12 5l-7 7 7 7M19 5l-7 7 7 7',
   'chevrons-right': 'M5 5l7 7-7 7M12 5l7 7-7 7',
   'arrow-left': 'M19 12H5m6-6-6 6 6 6',
+  'arrow-up': 'M12 19V5m-6 6 6-6 6 6',
+  'arrow-down': 'M12 5v14m-6-6 6 6 6-6',
   close: 'M6 6l12 12M18 6 6 18',
   play: 'M8 5.5v13l10.5-6.5z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
@@ -37,6 +39,9 @@ const PATHS = {
   list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
   audio: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11',
   gif: 'M4 5h16v14H4zM9 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM20 15l-5-5-8 9',
+  stop: 'M7 7h10v10H7z',
+  edit: 'M4 20h4L18.5 9.5l-4-4L4 16zM13.5 6.5l4 4',
+  replay: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4',
   sidebar: 'M4 5h16v14H4zM9.5 5v14',
 } as const
 

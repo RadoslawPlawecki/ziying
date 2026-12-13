@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import Icon from './Icon'
 import { Modal } from './Pickers'
+import { PopPanel, Presence } from './Presence'
 
 export type ItemEntity = 'characters' | 'guests' | 'places' | 'objects' | 'words'
 
@@ -17,8 +18,8 @@ export function SuspendButton({
     try { await api.post(`/api/content/${entity}/${id}/suspend`, { suspended: !suspended }); onDone() } finally { setBusy(false) }
   }
   return (
-    <button type="button" className={`btn ${small ? 'small ' : ''}${suspended ? '' : 'ghost'}`} disabled={busy} onClick={toggle}
-            aria-pressed={suspended} title={suspended ? 'Back into review, with its history' : 'No longer shown in reviews; nothing is deleted'}>
+    <button type="button" className={`btn ${suspended ? '' : 'ghost'}`} disabled={busy} onClick={toggle}
+            aria-pressed={suspended} title={suspended ? 'Back into review, with its history' : "Stop showing it in reviews. Nothing is deleted; Unsuspend brings it back with its history."}>
       {suspended ? 'Unsuspend' : small ? 'Suspend' : 'Suspend from review'}
     </button>
   )
@@ -41,7 +42,7 @@ export function MoreMenu({ label, children }: { label: string; children: ReactNo
       <button type="button" className="btn ghost icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="more" />
       </button>
-      {open && <div className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</div>}
+      <Presence>{open && <PopPanel className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</PopPanel>}</Presence>
     </div>
   )
 }
@@ -56,10 +57,12 @@ export function DeleteMenuItem({ onClick, disabledReason }: { onClick: () => voi
 
 /** Deleting for good: the item's key (hanzi, initial, final or glyph) must be typed to confirm. */
 export function DeleteDialog({
-  what, keyText, onDelete, onClose, suspended, onSuspend,
+  what, keyText, onDelete, onClose, suspended, onSuspend, usedBy = 0,
 }: {
   what: string; keyText: string; onDelete: () => Promise<void>; onClose: () => void
   suspended: boolean; onSuspend: () => Promise<void>
+  /** characters that use it: then it cannot be deleted, and the dialog says so and offers Suspend */
+  usedBy?: number
 }) {
   const [typed, setTyped] = useState('')
   const [err, setErr] = useState('')
@@ -69,9 +72,29 @@ export function DeleteDialog({
     setBusy(true); setErr('')
     try { await f(); onClose() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
+  if (usedBy > 0) {
+    return (
+      <Modal title={`${what[0].toUpperCase()}${what.slice(1)} is in use`} onClose={onClose} size="confirm"
+        footer={<><span className="spacer" />
+          <button type="button" className="btn ghost" onClick={onClose}>{suspended ? 'Close' : 'Cancel'}</button>
+          {!suspended && <button type="button" className="btn primary" disabled={busy} onClick={() => run(onSuspend)}>Suspend from review instead</button>}</>}>
+        <div className="mini-form">
+          <p>Used by {usedBy} {usedBy === 1 ? 'character' : 'characters'}: change them first. Nothing has been deleted.</p>
+          {!suspended && <p className="tiny muted">To stop reviewing it but keep everything, suspend it instead.</p>}
+          {err && <p className="error">{err}</p>}
+        </div>
+      </Modal>
+    )
+  }
   return (
-    <Modal title={`Delete ${what} for good?`} onClose={onClose}>
-      <form className="mini-form" onSubmit={(e) => { e.preventDefault(); if (ok) run(onDelete) }}>
+    <Modal title={`Delete ${what} for good?`} onClose={onClose} size="confirm"
+      onSubmit={(e) => { e.preventDefault(); if (ok) run(onDelete) }}
+      footer={<>
+        {!suspended && <button type="button" className="btn" disabled={busy} onClick={() => run(onSuspend)}>Suspend from review instead</button>}
+        <span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn danger" data-primary disabled={!ok || busy}>Delete for good</button></>}>
+      <div className="mini-form">
         <p>This removes it together with its cards and their whole review history. It cannot be undone in the app.</p>
         {!suspended && (
           <p className="tiny muted">To stop reviewing it but keep everything, suspend it instead.</p>
@@ -80,12 +103,7 @@ export function DeleteDialog({
           <input autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
         </label>
         {err && <p className="error">{err}</p>}
-        <div className="row-end">
-          {!suspended && <button type="button" className="btn primary" disabled={busy} onClick={() => run(onSuspend)}>Suspend from review instead</button>}
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn danger" disabled={!ok || busy}>Delete for good</button>
-        </div>
-      </form>
+      </div>
     </Modal>
   )
 }

@@ -76,8 +76,17 @@ and an import with any incomplete row writes nothing.
 | **Character** | hanzi (one), keyword, pinyin with the tone mark of its tone (no mark only for tone 5), tone 1–5, level, guest, place, a named spot for that place and tone, at least one object; the scene is optional | Scene · read and Scene · write |
 
 Guests, places and objects are picked with searchable fields: type an initial, a final, a glyph or a
-meaning; nothing is ever created without a small form you confirm. A character's spot is not stored on it:
-it is always its place's spot for its tone, shown live in the editor.
+meaning; nothing is ever created without a small form you confirm. In the character editor the cards come in
+pairs that line up (Character beside Audio, Memory palace beside Stroke GIF); below 1100 px the right-hand
+ones go underneath. The tone follows the tone mark you type in the pinyin, and can still be changed by hand.
+In the Audio card each reading of a 多音字 is a row of the same height: its play button, pinyin, meaning (two
+lines at most; the whole of it on hover) and *Use*, or *✓ Chosen* on a faint tint; the recording follows in the
+same grid (*Attached*, or *Added when you save*), then *Use my own file…* and *Remove*.
+
+Every form uses one field layout: the label (*optional* beside it when it is), the field, then any helper
+text 6 px under it; fields are 16 px apart.
+
+A character's spot is not stored on it: it is always its place's spot for its tone, shown live in the editor.
 
 Guests, places and objects have their own cards and an optional level. Created from the character
 editor, they get the character's level, which you can change in the same form; left empty, an item
@@ -85,8 +94,53 @@ takes the lowest level of the characters that use it.
 
 The sidebar has Dashboard, Review (with the number of cards due), Levels and a foldable **Library** section:
 Characters, Words, Guests, Places and Objects, each with its count. Old `#/cards`, `#/characters`, `#/guests`…
-addresses lead to `#/library/…`. Guest and object rows open a small edit dialog (`Enter` or a click);
-characters, words and places open their page.
+addresses lead to `#/library/…`. Guest and object rows open an edit dialog (`Enter` or a click). Every dialog
+has the same frame: the title and a close button on top, a body that scrolls on its own, and a footer with
+secondary and destructive actions on the left and Cancel and the main action on the right; `Esc` closes,
+`Ctrl+Enter` saves, `Tab` stays inside, and closing returns the focus to what opened it. Edit dialogs are
+720 px wide, confirmations 480 px. In an object's dialog, Glyph (large, in the Chinese fonts) and Meaning
+share the first row, Level has the level it gets from its characters beside it, and Notes grow with the text
+up to 8 lines; the stroke order (160 px, Replay in its corner) sits on the right. Below, across the dialog,
+*Used by N characters* and up to two rows of hanzi: hover one for its keyword and pinyin, click it (or `Enter`;
+the arrow keys move) for its peek panel. When they do not all fit, the heading is a link to the Characters list
+filtered by the item, and so is the last cell, *+n*. A guest's dialog is the same without the stroke order. Delete of a
+guest, place or object that characters still use says so and offers to suspend it instead; nothing is deleted.
+Places open their page, where each spot shows its characters as the same hanzi cells.
+
+Notifications appear at the bottom right, up to three: a title (*了 added to Level 9*), an optional line
+(*2 cards ready for review*), an action such as *Open* or *Undo*, and a close button. They go after 5 seconds,
+but not while the pointer or the focus is on them; errors stay until closed.
+
+A character or word row opens a **peek panel** on the right (420 px; the list narrows and hides its least
+important columns), with the level as a chip, Edit and Close in its bar. A character shows its stroke order
+(160 px) and beside it the keyword, the pinyin and, level with the box's bottom, *Audio* and *Replay*, then **Memory** (guest, place and spot,
+objects), the scene, **Status** (a table: state, due, interval and ease of each card) and **Words** (each
+opens that word in the panel). A word shows the word (56 px), meaning and pinyin, then **Characters** (each
+opens that character; a missing one says *Not added yet*) and **Status**. The list keeps the focus, so
+`J`/`K` move and the panel follows: it stays in place and only its content changes, and the rows around the
+selected one are loaded ahead, so it never waits. `Esc` closes it and returns to the row; `E` or **Edit**
+opens the editor. In **Memory** the labels have their category colours (guest, place, object), the same as
+on the answer side of a review. A character row's speaker button (or `P` on the focused row) plays its
+recording and stops on a second press; rows without one show a disabled speaker, "No audio".
+
+The sidebar folds to its icons with the **«** button at the right of the logo or `[`: the sidebar and the page
+move together in 200 ms (folding, the labels fade first; unfolding, they fade in last) and the icons keep their
+place; the page's layout keeps its width while it moves and then takes the space it was given under a short
+crossfade (content up to 1600 px wide, centred beyond that). Folded, the header
+shows 字 alone, and that is the button to unfold it: hovering or focusing it turns 字 into ». At the bottom,
+rows like the others: Import and backup, Settings, the mode (*Light*, *Dark* or *System*; a click moves to the
+next) and *Source code* (the GitHub repository, in a new tab). Folded, only the labels go; tooltips name them.
+
+**Nothing to review.** When nothing is due, Review in the sidebar, `G` `R` and *Review all due* (or `Enter`)
+on the dashboard stay on the page and show a short message beside the control: *Nothing to review*, and under
+it *Next card due at 14:20* (or *tomorrow at 06:00*, or *on 16 December*; the time and the date never break
+across lines). It closes on `Esc`, a click elsewhere or after
+5 seconds. Cards answered Incorrect never count as nothing: a session gives them early when nothing else is
+left. *All done for now* shows only at the end of a session that had cards. The hovered row gets a faint rounded tint of the text colour (fading in quickly and out
+slowly), the current one a stronger tint and bold text; list rows hover the same way, and a group header shows
+its count in a small chip. The tab icon is 字 on a rounded square in the theme's accent colour. Moving between pages keeps the shell: the old page stays until the new one has its data (hovering an
+item loads it ahead; a placeholder shows only after 300 ms), every page starts at the top and Back returns
+to where you were.
 Guests, places, objects and words can also be added from the **add row** under their toolbar: `Enter` adds,
 the row empties (level included) and the cursor goes back to its first field, the new row is highlighted
 and scrolled into view, and a message offers **Undo** for 5 seconds (for a place also **Open**). A problem
@@ -110,12 +164,16 @@ created), and the level of the last character you saved. Filled-in fields are ma
 
 **Lists.** Every library list has a search field, **Filter** (pick a field, then a value; it becomes a chip
 you can change or remove; works from the keyboard) and **Display** (group by, sort field and direction,
-visible columns, fold or unfold every group). Characters filter by level, tone, guest, place, object, status
+visible columns, fold or unfold every group; labels on the left and controls on the right, the sort direction
+an arrow button). Popovers, ⋯ menus, search and dialogs open with a short fade and grow from the control that
+opened them, and close the same way (a fade only when the system asks for reduced motion). Characters filter by level, tone, guest, place, object, status
 (new, learning, in review, mastered, suspended, needs attention) and audio or GIF; guests, places and objects
 by level, status and "used by characters" (and their own extras). The search, filters, grouping and sort are
-kept in the address, so a reload or a shared link shows the same list. Groups have sticky headers and remember
-whether they are folded. `J`/`K` (or `↓`/`↑`) move through the rows, `Enter` opens one. Lists over 300 rows
-draw only what is on screen.
+kept in the address, so a reload or a shared link shows the same list. Groups have sticky headers, slide
+open and shut (groups of over 100 rows fade instead) and remember whether they are folded. The header row and
+the rows share one set of columns, so levels, counts and status chips line up; places show their five spots
+as columns ("—" for an unnamed one). Narrower windows hide the objects column first, then the place name.
+`J`/`K` (or `↓`/`↑`) move through the rows, `Enter` opens one. Lists over 300 rows draw only what is on screen.
 
 **Keyboard everywhere:** `G` then `D` Dashboard, `R` Review, `L` Levels, `C` Characters, `W` Words, `U` Guests,
 `P` Places, `O` Objects, `S` Settings; `[` folds the sidebar; `/` or `Ctrl+K` opens **search** across characters,
@@ -149,7 +207,7 @@ meaning you typed yourself, and typing another word replaces only the fields tha
 reinstall CC-CEDICT in Settings → Resources to get words.)
 
 **Unlocking.** A word card is **locked** until every character in it exists and has been *introduced* (its
-scene · read card is no longer new). Settings → *A word unlocks when its characters are…*: introduced
+scene (read) card is no longer new). Settings → *A word unlocks when its characters are…*: introduced
 (default), in review (graduated from learning) or mastered. Locked words are never shown, are not counted as
 new or due and do not use the new-words limit; the queue checks locks every time, so a word unlocks as soon as
 its last character qualifies. Suspending a character does not lock its words. The editor and the list say
@@ -171,34 +229,43 @@ Each card has its **own schedule**, even within one character.
 | Guest review | "Who is your guest for f-?" | name, category, characters using it |
 | Place review | "Which place is -ei?" | name, its five spots |
 | Object review | "Which component is the object *Ice*?" | glyph, meaning, stroke GIF |
-| Scene · read | the hanzi | keyword, pinyin, audio, stroke GIF, guest, place · spot, objects, scene |
-| Scene · write | the keyword | the same |
+| Scene (read) | the hanzi | keyword, pinyin, audio, stroke GIF, guest, place and spot, objects, scene |
+| Scene (write) | the keyword | the same |
 | Word review | the word | meaning, pinyin, its characters (hanzi + keyword, or "Create character card"), notes |
 
-**Scene · read and word cards** have two fields, *Keyword* (for a word: *Meaning*) and *Pinyin*; `Tab` and
+**Scene (read) and word cards** have two fields, *Keyword* (for a word: *Meaning*) and *Pinyin*; `Tab` and
 `Shift+Tab` move between them, `Enter` reveals, and tone numbers turn into marks as you type (`ming2` → `míng`,
-`lv4` → `lǜ`). The answer side shows each correct value with what you typed beside it, and the review log keeps
-both typed fields.
+`lv4` → `lǜ`). The answer side has a row per field: the correct value, then a check when you had it right,
+*Skipped* when the field was empty, or what you typed (once, muted) with the differences marked: letters you
+left out are an underlined gap in the correct value, wrong letters are in the Incorrect colour, and a wrong
+tone is marked on its vowel. Case and extra spaces never count, and in pinyin no space counts (`míng rì` =
+`míngrì`); tone marks do. The review log keeps both typed fields. Below it, a scene card shows its **guest**,
+**place and spot** and **objects** in three columns (one under another below 900 px).
 
 Prompts never contain audio or the GIF. **Revealing the answer** plays the audio and starts the stroke GIF
 next to the hanzi (Settings: *Play audio when the answer is shown*, *Play stroke GIF when the answer is
 shown*, *Loop the GIF*, on by default). Rating stops them.
 
-**Writing quiz.** When stroke data exists, scene · write and object cards replace the drawing pad with a
+**Writing quiz.** When stroke data exists, scene (write) and object cards replace the drawing pad with a
 Hanzi Writer quiz that checks stroke order and direction. It never rates the card: it highlights a
 suggested rating (default: 0 corrections → Good, 1–2 → Too hard, more or answer shown early → Incorrect;
-thresholds in Settings) and stores the number of corrections in the review log.
+thresholds in Settings) and stores the number of corrections in the review log. Each mistake says what it was
+under the drawing area: *Wrong direction* (the stroke was drawn backwards; the expected stroke flashes with a
+dot at its start and an arrow), *Not this stroke yet* (it is a later stroke) or *Wrong stroke*. The suggestion
+names direction mistakes too, e.g. *2 strokes corrected, 1 wrong direction*.
 
-**Two phases.** A session shows the cards that are due first (**Reviews · 12 of 31**), then the new ones
-(**New cards · 3 of 10**). Between them a short screen says how many cards and minutes the reviews took:
+**Two phases.** A session shows the cards that are due first (**Reviews**, 12 of 31), then the new ones
+(**New cards**, 3 of 10). Between them a short screen says how many cards and minutes the reviews took:
 `Enter` starts the new cards, `Esc` finishes the session. With nothing due a session starts with the new
 cards; with no new cards it ends after the reviews. Cards that fall due during the new cards wait for the next
 session. The summary shows the ratings of the whole session, a small table with each phase's ratings, cards,
-recall, time and points, and lists every card rated **Incorrect**
+recall and time, and lists every card rated **Incorrect**
 (most often missed first), with links to edit it and to see its history.
 
 **Too easy after Incorrect.** A card rated Incorrect cannot be rated Too easy again in the same session:
-the button is greyed out, `4` does nothing, and the server refuses it. Undoing the Incorrect lifts this.
+the button is greyed out, with *Not after Incorrect* where its interval would be, and stays in its place.
+Pressing it or `4` shakes it briefly, says why above the buttons and saves nothing; the server refuses it too.
+Undoing the Incorrect lifts this.
 
 **Rating sounds.** Each rating plays a short, quiet tone made in the browser (no sound files): a low falling
 pair for Incorrect, then low, middle and high for Too hard, Good and Too easy. The character's audio stops
@@ -216,32 +283,55 @@ be given a title. The **Levels** page lists each level with its characters, mast
 button (N = cards due; "Up to date" when none; `R` on a focused level header does the same). Inside an open
 level, a first row shows each card kind's new / learning / in review / mastered counts, then its characters
 and words. Levels with nothing due start folded; the current level (the lowest one not fully mastered) starts
-open. Sessions can cover one level, a range, "up to level N" or all, combined with card types
+open, and the page opens at its top. Sessions can cover one level, a range, "up to level N" or all, combined with card types
 and modes (due, overdue, new). New cards come in order: level, position in the level, then guest → place →
 object → scene read → scene write → word; by default only from the lowest level that still has new cards
 (separately for words and for the other cards). Each level also shows its words: locked, new, learning and mature.
 
 ## Progress
 
-Nothing distracts during a review except the progress bar. The dashboard is a grid of tiles: **Today** (a
-brush ring of today's reviews, cards due now, new today and *Review all due*; its ⋯ menu starts sessions by
-card type or level), **Streak**, **Characters mastered**, the **Activity** heatmap, **This week** (reviews,
-recall, typical answer time, per active day, active days, points; with the change against the 7 days before
-once there are two weeks of reviews), **Next 7 days** (⋯: 14 or 30 days, 12 weeks), **Current level**,
-**Words**, **Milestones** and **Recent sessions**. Today's goal is every due card. The **streak** counts study
+Nothing distracts during a review except the progress bar. On a card with two answers, the focused Keyword
+field shows a small `Tab` key cap in its top-right corner. The dashboard is rows of tiles (a tile without data
+is hidden and the others in its row share its width):
+
+1. **Today**: a ring of today's reviews, cards due now, new today, *About N min* (the cards still to do times
+   the median answer time of the last 14 days; shown from 20 answers), the reviews done and *Review all due*;
+   its ⋯ menu starts sessions by card type or level. Beside it **Streak** and **Characters mastered** (of all,
+   and how many in the last 7 days).
+2. **Characters**: two columns (one under the other below 1100 px). On the left, a mosaic of every character,
+   one row of squares per level, outlined while new, ochre in learning, green in review and in the accent colour
+   when mastered, with *in review or mastered / all* at the end of each row and the legend under it. The squares
+   grow to fill the column (10 to 24 px); one column per 25 levels (fewer only in a narrow window), so folding
+   the sidebar never changes it; with many levels it scrolls inside the tile, starting at the level you are
+   learning now. Hovering or focusing a square magnifies it into a 48 px tile with the hanzi and its keyword and
+   pinyin under it, without moving anything; a click or `Enter` opens it in the peek panel, arrow keys move. On
+   the right, the level you are learning now (the level of the next new card) and the one before it as large
+   cells with the hanzi.
+3. **Next 7 days** (⋯: 14 or 30 days, 12 weeks; hover or focus a bar for its count; each month is named under
+   its first day; when the tile is too narrow for daily bars it shows one bar per week and says so) and
+   **Activity**.
+4. **Hardest characters** (up to 6 with the most Incorrect answers in 30 days, at least 2 each; *All n* opens
+   Characters filtered to *2+ misses, 30 days*, most misses first) and **New this week** (characters first
+   reviewed in the last 7 days).
+5. **This week, 7–13 December** (the calendar week, Monday to Sunday, by study day: reviews, recall, typical
+   answer time, per active day, active days), **Current level** (its characters mastered and its words learned
+   and locked) and **Milestones**.
+6. **Recent sessions**: date, time, reviews, share recalled, duration and card types.
+
+Tooltips stay inside the window and never cover the sidebar; a chart's tooltips stay inside the chart.
+Today's goal is every due card. The **streak** counts study
 days; a character is **mastered** when every card of it is in review with an interval of at least 21 days.
-The 16-week **activity heatmap** shows points per day (one column per week, Monday to Sunday; hover or click a
-day). **Milestones** (100/250/500/1000 mastered, 7/30/100-day streaks, a level fully mastered, 100/250/500 words
+The 16-week **activity heatmap** shades each day by the points its reviews earned (one column per week, Monday
+to Sunday; hover or click a day for its reviews). **Milestones** (100/250/500/1000 mastered, 7/30/100-day streaks, a level fully mastered, 100/250/500 words
 learned) are shown once after a session and listed on the dashboard.
 **Words learned** counts word cards in review with an interval of at least the mastered threshold; word
 reviews count towards the daily goal like any other review.
 
 **Points.** Every review earns points by its rating: Incorrect 1, Too hard 2, Good 3, Too easy 4. They
-are counted from the review log (never stored separately) and shown per day, for today and in total, and
-for each session in its summary.
+are counted from the review log (never stored separately) and only shade the heatmap: no number shows them.
 
 **Reset progress** (Settings, at the end) starts over with the same content: every card becomes new and
-the review history, streak, points, mastery and milestones are cleared. It asks you to type *reset progress*
+the review history, streak, mastery and milestones are cleared. It asks you to type *reset progress*
 and makes a backup first (`ziying restore` undoes it). The same from the command line: `ziying reset-progress`.
 
 ## The scheduler
@@ -268,15 +358,15 @@ add another algorithm, implement `scheduler/base.py`'s `Scheduler` protocol and 
 - **Mode:** Light, Dark or System (the default). System follows your computer's light or dark setting and
   switches live; the page says which mode it is in now. A button at the bottom of the sidebar cycles
   Light → Dark → System.
-- **Light theme:** the theme used whenever the app is light (default: Xuan paper 宣纸).
-- **Dark theme:** the theme used whenever the app is dark (default: Ink night 墨夜).
+- **Light theme:** the theme used whenever the app is light (default: Sky after rain 雨过天青).
+- **Dark theme:** the theme used whenever the app is dark (default: Sky after rain, dark).
 
 So with System, Ink and seal as the light theme and Dunhuang as the dark one, you get paper and ink by day
 and the Dunhuang cave at night. Each theme has a light and a dark version:
 
 | Theme | Character |
 | --- | --- |
-| Xuan 宣纸 / 墨夜 | rice paper and vermilion by day, ink by night; brush marks and a seal; titles in Barlow Condensed |
+| Xuan 宣纸 / 墨夜 | rice paper and vermilion by day, ink by night; titles in Barlow Condensed |
 | Focus | neutral: warm paper by day, graphite at night |
 | Sky after rain 雨过天青 | the pale celadon of Song dynasty Ru ware; calm and airy |
 | Ink and seal 墨与朱 | a scholar's desk: paper, black ink, a cinnabar seal; an ink stone at night |
@@ -286,8 +376,9 @@ and the Dunhuang cave at night. Each theme has a light and a dark version:
 
 Themes change colours only: layout, sizes and keyboard behaviour are the same in all of them. The rating
 buttons look the same in every theme, so their meaning never changes. Guest, place and object labels have
-their own colours. The logo is a seal 印章 (字影 on the theme's accent) in the sidebar and in the browser tab.
-Upgrading from 0.5 moves the old default themes (Sky after rain, Dunhuang) to Xuan; a theme you chose yourself stays. Every colour comes from one file, `frontend/src/theme/themes.ts`. A test checks the
+their own colours. The logo is 字影 in the theme's accent beside the name in the sidebar, and 字 alone in the folded sidebar and the
+browser tab.
+Upgrading from 0.5 moves the old default themes (Sky after rain, Dunhuang) to the current default, Sky after rain; a theme you chose yourself stays. Every colour comes from one file, `frontend/src/theme/themes.ts`. A test checks the
 contrast of every theme and version: body text at least 7:1, secondary text, links, category colours and
 button text at least 4.5:1, focus ring at least 3:1. The page never flashes the wrong theme on start: a small
 script in `index.html` applies your last choice before anything is drawn.
@@ -363,7 +454,7 @@ uv run ziying rebuild
 
 **Settings → Sources and licences** shows every text in full: CC-CEDICT (CC BY-SA 4.0, attribution to
 MDBG and the CC-CEDICT contributors), the Arphic Public License of the stroke data, MIT for Hanzi Writer,
-gifenc, gifuct-js, perfect-freehand, TanStack Virtual and the Octicons GitHub mark, the public-domain status of
+gifenc, gifuct-js, TanStack Virtual and the Octicons GitHub mark, the public-domain status of
 the recordings, the SIL Open Font License 1.1 of the bundled fonts (Source Sans 3, Inter, IBM Plex Sans, Literata,
 Source Serif 4 and Barlow Condensed, the last used only for titles and big numbers in Xuan; each licence also sits next to its
 files in `frontend/src/assets/fonts/`), and Ziying's own MIT licence (`LICENSE.md`).
@@ -378,11 +469,14 @@ npm test                         # frontend: formatting, GIF encoder, quiz sugge
 npm run dev                      # UI with hot reload on :5173 (proxying to `uv run ziying --no-browser`)
 npm run build                    # rebuilds src/ziying/static/ (needs Node 20.19+ or 22.12+)
 npm run fonts                    # copies the bundled fonts from their @fontsource packages
-npm run screenshots -- <url> <dir> [font ...]   # every theme and version, against a scratch copy
-npm run screenshots:patterns -- <url> <dir>    # patterns On/Off in every variant + contrast check (empty scratch folder)
-npm run screenshots:v05 -- <url> <dir>         # sessions, summaries, add rows, spots, heatmap (empty scratch folder)
-node tools/ui-walkthrough.mjs <url> ../artifacts/ui-overhaul   # v0.6 walkthrough + screenshots (empty scratch folder)
+npm run screenshots -- <url> [dir] [font ...]   # every theme and version, against a scratch copy
+npm run screenshots:patterns -- <url> [dir]    # patterns On/Off in every variant + contrast check (empty scratch folder)
+npm run screenshots:v05 -- <url> [dir]         # sessions, summaries, add rows, spots, heatmap (empty scratch folder)
+node tools/ui-walkthrough.mjs <url> [dir]      # v0.6.1 checks, sidebar video + screenshots (empty scratch folder)
 ```
+
+The screenshot scripts write to a folder outside the repository (the system temp folder when none is given)
+and refuse one inside it: screenshots are for checking the work and are never kept in the repo.
 
 `tests/test_design_rules.py` checks the design rules a machine can: no gradients, no backdrop filters, no blurred
 shadows over 8 px, no purple theme tokens and no emoji in navigation. The sidebar's GitHub

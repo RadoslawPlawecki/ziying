@@ -149,17 +149,17 @@ describe('two phases: reviews, then new cards', () => {
       { done: false, phase: 'new', card: card(5, { state: 'new' }), counts: COUNTS, reviewed: 2, progress: { done: 0, left: 10 } },
     ])
     await startSession()
-    expect(document.querySelector('.phase-counter')?.textContent).toBe('Reviews · 1 of 2 · Level 1')
+    expect(document.querySelector('.phase-counter')?.textContent).toBe('Reviews1 of 2Level 1')
     expect(screen.getByRole('progressbar').getAttribute('aria-label')).toBe('Reviews progress')
     fireEvent.keyDown(window, { key: 'Enter' })
     await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
-    expect(document.querySelector('.phase-counter')?.textContent).toBe('Reviews · 2 of 2 · Level 1')
+    expect(document.querySelector('.phase-counter')?.textContent).toBe('Reviews2 of 2Level 1')
     fireEvent.keyDown(window, { key: 'Enter' })
     await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
 
     // the transition: nothing starts by itself
     const region = await screen.findByRole('region', { name: 'Reviews done' })
-    expect(within(region).getByText('31 cards · 12 min')).toBeTruthy()
+    expect(within(region).getByText('31 cards in 12 min')).toBeTruthy()
     expect(within(region).getByRole('button', { name: /Start 10 new cards/ })).toBeTruthy()
     expect(within(region).getByRole('button', { name: /Finish session/ })).toBeTruthy()
     await act(async () => { await tick(50) })
@@ -168,7 +168,7 @@ describe('two phases: reviews, then new cards', () => {
     await act(async () => { fireEvent.keyDown(window, { key: 'Enter' }) })
     await act(async () => { await tick() })
     expect(calls.find((c) => c.url === '/api/sessions/1/phase')?.body).toEqual({ phase: 'new' })
-    expect(document.querySelector('.phase-counter')?.textContent).toBe('New cards · 1 of 10 · Level 1')
+    expect(document.querySelector('.phase-counter')?.textContent).toBe('New cards1 of 10Level 1')
   })
 
   it('Esc on the transition screen finishes the session', async () => {
@@ -177,7 +177,7 @@ describe('two phases: reviews, then new cards', () => {
         transition: { reviewed: 5, seconds: 30, new_cards: 3 } },
     ])
     await startSession()
-    expect(screen.getByText('5 cards · under a minute')).toBeTruthy()
+    expect(screen.getByText('5 cards in under a minute')).toBeTruthy()
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }) })
     expect(calls.some((c) => c.url === '/api/sessions/1/end')).toBe(true)
     expect(calls.some((c) => c.url === '/api/sessions/1/phase')).toBe(false)
@@ -186,7 +186,7 @@ describe('two phases: reviews, then new cards', () => {
   it('a session without due cards starts in the New cards phase, with that label', async () => {
     session([{ done: false, phase: 'new', card: card(5, { state: 'new' }), counts: { learning: 0, review: 0, new: 3 }, reviewed: 0, progress: { done: 0, left: 3 } }])
     await startSession()
-    expect(document.querySelector('.phase-counter')?.textContent).toBe('New cards · 1 of 3 · Level 1')
+    expect(document.querySelector('.phase-counter')?.textContent).toBe('New cards1 of 3Level 1')
     expect(screen.queryByRole('region', { name: 'Reviews done' })).toBeNull()
   })
 
@@ -229,19 +229,28 @@ describe('rating: sound and Too easy after Incorrect', () => {
     expect(audio.oscillators()).toHaveLength(0)
   })
 
-  it('Too easy is greyed with a tooltip after Incorrect, and key 4 does nothing', async () => {
-    const reason = 'Not available after Incorrect in this session'
+  it('Too easy is greyed after Incorrect, its reason in place of the interval; key 4 and a click shake it, say why and save nothing', async () => {
+    const reason = 'Not after Incorrect'
+    const why = "Too easy isn't available after Incorrect on this card in this session. Choose 1–3."
     const blocked = card(1, { buttons: [button(1), button(2), button(3), button(4, { disabled: true, reason })] })
     const calls = session([{ ...first, card: blocked }])
     await startSession()
     fireEvent.keyDown(window, { key: 'Enter' })
     const four = document.querySelector('.rate-4') as HTMLButtonElement
     expect(four.getAttribute('aria-disabled')).toBe('true')
-    expect(four.getAttribute('title')).toBe(reason)
+    expect(four.getAttribute('title')).toBe(why)
     expect(four.className).toContain('is-disabled')
-    expect(four.textContent).toContain('4') // its usual label and key stay
+    expect(four.textContent).toBe(`Too easy${reason}4`) // its label and key stay, the reason replaces the interval
+    expect([...document.querySelectorAll('.rating-buttons .rate')].map((b) => b.className.match(/rate-(\d)/)![1])).toEqual(['1', '2', '3', '4'])
+    const line = document.querySelector('.rate-refusal')!
+    expect(line.getAttribute('aria-live')).toBe('polite')
+    expect(line.textContent).toBe('')
     await act(async () => { fireEvent.keyDown(window, { key: '4' }) })
+    expect(four.className).toMatch(/is-shaking shake-a/)
+    expect(line.textContent).toBe(why)
     await act(async () => { fireEvent.click(four) })
+    expect(four.className).toMatch(/is-shaking shake-b/) // a second press shakes it again
+    expect(document.querySelectorAll('.rate-refusal')).toHaveLength(1)
     expect(answers(calls)).toHaveLength(0)
     await act(async () => { fireEvent.keyDown(window, { key: '3' }) }) // the other ratings still work
     expect(answers(calls).map((c) => c.body.rating)).toEqual([3])
@@ -280,9 +289,10 @@ describe('session summary', () => {
     const table = within(screen.getByRole('region', { name: 'By phase' })).getByRole('table')
     const cells = (name: string) => within(within(table).getByRole('row', { name: new RegExp(`^${name}`) }))
       .getAllByRole('cell').map((c) => c.textContent)
-    // Incorrect, Too hard, Good, Too easy, cards, recalled, time, points
-    expect(cells('Reviews')).toEqual(['2', '1', '5', '0', '7', '75%', '7:00', '18'])
-    expect(cells('New cards')).toEqual(['1', '0', '2', '1', '3', '75%', '2:30', '12'])
+    // Incorrect, Too hard, Good, Too easy, cards, recalled, time (no points)
+    expect(cells('Reviews')).toEqual(['2', '1', '5', '0', '7', '75%', '7:00'])
+    expect(cells('New cards')).toEqual(['1', '0', '2', '1', '3', '75%', '2:30'])
+    expect(document.body.textContent).not.toMatch(/point/i)
   })
 
   it('a session with one phase has no phase table', async () => {
@@ -305,7 +315,7 @@ describe('session summary', () => {
     expect(tiles).toHaveLength(2)
     expect(tiles[0].querySelector('.it-key')?.textContent).toBe('土')
     expect(tiles[0].querySelector('.it-count')?.textContent).toBe('×2')
-    expect(tiles[0].querySelector('.it-kind')?.textContent).toBe('Scene · read')
+    expect(tiles[0].querySelector('.it-kind')?.textContent).toBe('Scene (read)')
     expect(within(tiles[0]).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('#/characters/1')
     expect(within(tiles[1]).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('#/library/guests?highlight=2')
     await act(async () => { fireEvent.click(within(tiles[0]).getByRole('button', { name: 'History' })) })
@@ -395,7 +405,7 @@ describe('adding from a list', () => {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })) })
       await act(async () => { await tick() })
       expect(calls.some((x) => x.url === `${c.path}/9` && x.method === 'DELETE')).toBe(true)
-      expect(document.querySelector('.toast-title')?.textContent).toBe('Undone')
+      expect(document.querySelector('.toast-box:last-child .toast-title')?.textContent).toBe(`${c.toast.replace(/ added$/, '')} removed again`)
     })
 
     it(`${c.name}: an error stays under the field that caused it, with the values kept`, async () => {
@@ -472,7 +482,7 @@ describe('editing the spots of a place', () => {
     expect(put[0].body.spots).toHaveLength(5)
     expect(put[0].body.spots[1]).toEqual({ tone: 2, name: 'Hall', notes: '' })
     expect(screen.queryByLabelText(/Name of the spot/)).toBeNull()
-    expect(document.querySelector('.toast-title')?.textContent).toBe('Spots saved')
+    expect(document.querySelector('.toast-title')?.textContent).toBe('Spots of -ei saved')
   })
 
   it('Ctrl+Enter saves, Esc and Cancel discard', async () => {

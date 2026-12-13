@@ -17,12 +17,15 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+import { outDir } from './outdir.mjs'
 
-const [base, out] = process.argv.slice(2)
-if (!base || !out) {
-  console.error('usage: node tools/pattern-screenshots.mjs <base-url> <out-dir>')
+const [base, outArg] = process.argv.slice(2)
+if (!base) {
+  console.error('usage: node tools/pattern-screenshots.mjs <base-url> [out-dir]  (out-dir outside the repository; default: the temp folder)')
   process.exit(2)
 }
+const out = outDir(outArg, 'patterns')
+console.log(`screenshots in ${out}`)
 mkdirSync(out, { recursive: true })
 const THEMES = ['focus', 'sky', 'ink', 'dunhuang', 'porcelain', 'classic'] // as in src/theme/themes.ts
 const PARTS = { sidebar: 'aside.pattern-surface', band: 'header.page-band', empty: '.empty-state' }

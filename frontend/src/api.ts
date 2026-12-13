@@ -72,7 +72,11 @@ export interface Character {
   level_title: string | null
   objects: { id: number; glyph: string; meaning: string | null; stroke_gif_path: string | null }[]
   audio: Audio[]
-  cards: { id: number; kind: Kind; state: string; suspended: number; due_at: string | null; interval_days: number | null; reps: number; lapses: number }[]
+  cards: { id: number; kind: Kind; state: string; suspended: number; due_at: string | null; interval_days: number | null; ease?: number | null; reps: number; lapses: number }[]
+  /** words that use this character, with their card */
+  words?: { id: number; text: string; pinyin: string; meaning: string; level: number; card_state: string | null; card_suspended: number | null; card_due_at: string | null; status?: WordStatus }[]
+  /** as in the list: new, learning, review, mastered, suspended or attention */
+  status?: CharacterRow['status']
   missing: string[]
   problems: string[]
 }
@@ -81,10 +85,14 @@ export interface CharacterRow {
   id: number; hanzi: string; keyword: string | null; pinyin: string | null; tone: number | null; level: number
   lesson_order: number | null; missing: string[]; guest: string | null; place: string | null; spot: string | null
   audio_count: number; has_gif: number; objects: string | null
+  /** the first recording, for the row's play button */
+  audio_url?: string | null
   guest_id: number | null; place_id: number | null; guest_name: string | null; place_name: string | null
   /** the ids of its objects, comma-separated in scene order */
   object_ids: string | null
   status: 'attention' | 'suspended' | 'mastered' | 'learning' | 'new' | 'review'
+  /** Incorrect answers on its cards in the last 30 days */
+  misses?: number
 }
 
 export interface CardCounts {
@@ -247,13 +255,20 @@ export interface Dashboard {
   needs_attention: number
   suspended: number
   reviews_today: number
-  /** 1–4 points per review by its rating; derived from the review log */
-  points_today: number
-  points_total: number
   /** today's goal is every due card: reviews done so far and cards still left (due, learning, new for today) */
   goal: { done: number; left: number }
+  /** cards still to do x the median answer time of the last 14 days, in minutes; null with under 20 answers */
+  estimate_minutes: number | null
+  /** the characters with the most Incorrect answers in the last 30 days (at least 2 each): the top 6, and how many in all */
+  hardest: (WallChar & { misses: number })[]
+  hardest_total: number
+  /** characters first reviewed in the last 7 days, newest first (at most 12) */
+  new_this_week: { total: number; items: WallChar[] }
+  /** every character with its status; the level learned now (of the next new card, else the highest reviewed one)
+   *  and the level with characters before it */
+  wall: { total: number; learning_now: number | null; previous: number | null; characters: (WallChar & { level: number })[] }
   streak: { current: number; longest: number }
-  mastered: { total: number; this_week: number; per_level: { level: number; mastered: number; characters: number }[] }
+  mastered: { total: number; this_week: number; last_7_days: number; per_level: { level: number; mastered: number; characters: number }[] }
   heatmap: HeatDay[]
   milestones: Milestone[]
   forecast: ForecastDay[]
@@ -261,15 +276,22 @@ export interface Dashboard {
   activity: { days: number; answers: number; recall: number | null; median_think_ms: number | null }
   by_kind: Partial<Record<Kind, { total: number; due: number; new: number }>>
   levels: number[]
-  /** the last 7 study days and the 7 before (previous is null when nothing was reviewed in them) */
-  week: { current: WeekStats; previous: WeekStats | null }
+  /** this calendar week, Monday to Sunday by study days, with its first and last date */
+  week: { current: WeekStats; start: string; end: string }
   /** the lowest level with a character not mastered yet */
-  current_level: { level: number; characters: number; mastered: number } | null
+  current_level: { level: number; characters: number; mastered: number; words: { total: number; learned: number; locked: number } } | null
+}
+
+export type CharStatus = 'new' | 'learning' | 'review' | 'mastered' | 'suspended' | 'attention'
+export interface WallChar { id: number; hanzi: string; keyword: string | null; pinyin: string | null; status: CharStatus }
+
+export interface SessionRow {
+  id: number; started_at: string; ended_at: string | null; filter_json: string; reviewed: number; recalled: number; last_review: string
 }
 
 export interface WeekStats {
   reviews: number; recall: number | null; median_think_ms: number | null; per_active_day: number | null
-  active_days: number; points: number; mastered: number
+  active_days: number; mastered: number
 }
 
 export interface About { version: string; repository_url: string | null }
@@ -346,11 +368,37 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   return res.json() as Promise<T>
 }
 
+/* An in-memory copy of every GET answer, so a page opens with its data at once (and a sidebar link can load a
+   page's data while hovered). Pages still ask the server each time they open and replace the copy; any change
+   (POST, PUT, DELETE) drops every copy, so nothing outdated is shown after an edit or a review. */
+const cache = new Map<string, unknown>()
+const inflight = new Map<string, Promise<unknown>>()
+
+/** The last answer for `url`, if there is one (no request). */
+export function peek<T>(url: string): T | null { return (cache.get(url) as T | undefined) ?? null }
+export function clearApiCache() { cache.clear(); inflight.clear() }
+
+function cachedGet<T>(url: string): Promise<T> {
+  const running = inflight.get(url)
+  if (running) return running as Promise<T>
+  const gen = generation
+  const p = request<T>('GET', url).then((d) => { if (gen === generation) cache.set(url, d); return d })
+    .finally(() => { if (inflight.get(url) === p) inflight.delete(url) })
+  inflight.set(url, p)
+  return p
+}
+let generation = 0
+function change<T>(p: Promise<T>): Promise<T> {
+  generation++
+  clearApiCache()
+  return p.finally(() => { generation++; clearApiCache() })
+}
+
 export const api = {
-  get: <T,>(url: string) => request<T>('GET', url),
-  post: <T,>(url: string, body?: unknown) => request<T>('POST', url, body ?? {}),
-  put: <T,>(url: string, body: unknown) => request<T>('PUT', url, body),
-  del: <T,>(url: string) => request<T>('DELETE', url),
+  get: <T,>(url: string) => cachedGet<T>(url),
+  post: <T,>(url: string, body?: unknown) => change(request<T>('POST', url, body ?? {})),
+  put: <T,>(url: string, body: unknown) => change(request<T>('PUT', url, body)),
+  del: <T,>(url: string) => change(request<T>('DELETE', url)),
 }
 
 export const mediaUrl = (path: string) => `/media/${path}`
@@ -360,12 +408,15 @@ export const isHanzi = (s: string) => /[⺀-鿿豈-﫿\u{20000}-\u{2FA1F}]/u.tes
 export type WordUnlock = 'introduced' | 'review' | 'mastered'
 export type WordStatus = 'locked' | 'new' | 'learning' | 'review' | 'suspended'
 /** One character of a word: the character card (keyword) or missing from the database. */
-export interface WordChip { hanzi: string; character_id: number | null; keyword: string | null; missing: boolean; unlocks: boolean }
+export interface WordChip {
+  hanzi: string; character_id: number | null; keyword: string | null; missing: boolean; unlocks: boolean
+  pinyin?: string | null; status?: CharacterRow['status'] | null
+}
 export interface Word {
   id: number; text: string; pinyin: string; meaning: string; level: number; lesson_order: number | null
   notes: string | null; created_at: string
   chars: WordChip[]; locked: boolean; reason: string | null; hint: string | null; status: WordStatus
-  card: { id: number; state: string; suspended: number; due_at: string | null; interval_days: number | null } | null
+  card: { id: number; state: string; suspended: number; due_at: string | null; interval_days: number | null; ease?: number | null } | null
 }
 export interface WordPreview { text: string; chars: WordChip[]; locked: boolean; reason: string | null; hint: string | null; existing_id: number | null; rule: WordUnlock }
 export interface WordDictEntry { numbered: string; marked: string; gloss: string; short_gloss: string }

@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from . import labels as labels_mod
-from .content import LEVEL_SQL, answer_payload, card_label, card_level, card_parts, iso, prompt_payload, ready_sql
+from .content import CHARACTER_STATUS_SQL, LEVEL_SQL, answer_payload, card_label, card_level, card_parts, iso, prompt_payload, ready_sql
 from .db import Tx
 from .scheduler import CardState, Rating, ReviewContext, make_scheduler
 from .settings import get_settings, scheduler_from_settings
@@ -252,7 +252,7 @@ def quiz_glyph(conn: sqlite3.Connection, card: sqlite3.Row) -> str | None:
     return None
 
 
-TOO_EASY_BLOCKED = "Not available after Incorrect in this session"
+TOO_EASY_BLOCKED = "Not after Incorrect"  # short: it takes the place of the interval on the button
 
 
 class RatingNotAllowed(ValueError):
@@ -529,7 +529,9 @@ def mastery_summary(conn: sqlite3.Connection, settings: dict[str, Any], now: dat
             "LEFT JOIN mastery m ON m.character_id = ch.id GROUP BY ch.level ORDER BY ch.level"
         )
     ]
-    return {"total": total, "this_week": week, "per_level": per_level}
+    since = iso(study_day_start(settings, now) - timedelta(days=6))
+    last7 = conn.execute("SELECT COUNT(*) FROM mastery WHERE mastered_at >= ?", (since,)).fetchone()[0]
+    return {"total": total, "this_week": week, "last_7_days": last7, "per_level": per_level}
 
 
 def words_learned_sql(settings: dict[str, Any]) -> str:
@@ -637,9 +639,9 @@ def activity_stats(conn: sqlite3.Connection, settings: dict[str, Any], now: date
 
 
 def _window_stats(conn: sqlite3.Connection, settings: dict[str, Any], start: datetime, end: datetime) -> dict[str, Any]:
-    """Reviews between two instants: how many, the share recalled, the median thinking time, reviews per day
-    with at least one review, and points."""
-    rows = conn.execute(f"SELECT rating, think_ms, reviewed_at, {POINTS_SQL} AS pts FROM review_log "
+    """Reviews between two instants: how many, the share recalled, the median thinking time and reviews per day
+    with at least one review."""
+    rows = conn.execute("SELECT rating, think_ms, reviewed_at FROM review_log "
                         "WHERE reviewed_at >= ? AND reviewed_at < ?", (iso(start), iso(end))).fetchall()
     n = len(rows)
     times = sorted(r["think_ms"] for r in rows if r["think_ms"] is not None)
@@ -654,26 +656,117 @@ def _window_stats(conn: sqlite3.Connection, settings: dict[str, Any], start: dat
         "median_think_ms": median,
         "per_active_day": (n / active_days) if active_days else None,
         "active_days": active_days,
-        "points": sum(r["pts"] for r in rows),
     }
 
 
+def week_bounds(settings: dict[str, Any], now: datetime) -> tuple[datetime, datetime, date, date]:
+    """This calendar week, Monday to Sunday, by study days (with day start 4, Monday 03:59 still belongs to the
+    Sunday before): its start and end instants and its first and last study dates."""
+    today = _local_study_date(settings, iso(now))
+    day_start = study_day_start(settings, now)
+    start = day_start - timedelta(days=today.weekday())
+    monday = today - timedelta(days=today.weekday())
+    return start, start + timedelta(days=7), monday, monday + timedelta(days=6)
+
+
 def week_stats(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> dict[str, Any]:
-    """The last 7 study days (today included) and the 7 before them, from the review log. `previous` is None
-    when there was no review in those 7 days: there is then nothing honest to compare with. `mastered` counts
-    characters mastered in each window among those still mastered (the mastery table keeps the current state)."""
-    end = study_day_start(settings, now) + timedelta(days=1)
-    start = end - timedelta(days=7)
-    before = start - timedelta(days=7)
+    """This calendar week (Monday to Sunday, study days) from the review log, with its first and last date."""
+    start, end, monday, sunday = week_bounds(settings, now)
     current = _window_stats(conn, settings, start, end)
-    previous = _window_stats(conn, settings, before, start)
+    current["mastered"] = conn.execute("SELECT COUNT(*) FROM mastery WHERE mastered_at >= ? AND mastered_at < ?",
+                                       (iso(start), iso(end))).fetchone()[0]
+    return {"current": current, "start": monday.isoformat(), "end": sunday.isoformat()}
 
-    def mastered_between(a: datetime, b: datetime) -> int:
-        return conn.execute("SELECT COUNT(*) FROM mastery WHERE mastered_at >= ? AND mastered_at < ?", (iso(a), iso(b))).fetchone()[0]
 
-    current["mastered"] = mastered_between(start, end)
-    previous["mastered"] = mastered_between(before, start)
-    return {"current": current, "previous": previous if previous["reviews"] else None}
+def _median(values: list[int]) -> int | None:
+    vs = sorted(values)
+    if not vs:
+        return None
+    mid = len(vs) // 2
+    return vs[mid] if len(vs) % 2 else (vs[mid - 1] + vs[mid]) // 2
+
+
+PACE_DAYS = 14
+PACE_MIN_ANSWERS = 20
+
+
+def estimate_minutes(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, cards_left: int) -> int | None:
+    """How long the cards still to do should take: their number times the median answer time of the last 14
+    days, in whole minutes (at least 1 while any are left). None with fewer than 20 timed answers in that time."""
+    since = iso(study_day_start(settings, now) - timedelta(days=PACE_DAYS - 1))
+    times = [r[0] for r in conn.execute("SELECT think_ms FROM review_log WHERE reviewed_at >= ? AND think_ms IS NOT NULL", (since,))]
+    if len(times) < PACE_MIN_ANSWERS or cards_left <= 0:
+        return None
+    return max(1, round(cards_left * (_median(times) or 0) / 60000))
+
+
+HARDEST_DAYS = 30
+HARDEST_MIN_MISSES = 2
+HARDEST_SHOWN = 6
+
+
+def misses_since(settings: dict[str, Any], now: datetime) -> str:
+    """Where "misses in the last 30 days" start: the study day 29 days before today."""
+    return iso(study_day_start(settings, now) - timedelta(days=HARDEST_DAYS - 1))
+
+
+# a character's Incorrect answers on its cards since a given instant (bound as the one parameter; alias ch)
+MISSES_SQL = ("(SELECT COUNT(*) FROM review_log l JOIN card c ON c.id = l.card_id "
+              "WHERE c.character_id = ch.id AND l.rating = 1 AND l.reviewed_at >= ?)")
+
+
+def hardest_count(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> int:
+    """How many characters have at least 2 misses in the last 30 days (the "All n" of the Hardest tile)."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM (SELECT c.character_id FROM review_log l JOIN card c ON c.id = l.card_id "
+        "WHERE l.rating = 1 AND l.reviewed_at >= ? AND c.character_id IS NOT NULL GROUP BY c.character_id HAVING COUNT(*) >= ?)",
+        (misses_since(settings, now), HARDEST_MIN_MISSES)).fetchone()[0]
+
+
+def hardest_characters(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> list[dict[str, Any]]:
+    """Up to 6 characters with the most Incorrect answers on their cards in the last 30 days, at least 2 each."""
+    since = misses_since(settings, now)
+    return [dict(r) for r in conn.execute(
+        f"SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, {CHARACTER_STATUS_SQL} AS status, COUNT(*) AS misses FROM review_log l "
+        "JOIN card c ON c.id = l.card_id JOIN character ch ON ch.id = c.character_id "
+        "WHERE l.rating = 1 AND l.reviewed_at >= ? GROUP BY ch.id HAVING COUNT(*) >= ? "
+        "ORDER BY misses DESC, MAX(l.reviewed_at) DESC LIMIT ?", (since, HARDEST_MIN_MISSES, HARDEST_SHOWN))]
+
+
+NEW_WEEK_SHOWN = 12
+
+
+def new_this_week(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """Characters whose first review was in the last 7 study days, newest first: at most 12, and how many in all."""
+    since = iso(study_day_start(settings, now) - timedelta(days=6))
+    rows = conn.execute(
+        f"SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, {CHARACTER_STATUS_SQL} AS status, MIN(l.reviewed_at) AS first FROM review_log l "
+        "JOIN card c ON c.id = l.card_id JOIN character ch ON ch.id = c.character_id "
+        "GROUP BY ch.id HAVING MIN(l.reviewed_at) >= ? ORDER BY first DESC", (since,)).fetchall()
+    return {"total": len(rows), "items": [{k: r[k] for k in ("id", "hanzi", "keyword", "pinyin", "status")} for r in rows[:NEW_WEEK_SHOWN]]}
+
+
+def learning_now(conn: sqlite3.Connection, settings: dict[str, Any]) -> int | None:
+    """The level being learned now: the level of the next new card in the queue (cards other than words come
+    lowest level first), or, with no new cards left, the highest level with a reviewed card."""
+    nxt = conn.execute(f"SELECT MIN({LEVEL_SQL}) FROM card c WHERE c.suspended = 0 AND {ready_sql(settings)} "
+                       "AND c.state = 'new' AND c.kind <> 'word_read'").fetchone()[0]
+    if nxt is not None:
+        return nxt
+    return conn.execute(f"SELECT MAX({LEVEL_SQL}) FROM card c WHERE EXISTS (SELECT 1 FROM review_log l WHERE l.card_id = c.id)").fetchone()[0]
+
+
+def character_wall(conn: sqlite3.Connection, settings: dict[str, Any]) -> dict[str, Any]:
+    """Every character in level order with its status (new, learning, review, mastered; attention and suspended
+    as the list has them), the level learned now and the level with characters before it."""
+    rows = conn.execute(
+        f"SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.level, {CHARACTER_STATUS_SQL} AS status FROM character ch "
+        "ORDER BY ch.level, ch.lesson_order IS NULL, ch.lesson_order, ch.id").fetchall()
+    now_level = learning_now(conn, settings)
+    before = None
+    if now_level is not None:
+        before = conn.execute("SELECT MAX(level) FROM character WHERE level < ?", (now_level,)).fetchone()[0]
+    return {"total": len(rows), "learning_now": now_level, "previous": before, "characters": [dict(r) for r in rows]}
 
 
 def current_level(conn: sqlite3.Connection) -> dict[str, Any] | None:
@@ -686,7 +779,35 @@ def current_level(conn: sqlite3.Connection) -> dict[str, Any] | None:
     if not rows:
         return None
     r = next((r for r in rows if r["mastered"] < r["n"]), rows[-1])
-    return {"level": r["level"], "characters": r["n"], "mastered": r["mastered"]}
+    settings = get_settings(conn)
+    w = conn.execute(
+        f"SELECT COUNT(*), SUM({words_learned_sql(settings)}), SUM(NOT {ready_sql(settings)}) FROM word wd "
+        "JOIN card c ON c.word_id = wd.id AND c.kind = 'word_read' WHERE wd.level = ?", (r["level"],)).fetchone()
+    return {"level": r["level"], "characters": r["n"], "mastered": r["mastered"],
+            "words": {"total": w[0], "learned": w[1] or 0, "locked": w[2] or 0}}
+
+
+def review_status(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
+    """Whether Review (all due) has anything now, and if not, when the next card is due: the next review card,
+    or the next study day when new cards wait only for the daily limit. Cards answered Incorrect are always
+    available (the session gives them early when nothing else is left), so they never make "nothing"."""
+    settings = get_settings(conn)
+    flt = {"mode": "due"}
+    c = queue_counts(conn, flt, settings, now)
+    available = c["learning"] + c["review"] + c["new"]
+    where, args = _filter_sql(flt, settings)
+    nxt = conn.execute(
+        f"SELECT MIN(c.due_at) FROM card c WHERE {where} AND c.state = 'review' AND c.due_at > ?", (*args, iso(now))
+    ).fetchone()[0]
+    candidates = [datetime.fromisoformat(nxt)] if nxt else []
+    for group, (_, limit_key) in NEW_GROUPS.items():
+        if int(settings[limit_key]) <= 0:
+            continue  # no new cards of this group on any day
+        where_new, args_new = _new_scope(conn, where, args, settings, group)
+        if conn.execute(f"SELECT 1 FROM card c WHERE {where_new} LIMIT 1", args_new).fetchone():
+            candidates.append(study_day_start(settings, now) + timedelta(days=1))
+            break
+    return {"available": available, "next_due": iso(min(candidates)) if candidates else None}
 
 
 def sidebar_counts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
@@ -748,10 +869,9 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         by_kind[r["kind"]] = {"total": r["total"], "due": r["due"] or 0, "new": r["new"] or 0}
 
     reviews_today = one("SELECT COUNT(*) FROM review_log WHERE reviewed_at >= ?", today_s)
-    points_today = one(f"SELECT COALESCE(SUM({POINTS_SQL}), 0) FROM review_log WHERE reviewed_at >= ?", today_s)
-    points_total = one(f"SELECT COALESCE(SUM({POINTS_SQL}), 0) FROM review_log")
     levels = [r[0] for r in conn.execute("SELECT number FROM level ORDER BY number")]
     attention = sum(one(f"SELECT COUNT(*) FROM {t} WHERE missing IS NOT NULL") for t in ("guest", "place", "object", "character"))
+    level_now = current_level(conn)
     return {
         "items": items,
         "cards_total": cards_total,
@@ -771,10 +891,12 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "needs_attention": attention,
         "suspended": suspended,
         "reviews_today": reviews_today,
-        "points_today": points_today,
-        "points_total": points_total,
         # the goal is every card due today: reviews done so far and cards still left (due, learning, new for today)
         "goal": {"done": reviews_today, "left": due_review + learning + new_today + new_words_today},
+        "estimate_minutes": estimate_minutes(conn, settings, now, due_review + learning + new_today + new_words_today),
+        "hardest": hardest_characters(conn, settings, now),
+        "hardest_total": hardest_count(conn, settings, now),
+        "new_this_week": new_this_week(conn, settings, now),
         "streak": streaks(conn, settings, now),
         "mastered": mastery_summary(conn, settings, now),
         "heatmap": heatmap(conn, settings, now),
@@ -782,7 +904,8 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "forecast": forecast_days,
         "activity": activity_stats(conn, settings, now),
         "week": week_stats(conn, settings, now),
-        "current_level": current_level(conn),
+        "current_level": level_now,
+        "wall": character_wall(conn, settings),
         "by_kind": by_kind,
         "levels": levels,
     }

@@ -66,3 +66,14 @@ export function pinyinChange(e: React.ChangeEvent<HTMLInputElement>, set: (value
     requestAnimationFrame(() => { if (document.activeElement === el) el.setSelectionRange(caret, caret) })
   }
 }
+
+const MARK_TONE: Record<string, number> = {
+  ā: 1, ē: 1, ī: 1, ō: 1, ū: 1, ǖ: 1, á: 2, é: 2, í: 2, ó: 2, ú: 2, ǘ: 2,
+  ǎ: 3, ě: 3, ǐ: 3, ǒ: 3, ǔ: 3, ǚ: 3, à: 4, è: 4, ì: 4, ò: 4, ù: 4, ǜ: 4,
+}
+
+/** The tone of a single syllable from its tone mark (gān → 1), or null when it has none or several. */
+export function toneFromPinyin(pinyin: string): number | null {
+  const tones = [...pinyin.normalize('NFC').toLowerCase()].map((c) => MARK_TONE[c]).filter(Boolean)
+  return tones.length === 1 ? tones[0] : null
+}

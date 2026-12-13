@@ -21,8 +21,8 @@ DEFAULTS: dict[str, Any] = {
     # appearance: the mode (light, dark or following the system) and, apart from it, the theme family used
     # when the mode resolves to light and the one used when it resolves to dark (frontend/src/theme/themes.ts)
     "appearance_mode": "system",  # light | dark | system
-    "light_theme": "xuan",  # Xuan paper 宣纸
-    "dark_theme": "xuan",  # Ink night 墨夜
+    "light_theme": "sky",  # Sky after rain 雨过天青
+    "dark_theme": "sky",  # Sky after rain, dark
     "sidebar_library_open": True,  # the Library section of the sidebar is unfolded
     "ui_font": "source-sans-3",  # font of the interface, bundled with the app (or the system's), see UI_FONTS
     "scene_font": "same",  # font of the scene text: the UI font or a bundled serif, see SCENE_FONTS
@@ -130,7 +130,7 @@ OLD_DEFAULT_THEMES = {"light_theme": "sky", "dark_theme": "dunhuang"}
 
 def migrate_default_themes(conn: sqlite3.Connection) -> None:
     """v0.5 -> v0.6, once (schema v9): drop a stored light or dark theme equal to the old default, so it
-    follows the new default (Xuan); any other choice stays."""
+    follows the current default (Sky after rain); any other choice stays."""
     for key, value in OLD_DEFAULT_THEMES.items():
         conn.execute("DELETE FROM setting WHERE key = ? AND value_json = ?", (key, json.dumps(value)))
 

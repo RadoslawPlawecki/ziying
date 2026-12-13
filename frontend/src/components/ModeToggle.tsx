@@ -1,5 +1,5 @@
-/* The quick mode toggle at the bottom of the sidebar: cycles Light → Dark → System, showing the current mode
-   with an icon (and its name when the sidebar is open) and a tooltip. */
+/* The quick mode toggle at the bottom of the sidebar: a row like the others (icon and the current mode's name)
+   that cycles Light → Dark → System. Collapsed, the tooltip names the mode. */
 import { usePrefersDark, useSettings } from '../settings'
 import type { Mode } from '../theme/appearance'
 
@@ -19,16 +19,17 @@ export function ModeIcon({ mode }: { mode: Mode }) {
   )
 }
 
-export default function ModeToggle() {
+export default function ModeToggle({ collapsed = false }: { collapsed?: boolean }) {
   const { appearance, setAppearance } = useSettings()
   const dark = usePrefersDark()
   const mode = appearance.mode
   const now = mode === 'system' ? ` (now ${dark ? 'dark' : 'light'})` : ''
   const tip = `Mode: ${NAMES[mode]}${now}. Click for ${NAMES[NEXT[mode]]}.`
   return (
-    <button type="button" className="btn ghost mode-toggle" title={tip} aria-label={tip}
+    <button type="button" className="nav-item mode-toggle" title={collapsed ? NAMES[mode] : tip} aria-label={tip}
             onClick={() => { setAppearance({ mode: NEXT[mode] }).catch(() => {}) }}>
-      <ModeIcon mode={mode} /><span className="nav-text">{NAMES[mode]}</span>
+      <ModeIcon mode={mode} />
+      <span className="nav-text" aria-hidden="true">{NAMES[mode]}</span>
     </button>
   )
 }

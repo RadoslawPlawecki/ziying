@@ -10,7 +10,6 @@ const TITLES: [string, string][] = [
   ['hanzi-writer-mit', 'Hanzi Writer (MIT)'],
   ['gifenc-mit', 'gifenc, the GIF encoder (MIT)'],
   ['gifuct-js-mit', 'gifuct-js, the GIF decoder (MIT)'],
-  ['perfect-freehand-mit', 'perfect-freehand, the brush stroke of the daily ring (MIT)'],
   ['tanstack-virtual-mit', 'TanStack Virtual, for long lists (MIT)'],
   ['octicons-mit', 'Octicons, the GitHub mark (MIT)'],
   // the bundled fonts (theme/fonts.ts); their texts also sit next to the font files

@@ -8,13 +8,15 @@ import GifPlayer from '../components/GifPlayer'
 import Icon, { BackLink } from '../components/Icon'
 import { showToast } from '../components/Toast'
 import HistoryModal from '../components/History'
+import Field from '../components/Field'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import { EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
 import { formatDateTime } from '../format'
-import { pinyinChange } from '../pinyinInput'
+import { markSyllable, pinyinChange, toneFromPinyin } from '../pinyinInput'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
 import { strokeDataUrl } from '../strokes'
+import { Presence } from '../components/Presence'
 
 
 interface Form {
@@ -213,7 +215,11 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const onPinyin = (e: React.ChangeEvent<HTMLInputElement>) => {
     pinyinTouched.current = true
     touched('pinyin')
-    pinyinChange(e, (pinyin) => setForm((f) => ({ ...f, pinyin })))  // tu3 -> tǔ while typing
+    // tu3 -> tǔ while typing; the tone follows the tone mark (it can still be changed by hand afterwards)
+    pinyinChange(e, (pinyin) => setForm((f) => {
+      const tone = toneFromPinyin(pinyin)
+      return { ...f, pinyin, tone: tone ? String(tone) : f.tone }
+    }))
   }
   useEffect(() => {
     if (!pinyinTouched.current) return
@@ -301,19 +307,125 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const currentAudio = ch?.audio.filter(() => !audio.remove) ?? []
   const playing = audio.autoUrl ?? (audio.file ? null : currentAudio[0]?.url ?? null)
 
+
+  // ------------------------------------------------------------------ the right-hand cards
+  const chosenRow = (r: Reading) => reading?.numbered === r.numbered
+  // the Audio card as before round 8 (the readings, then what is attached, then the file buttons), every row
+  // in one grid of equal 44 px rows: play 32 | pinyin 56 | meaning (two lines at most) | action 88
+  const recordingState = audio.file || (audio.autoUrl && (id === null || audio.auto !== undefined)) ? 'Added when you save' : 'Attached'
+  const audioCard = (
+    <section className="panel ed-right audio-card" aria-labelledby="sec-audio">
+      <h2 id="sec-audio">Audio</h2>
+      {!glyph && <p className="muted tiny">Type a hanzi to look up its readings.</p>}
+      {glyph && dict && !dict.dictionary_installed && (
+        <p className="tiny muted">The dictionary is not installed: readings are not suggested. See Settings → Resources.</p>
+      )}
+      {glyph && dict && dict.dictionary_installed && dict.readings.length === 0 && <p className="tiny muted">No dictionary entry for {glyph}.</p>}
+      {dict && dict.readings.length > 1 && (
+        <div className="readings">
+          <p className="tiny">{glyph} has several readings (多音字). Choose one:</p>
+          {dict.readings.map((r) => (
+            <div key={r.numbered} className={`reading${chosenRow(r) ? ' chosen' : ''}`}>
+              <PlayButton url={r.audio_url} label={`Play ${r.pinyin}`} />
+              <span className="reading-pinyin">{r.pinyin}</span>
+              <span className="reading-gloss" title={r.short_gloss ?? undefined}>{r.short_gloss}</span>
+              <span className="reading-action">
+                {chosenRow(r)
+                  ? <span className="reading-chosen"><Icon name="check" size={14} /> Chosen</span>
+                  : <button type="button" className="btn small" onClick={() => chooseReading(r)}>Use</button>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {dict && dict.readings.length === 1 && isNewGlyph && (
+        <p className="tiny">Dictionary: <b>{dict.readings[0].pinyin}</b>, {dict.readings[0].short_gloss}</p>
+      )}
+      <div className="attached">
+        {audio.file || playing ? (
+          <div className="reading recording">
+            {audio.file ? <span /> : <PlayButton url={playing} label="Play the attached audio" />}
+            <span className="reading-pinyin">{audio.file ? '' : audio.autoUrl ? marked(audio.auto) : currentAudio[0]?.source === 'user' ? '' : marked(currentAudio[0]?.label)}</span>
+            <span className="reading-gloss" title={audio.file?.name}>
+              {audio.file ? <>Your file: {audio.file.name}</> : currentAudio[0]?.source === 'user' && !audio.autoUrl ? 'Your recording' : 'Recording'}
+            </span>
+            <span className="reading-action muted">{recordingState}</span>
+          </div>
+        ) : (
+          <p className="muted tiny">{audio.note || 'No audio attached.'}</p>
+        )}
+        <div className="button-row">
+          <label className="btn small file-btn">Use my own file…
+            <input type="file" accept="audio/*" className="sr-only" onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) setAudio((a) => ({ ...a, file: f, auto: undefined, autoUrl: null, remove: false }))
+            }} />
+          </label>
+          {(playing || audio.file) && (
+            <button className="btn small ghost" onClick={() => setAudio({ auto: null, autoUrl: null, file: null, remove: true, note: 'Audio will be removed on Save.' })}>Remove</button>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+  const gifCard = (
+    <section className="panel ed-right" aria-labelledby="sec-gif">
+      <h2 id="sec-gif">Stroke GIF</h2>
+      {/* 200 × 200 in the same frame as every stroke box (radius, hairline); a GIF's own paper stays inside it */}
+      <div className="stroke-frame">
+        {gif.url
+          ? <GifPlayer key={gif.url} src={gif.url} autoplay loop size={200} label={`Stroke order of ${glyph || ch?.hanzi}`} />
+          : <span className="muted tiny stroke-frame-note">{gif.state === 'making' ? 'Making the stroke-order GIF…' : glyph ? 'No stroke GIF.' : 'Type a hanzi to make its stroke-order GIF.'}</span>}
+      </div>
+      {gif.url && <p className="tiny muted">{gif.state === 'ready' ? 'Preview; stored on Save.' : 'Stored.'}</p>}
+      {gif.state === 'missing' && <p className="tiny muted">No stroke data for {glyph}{dict && !dict.strokes_installed ? ' (stroke data not installed: Settings → Resources)' : ''}. You can upload a GIF.</p>}
+      <div className="button-row card-actions">
+        {glyph && gif.state === 'existing' && (
+          <button className="btn small" onClick={() => {
+            setGif({ blob: null, url: null, state: 'making' })
+            strokeGifFor(glyph).then((blob) => setGif(blob ? { blob, url: URL.createObjectURL(blob), state: 'ready' } : { blob: null, url: ch?.stroke_gif_url ?? null, state: 'existing' }))
+          }}>Regenerate</button>
+        )}
+        <label className="btn small file-btn">Upload a GIF…
+          <input type="file" accept="image/gif" className="sr-only" onChange={(e) => {
+            const f = e.target.files?.[0]
+            if (f) setGif({ blob: f, url: URL.createObjectURL(f), state: 'ready' })
+          }} />
+        </label>
+      </div>
+    </section>
+  )
+  const cardsPanel = ch ? (
+    <section className="panel ed-right" aria-labelledby="sec-cards">
+      <h2 id="sec-cards">Cards</h2>
+      <ul className="plain-list">
+        {ch.cards.map((c) => (
+          <li key={c.id} className="card-row">
+            <span className="parts"><span>{L.kind(c.kind)}</span><span>{c.suspended ? 'suspended' : c.state}</span>{c.due_at && !c.suspended ? <span>due {formatDateTime(c.due_at)}</span> : null}</span>
+            <span className="button-row">
+              <button className="btn small ghost" onClick={() => setHistory(c.id)}>History</button>
+              <button className="btn small ghost" onClick={() => suspend(c.id, !c.suspended)}>{c.suspended ? 'Unsuspend' : 'Suspend'}</button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  ) : <div className="ed-right" aria-hidden="true" />
+
   return (
     <div className="page editor-page">
       <BackLink href="#/library/characters">Characters</BackLink>
       <div className="editor-head">
-        <h1>{id === null ? 'New character' : <>Edit <span className="hanzi-title" lang="zh-CN">{ch?.hanzi}</span></>}</h1>
-        {ch && <span className="muted">Level {ch.level}</span>}
+        <h1>{id === null ? 'New character' : <>Edit <span className="title-glyph" lang="zh-CN">{ch?.hanzi}</span></>}</h1>
+        {ch && <span className="level-chip">Level {ch.level}</span>}
       </div>
       {problems.length > 0 && (
         <div className="callout"><b>This character needs attention.</b><ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul></div>
       )}
+      {/* one grid, rows of paired cards (Character | Audio, Memory palace | Stroke GIF, Notes | Cards) that start
+          and end at the same y; below 1100 px the right-hand cards go under the left-hand ones */}
       <div className="editor-grid">
-        <div className="editor-form">
-          <section className="form-section" aria-labelledby="sec-character">
+          <section className="form-section ed-left" aria-labelledby="sec-character">
             <h2 id="sec-character">Character</h2>
             {auto.length > 0 && (
               <p className="auto-hint" role="status">
@@ -321,196 +433,114 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
               </p>
             )}
             <div className="field-row hanzi-row">
-              <label className={fc('hanzi')}>Hanzi
+              <Field label="Hanzi" className={fc('hanzi')}>
                 <input ref={hanziInput} className="hanzi-input" lang="zh-CN" value={form.hanzi} onChange={set('hanzi')} aria-invalid={invalid('hanzi') || undefined} autoFocus={id === null} />
-              </label>
-              <label className={fc('keyword')}>Keyword
+              </Field>
+              <Field label="Keyword" className={fc('keyword')} hint={reading?.short_gloss ? `Dictionary: ${reading.short_gloss}` : undefined}>
                 <input value={form.keyword} onChange={set('keyword')} aria-invalid={invalid('keyword') || undefined} />
-                {reading?.short_gloss && <span className="tiny muted">Dictionary: {reading.short_gloss}</span>}
-              </label>
+              </Field>
             </div>
             <div className="field-row two">
-              <label className={fc('pinyin')}><span className="label-line">Pinyin <span className="label-hint">with tone mark</span></span>
+              <Field label="Pinyin" className={fc('pinyin')} hint={`With tone marks, e.g. ${reading?.pinyin ?? 'gān'}`}>
                 <input value={form.pinyin} onChange={onPinyin} aria-invalid={invalid('pinyin') || undefined} placeholder="tǔ or tu3" />
-              </label>
-              <label className={fc('tone')}>Tone
+              </Field>
+              <Field label="Tone" className={fc('tone')}>
                 <select value={form.tone} onChange={(e) => { pinyinTouched.current = true; set('tone')(e) }} aria-invalid={invalid('tone') || undefined}>
                   <option value="">Choose…</option>
                   {[1, 2, 3, 4, 5].map((t) => <option key={t} value={t}>{t === 5 ? '5 (neutral)' : t}</option>)}
                 </select>
-              </label>
+              </Field>
             </div>
             <div className="field-row two">
-              <label className={fc('level')}>Level
+              <Field label="Level" className={fc('level')}>
                 <input inputMode="numeric" value={form.level} onChange={(e) => { touched('level'); setForm((f) => ({ ...f, level: e.target.value.replace(/\D/g, '') })) }} aria-invalid={invalid('level') || undefined} />
-              </label>
-              <label><span className="label-line">Position in the level <span className="label-hint">optional</span></span>
+              </Field>
+              <Field label="Position in the level" optional>
                 <input inputMode="numeric" value={form.order} onChange={(e) => setForm((f) => ({ ...f, order: e.target.value.replace(/\D/g, '') }))} />
-              </label>
+              </Field>
             </div>
           </section>
 
-          <section className="form-section" aria-labelledby="sec-palace">
+          {audioCard}
+
+          <section className="form-section ed-left" aria-labelledby="sec-palace">
             <h2 id="sec-palace">Memory palace</h2>
             <div className="field-row two">
-              <div className={`stack-label ${fc('guest')}`}>{L.t('guest')}
+              <Field as="div" label={L.t('guest')} className={fc('guest')}>
                 <EntityPicker type="guest" value={guest} onChange={(m) => { touched('guest'); setGuest(m) }} invalid={invalid('guest')} level={form.level} />
-              </div>
-              <div className={`stack-label ${fc('place', 'spot')}`}>{L.t('place')}
+              </Field>
+              <Field as="div" label={L.t('place')} className={fc('place', 'spot')}>
                 <EntityPicker type="place" value={place} onChange={(m) => { touched('place'); setPlace(m) }} invalid={invalid('place')} level={form.level} />
-              </div>
+              </Field>
             </div>
             {/* always there, at a reserved height: picking a place or a tone never moves the form */}
             <div className="spot-preview" aria-live="polite">
-              {place && form.tone && spot && (spot.named
+              <span className="spot-label">{L.t('spot')}</span>
+              {place && form.tone && spot ? (spot.named
                 ? <>
-                    <span className="spot-line" title={`${spot.name} (${toneName(spot.tone)})`}>{L.t('spot')}: <b>{spot.name}</b> ({toneName(spot.tone)})</span>
-                    <span className="spot-edit">· <a href={`#/places/${place.id}`}>edit</a></span>
+                    <span className="spot-line" title={`${spot.name}, ${toneName(spot.tone)}`}>{spot.name}, {toneName(spot.tone)}</span>
+                    <a className="btn ghost small spot-edit" href={`#/places/${place.id}`}>Edit</a>
                   </>
-                : <SpotNamer label={`${L.t('spot')} for ${toneName(spot.tone)} in ${place.key} has no name yet`} onSave={nameSpot} />)}
+                : <SpotNamer label={`Not named yet (${toneName(spot.tone)} in ${place.key})`} onSave={nameSpot} />)
+                : <span className="spot-line muted">{place ? 'Choose the tone to see it' : `Choose a ${L.lc('place')} to see it`}</span>}
             </div>
-            <div className={`stack-label ${invalid('objects') ? 'invalid' : ''}`}>{L.t('objects')}
+            <Field as="div" label={L.t('objects')} className={invalid('objects') ? 'invalid' : undefined}
+                   hint={`Order is the position in the ${L.lc('scene')}. Backspace removes the last ${L.lc('object')}.`}>
               <ObjectTokens value={objects} onChange={setObjects} invalid={invalid('objects')} level={form.level} />
-            </div>
-            <label><span className="label-line">{L.t('scene')} <span className="label-hint">optional</span></span>
+            </Field>
+            <Field label={L.t('scene')} optional>
               <textarea rows={5} value={form.scene} onChange={set('scene')} />
-            </label>
+            </Field>
           </section>
 
-          <section className="form-section" aria-labelledby="sec-level">
+          {gifCard}
+
+          <section className="form-section ed-left" aria-labelledby="sec-level">
             <h2 id="sec-level">Notes and source</h2>
-            <label><span className="label-line">Notes <span className="label-hint">optional</span></span><textarea rows={2} value={form.notes} onChange={set('notes')} /></label>
-            <label><span className="label-line">Source link <span className="label-hint">optional</span></span><input value={form.source_url} onChange={set('source_url')} placeholder="https://…" /></label>
+            <Field label="Notes" optional><textarea rows={2} value={form.notes} onChange={set('notes')} /></Field>
+            <Field label="Source link" optional><input value={form.source_url} onChange={set('source_url')} placeholder="https://…" /></Field>
           </section>
 
-          {missing.length > 0 && (
-            <p className={tried ? 'missing' : 'missing quiet'} role="status">
-              {tried ? 'Fill in before saving' : 'Still to fill in'}: {missing.map(fieldName).join(', ')}.
-            </p>
-          )}
-          {err && <p className="error">{err}</p>}
-          {msg && <p className="ok" role="status">{msg}</p>}
-          <div className="button-row">
-            <button className="btn primary" disabled={saving} onClick={() => save('next')}>Save and add next <kbd>Ctrl+Enter</kbd></button>
-            <button className="btn" disabled={saving} onClick={() => save('close')}>Save and close <kbd>Ctrl+S</kbd></button>
-            {ch && <span className="spacer" />}
-            {ch && <SuspendButton entity="characters" id={ch.id} suspended={allSuspended} onDone={reloadCards} />}
-            {ch && (
-              <MoreMenu label={`More actions for ${ch.hanzi}`}>
-                <DeleteMenuItem onClick={() => setDeleting(true)} />
-              </MoreMenu>
+          {cardsPanel}
+          <div className="editor-foot ed-left">
+            {missing.length > 0 && (
+              <p className={tried ? 'missing' : 'missing quiet'} role="status">
+                {tried ? 'Fill in before saving' : 'Still to fill in'}: {missing.map(fieldName).join(', ')}.
+              </p>
             )}
-          </div>
-        </div>
-
-        <aside className="editor-side">
-          <section className="panel" aria-label="Audio">
-            <h2>Audio</h2>
-            {!glyph && <p className="muted tiny">Type a hanzi to look up its readings.</p>}
-            {glyph && dict && !dict.dictionary_installed && (
-              <p className="tiny muted">The dictionary is not installed: readings are not suggested. See Settings → Resources.</p>
-            )}
-            {glyph && dict && dict.dictionary_installed && dict.readings.length === 0 && <p className="tiny muted">No dictionary entry for {glyph}.</p>}
-            {dict && dict.readings.length > 1 && (
-              <div className="readings">
-                <p className="tiny">{glyph} has several readings (多音字). Choose one:</p>
-                {dict.readings.map((r) => (
-                  <div key={r.numbered} className={`reading${reading?.numbered === r.numbered ? ' chosen' : ''}`}>
-                    <PlayButton url={r.audio_url} label={`Play ${r.pinyin}`} />
-                    <span className="reading-pinyin">{r.pinyin}</span>
-                    <span className="tiny muted reading-gloss">{r.short_gloss}</span>
-                    <button className="btn small" aria-pressed={reading?.numbered === r.numbered} onClick={() => chooseReading(r)}>
-                      {reading?.numbered === r.numbered ? 'Chosen' : 'Use'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-            {dict && dict.readings.length === 1 && isNewGlyph && (
-              <p className="tiny">Dictionary: <b>{dict.readings[0].pinyin}</b> · {dict.readings[0].short_gloss}</p>
-            )}
-            <div className="attached">
-              {audio.file ? (
-                <p>Your file: {audio.file.name} <span className="muted tiny">(uploaded on Save)</span></p>
-              ) : playing ? (
-                <p className="row"><PlayButton url={playing} label="Play the attached audio" />
-                  {audio.autoUrl ? <>Recording <b>{audio.auto}</b>{id === null || audio.auto !== undefined ? <span className="tiny muted"> (stored on Save)</span> : null}</>
-                    : <>{currentAudio[0]?.source === 'user' ? 'Your recording' : `Recording ${currentAudio[0]?.label ?? ''}`}</>}
-                </p>
-              ) : (
-                <p className="muted tiny">{audio.note || 'No audio attached.'}</p>
-              )}
-              <div className="button-row">
-                <label className="btn small file-btn">Use my own file…
-                  <input type="file" accept="audio/*" className="sr-only" onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) setAudio((a) => ({ ...a, file: f, auto: undefined, autoUrl: null, remove: false }))
-                  }} />
-                </label>
-                {(playing || audio.file) && (
-                  <button className="btn small ghost" onClick={() => setAudio({ auto: null, autoUrl: null, file: null, remove: true, note: 'Audio will be removed on Save.' })}>Remove</button>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section className="panel" aria-label="Stroke GIF">
-            <h2>Stroke GIF</h2>
-            {gif.state === 'none' && <p className="muted tiny">{glyph ? 'No stroke GIF.' : 'Type a hanzi to make its stroke-order GIF.'}</p>}
-            {gif.state === 'making' && <p className="muted tiny">Making the stroke-order GIF…</p>}
-            {gif.url && (
-              <>
-                <GifPlayer key={gif.url} src={gif.url} autoplay loop size={160} label={`Stroke order of ${glyph || ch?.hanzi}`} />
-                <p className="tiny muted">{gif.state === 'ready' ? 'Preview; stored on Save.' : 'Stored.'}</p>
-              </>
-            )}
-            {gif.state === 'missing' && <p className="tiny muted">No stroke data for {glyph}{dict && !dict.strokes_installed ? ' (stroke data not installed: Settings → Resources)' : ''}. You can upload a GIF.</p>}
+            {err && <p className="error">{err}</p>}
+            {msg && <p className="ok" role="status">{msg}</p>}
             <div className="button-row">
-              {glyph && gif.state === 'existing' && (
-                <button className="btn small" onClick={() => {
-                  setGif({ blob: null, url: null, state: 'making' })
-                  strokeGifFor(glyph).then((blob) => setGif(blob ? { blob, url: URL.createObjectURL(blob), state: 'ready' } : { blob: null, url: ch?.stroke_gif_url ?? null, state: 'existing' }))
-                }}>Regenerate</button>
+              <button className="btn primary" disabled={saving} onClick={() => save('next')}>Save and add next <kbd>Ctrl+Enter</kbd></button>
+              <button className="btn" disabled={saving} onClick={() => save('close')}>Save and close <kbd>Ctrl+S</kbd></button>
+              {ch && <span className="spacer" />}
+              {ch && <SuspendButton entity="characters" id={ch.id} suspended={allSuspended} onDone={reloadCards} />}
+              {ch && (
+                <MoreMenu label={`More actions for ${ch.hanzi}`}>
+                  <DeleteMenuItem onClick={() => setDeleting(true)} />
+                </MoreMenu>
               )}
-              <label className="btn small file-btn">Upload a GIF…
-                <input type="file" accept="image/gif" className="sr-only" onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  if (f) setGif({ blob: f, url: URL.createObjectURL(f), state: 'ready' })
-                }} />
-              </label>
             </div>
-          </section>
-
-          {ch && (
-            <section className="panel" aria-label="Cards">
-              <h2>Cards</h2>
-              <ul className="plain-list">
-                {ch.cards.map((c) => (
-                  <li key={c.id} className="card-row">
-                    <span>{L.kind(c.kind)} · {c.suspended ? 'suspended' : c.state}{c.due_at && !c.suspended ? ` · due ${formatDateTime(c.due_at)}` : ''}</span>
-                    <span className="button-row">
-                      <button className="btn small ghost" onClick={() => setHistory(c.id)}>History</button>
-                      <button className="btn small ghost" onClick={() => suspend(c.id, !c.suspended)}>{c.suspended ? 'Unsuspend' : 'Suspend'}</button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </aside>
+          </div>
       </div>
-      {history !== null && <HistoryModal cardId={history} onClose={() => setHistory(null)} />}
-      {deleting && ch && (
+      <Presence>{history !== null && <HistoryModal cardId={history} onClose={() => setHistory(null)} />}</Presence>
+      <Presence>{deleting && ch && (
         <DeleteDialog what={ch.hanzi} keyText={ch.hanzi} suspended={allSuspended} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/characters/${ch.id}/suspend`, { suspended: true }); reloadCards() }}
                       onDelete={async () => { await api.del(`/api/content/characters/${ch.id}`); navigate('/library/characters') }} />
-      )}
+      )}</Presence>
     </div>
   )
 }
 
+/** A recording's syllable as pinyin with its tone mark (hao3 → hǎo). */
+function marked(label: string | null | undefined): string {
+  const m = /^([a-zü:v]+)([1-5])$/i.exec(label ?? '')
+  return m ? markSyllable(m[1].toLowerCase().replace(/v|u:/g, 'ü'), Number(m[2])) : (label ?? '')
+}
+
 function PlayButton({ url, label }: { url: string | null; label: string }) {
-  if (!url) return <span className="tiny muted">no recording</span>
+  if (!url) return <button type="button" className="btn ghost icon-btn play" disabled aria-label="No recording" title="No recording"><Icon name="play" /></button>
   return (
     <button type="button" className="btn ghost icon-btn play" aria-label={label} onClick={() => { new Audio(url).play().catch(() => {}) }}><Icon name="play" /></button>
   )
@@ -531,10 +561,10 @@ function SpotNamer({ label, onSave }: { label: string; onSave: (name: string) =>
 
 /** What the toast says after a save: where the character went, and whether its cards can be reviewed. */
 export function savedMessage(saved: { hanzi: string; level: number | null; missing: string[] }, isNew: boolean): { text: string; detail: string } {
-  const where = saved.level != null ? ` to level ${saved.level}` : ''
-  const text = isNew ? `${saved.hanzi} added${where}` : `${saved.hanzi} updated${saved.level != null ? ` (level ${saved.level})` : ''}`
+  const where = saved.level != null ? ` to Level ${saved.level}` : ''
+  const text = isNew ? `${saved.hanzi} added${where}` : `${saved.hanzi} updated${saved.level != null ? ` in Level ${saved.level}` : ''}`
   const detail = saved.missing.length
-    ? 'It needs attention before its cards can be reviewed.'
-    : isNew ? 'Its 2 cards are ready for review.' : 'The changes show from its next review.'
+    ? 'Needs attention before its cards can be reviewed'
+    : isNew ? '2 cards ready for review' : 'Changes show from its next review'
   return { text, detail }
 }

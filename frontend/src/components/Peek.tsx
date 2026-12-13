@@ -1,0 +1,295 @@
+/* The peek panel (Characters, Words and the dashboard's mosaic): a click or Enter on a row opens the item on the
+   right, 420 px wide, while the list keeps focus; J/K move the selection and the panel follows; Esc closes it and
+   focus goes back to the row; E (or Edit) opens the editor. The page beside it narrows (index.css,
+   html.peek-open). A character and a word have the same structure: a card block of fixed height (the stroke box
+   or the word), then sections (Memory, Characters, Status, Words). The panel stays mounted while the selection
+   changes: only its content changes, crossfading over 120 ms, scrolled back to the top; the rows before and
+   after the selected one are loaded ahead, so J/K never shows a loading state.
+   Also the play button of a row: the character's recording, stopped by a second click. */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { api, peek, type Character, type Word } from '../api'
+import { formatDayMonth, formatDate, formatNumber, plural } from '../format'
+import { typing } from '../keyboard'
+import { useLabels } from '../settings'
+import { GlyphSlot } from './CardLayout'
+import { MemoryGrid } from './Details'
+import type { GifHandle } from './GifPlayer'
+import { StatusChip } from './GroupedList'
+import Icon from './Icon'
+
+export const PEEK_WIDTH = 420
+
+/** One recording at a time: play `url` under `key`, or stop it when it is the one playing. */
+export function useAudioToggle() {
+  const el = useRef<HTMLAudioElement | null>(null)
+  const [playing, setPlaying] = useState<string | null>(null)
+  const stop = useCallback(() => {
+    try { el.current?.pause() } catch { /* nothing to pause */ }
+    el.current = null
+    setPlaying(null)
+  }, [])
+  const toggle = useCallback((key: string, url: string | null | undefined) => {
+    if (!url) return
+    if (el.current && playing === key) { stop(); return }
+    stop()
+    const a = new Audio(url)
+    el.current = a
+    setPlaying(key)
+    a.onended = () => { if (el.current === a) stop() }
+    try { a.play()?.catch?.(() => { if (el.current === a) stop() }) } catch { stop() }
+  }, [playing, stop])
+  useEffect(() => stop, [stop])
+  return { playing, toggle, stop }
+}
+
+/** The row's speaker: plays the recording (a second click stops it); muted and disabled without one. */
+export function AudioButton({ playing, has, label, onToggle }: { playing: boolean; has: boolean; label: string; onToggle: () => void }) {
+  if (!has) {
+    return (
+      <span className="row-audio-wrap" title="No audio">
+        <button type="button" className="row-audio" disabled aria-label={`No audio for ${label}`} tabIndex={-1}><Icon name="audio" size={14} /></button>
+      </span>
+    )
+  }
+  return (
+    <button type="button" className={`row-audio${playing ? ' playing' : ''}`} tabIndex={-1} aria-pressed={playing}
+            aria-label={playing ? `Stop the audio of ${label}` : `Play the audio of ${label} (P)`} title={playing ? 'Stop (P)' : 'Play audio (P)'}
+            onClick={(e) => { e.stopPropagation(); onToggle() }} onKeyDown={(e) => e.stopPropagation()}>
+      <Icon name={playing ? 'stop' : 'audio'} size={14} />
+    </button>
+  )
+}
+
+const STATE: Record<string, string> = { new: 'New', learning: 'Learning', review: 'In review', relearning: 'Relearning' }
+const STATUS: Record<string, string> = {
+  new: 'New', learning: 'Learning', review: 'In review', mastered: 'Mastered', suspended: 'Suspended', attention: 'Needs attention', locked: 'Locked',
+}
+export const statusText = (s: string) => STATUS[s] ?? s
+
+/** Focus a list row again (after the panel closes). */
+export function focusRow(key: string) {
+  ;(document.querySelector(`.glist-row[data-key="${key.replace(/"/g, '\\"')}"]`) as HTMLElement | null)?.focus({ preventScroll: true })
+}
+
+export type PeekKind = 'character' | 'word'
+export interface PeekItem { kind: PeekKind; id: number }
+const urlOf = (it: PeekItem) => (it.kind === 'character' ? `/api/content/characters/${it.id}` : `/api/content/words/${it.id}`)
+const editOf = (it: PeekItem) => (it.kind === 'character' ? `/characters/${it.id}` : `/words/${it.id}`)
+
+/** "16 December", with the year only when it is not this year. */
+export function shortDate(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  return d.getFullYear() === now.getFullYear() ? formatDayMonth(d) : formatDate(d)
+}
+
+/** The rows before and after `id` in the list on the page (the order the user sees), loaded ahead. */
+function prefetchNeighbours(item: PeekItem, listKind: PeekKind | undefined) {
+  if (listKind !== item.kind) return
+  const rows = [...document.querySelectorAll<HTMLElement>('.glist-row[data-key]')]
+  const i = rows.findIndex((r) => r.dataset.key === `r:${item.id}`)
+  if (i < 0) return
+  for (const r of [rows[i - 1], rows[i + 1]]) {
+    const id = Number(r?.dataset.key?.slice(2))
+    if (id) api.get(urlOf({ kind: item.kind, id })).catch(() => {})
+  }
+}
+
+/** The panel: one frame for every item it shows. `item` changes with the selection; links inside it open
+ *  another item through `onOpen`. */
+export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
+  item: PeekItem; onOpen: (it: PeekItem) => void; onClose: () => void
+  /** shared with the page's row buttons; the panel has its own otherwise */
+  audio?: { playing: string | null; toggle: (key: string, url: string | null | undefined) => void }
+  /** what the list on the page shows, so its neighbours can be loaded ahead */
+  listKind?: PeekKind
+}) {
+  const own = useAudioToggle()
+  const sound = audio ?? own
+  const url = urlOf(item)
+  // what is shown: the item's data from the cache at once; otherwise the previous item stays until it arrives
+  const [data, setData] = useState<{ item: PeekItem; value: Character | Word } | null>(() => {
+    const v = peek<Character | Word>(url)
+    return v ? { item, value: v } : null
+  })
+  const [err, setErr] = useState('')
+  const cached = peek<Character | Word>(url)
+  const current = cached && (!data || data.item.kind !== item.kind || data.item.id !== item.id) ? { item, value: cached } : data
+  useEffect(() => {
+    let live = true
+    setErr('')
+    api.get<Character | Word>(url).then((v) => { if (live) setData({ item, value: v }) }).catch((e) => { if (live) setErr(e.message) })
+    prefetchNeighbours(item, listKind)
+    return () => { live = false }
+  }, [url]) // eslint-disable-line react-hooks/exhaustive-deps
+  const body = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0 }, [url])
+  const value = current?.value ?? null
+  const shownKind = current?.item.kind
+  const title = !value ? (item.kind === 'character' ? 'Character' : 'Word')
+    : shownKind === 'character' ? `${(value as Character).hanzi} ${(value as Character).keyword ?? '(no keyword)'}`
+      : `${(value as Word).text} ${(value as Word).meaning}`
+  return (
+    <PeekFrame title={title} onClose={onClose} editHref={editOf(item)} bodyRef={body} level={value?.level ?? null}>
+      {err && <p className="error">{err}</p>}
+      {!value && !err && <div className="peek-skeleton" aria-hidden="true"><span /><span /><span /></div>}
+      {value && (
+        <div key={`${shownKind}${current!.item.id}`} className="peek-content">
+          {shownKind === 'character'
+            ? <CharacterContent ch={value as Character} onOpen={onOpen} sound={sound} />
+            : <WordContent w={value as Word} onOpen={onOpen} />}
+        </div>
+      )}
+    </PeekFrame>
+  )
+}
+
+/** The panel's frame: the level as a chip on the left, Edit and Close on the right (the card below names the
+ *  item); Esc closes, E edits. */
+function PeekFrame({ title, onClose, editHref, children, bodyRef, level }: {
+  title: string; onClose: () => void; editHref: string; children: ReactNode; bodyRef: React.Ref<HTMLDivElement>
+  level: number | null
+}) {
+  useEffect(() => {
+    document.documentElement.classList.add('peek-open')
+    return () => document.documentElement.classList.remove('peek-open')
+  }, [])
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return
+      if (e.key === 'Escape') { e.preventDefault(); onClose() }
+      else if (e.key === 'e' || e.key === 'E') { e.preventDefault(); window.location.hash = editHref }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [onClose, editHref])
+  return (
+    <aside className="peek" aria-label={title} style={{ width: PEEK_WIDTH }}>
+      <div className="peek-bar">
+        {level != null && <span className="level-chip">Level {formatNumber(level)}</span>}
+        <span className="spacer" />
+        <a className="btn peek-edit" href={`#${editHref}`} title="Edit (E)"><Icon name="edit" size={14} />Edit</a>
+        <button type="button" className="btn ghost icon-btn peek-close" aria-label="Close the preview (Esc)" title="Close (Esc)" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+      <div className="peek-body" ref={bodyRef}>{children}</div>
+    </aside>
+  )
+}
+
+type Sound = { playing: string | null; toggle: (key: string, url: string | null | undefined) => void }
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="peek-section" aria-label={title}><h3>{title}</h3>{children}</section>
+}
+
+/** Status as a compact table: one row per card. */
+function CardTable({ cards }: { cards: { kind: string; state: string; suspended: number; due_at: string | null; interval_days: number | null; ease?: number | null }[] }) {
+  const L = useLabels()
+  if (!cards.length) return <p className="muted tiny">No cards.</p>
+  return (
+    <table className="peek-table">
+      <thead><tr><th scope="col"><span className="sr-only">Card</span></th><th scope="col">State</th><th scope="col">Due</th><th scope="col">Interval</th><th scope="col">Ease</th></tr></thead>
+      <tbody>
+        {cards.map((c) => {
+          const seen = c.state !== 'new' && !c.suspended
+          return (
+            <tr key={c.kind}>
+              <th scope="row">{L.kind(c.kind as never)}</th>
+              <td>{c.suspended ? 'Suspended' : STATE[c.state] ?? c.state}</td>
+              <td>{seen && c.due_at ? shortDate(c.due_at) : ''}</td>
+              <td>{seen && c.interval_days != null ? plural(Math.round(c.interval_days), 'day') : ''}</td>
+              <td>{seen && c.ease != null ? c.ease.toFixed(2) : ''}</td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
+
+function CharacterContent({ ch, onOpen, sound }: { ch: Character; onOpen: (it: PeekItem) => void; sound: Sound }) {
+  const L = useLabels()
+  const strokes = useRef<GifHandle>(null)
+  const url = ch.audio[0]?.url ?? null
+  const playing = sound.playing === `c${ch.id}`
+  const order = ['scene_read', 'scene_write']
+  return (
+    <>
+      <div className="peek-card">
+        <div className="peek-visual"><GlyphSlot key={ch.id} glyph={ch.hanzi} mode="animate" gif={ch.stroke_gif_url} ref={strokes} size={160} /></div>
+        <div className="peek-text">
+          <div className="peek-main" title={ch.keyword ?? undefined}>{ch.keyword ?? <span className="muted">no keyword</span>}</div>
+          <div className="peek-sub">{ch.pinyin ?? ''}</div>
+          <div className="peek-actions">
+            <button type="button" className={`btn small${playing ? ' on' : ''}`} disabled={!url} aria-pressed={playing}
+                    title={url ? 'Play audio (P)' : 'No audio'} onClick={() => sound.toggle(`c${ch.id}`, url)}>
+              <Icon name={playing ? 'stop' : 'audio'} size={14} />{playing ? 'Stop' : 'Audio'}
+            </button>
+            <button type="button" className="btn small" onClick={() => strokes.current?.restart()} title="Replay the stroke order">
+              <Icon name="replay" size={14} />Replay
+            </button>
+          </div>
+        </div>
+      </div>
+      <Section title="Memory"><MemoryGrid ch={ch} /></Section>
+      {ch.scene && <Section title={L.t('scene')}><p className="peek-scene">{ch.scene}</p></Section>}
+      <Section title="Status">
+        <CardTable cards={[...ch.cards].filter((c) => order.includes(c.kind)).sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))} />
+      </Section>
+      <Section title={L.t('words')}>
+        {ch.words?.length ? (
+          <ul className="plain-list peek-rows">
+            {ch.words.map((w) => (
+              <li key={w.id}>
+                <button type="button" className="peek-row" onClick={() => onOpen({ kind: 'word', id: w.id })}>
+                  <span className="peek-row-hanzi" lang="zh-CN">{w.text}</span>
+                  <span className="peek-row-text"><span>{w.pinyin}</span><span className="muted">{w.meaning}</span></span>
+                  {w.status && <StatusChip status={w.status} label={statusText(w.status)} />}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="muted tiny">No {L.lc('words')} use {ch.hanzi} yet.</p>}
+      </Section>
+    </>
+  )
+}
+
+function WordContent({ w, onOpen }: { w: Word; onOpen: (it: PeekItem) => void }) {
+  return (
+    <>
+      <div className="peek-card">
+        <div className="peek-visual peek-word-box"><span className="peek-word-big" lang="zh-CN">{w.text}</span></div>
+        <div className="peek-text">
+          <div className="peek-main peek-meaning" title={w.meaning}>{w.meaning}</div>
+          <div className="peek-sub">{w.pinyin}</div>
+        </div>
+      </div>
+      <Section title="Characters">
+        <ul className="plain-list peek-rows">
+          {w.chars.map((c, i) => (
+            <li key={i}>
+              {c.character_id ? (
+                <button type="button" className="peek-row" onClick={() => onOpen({ kind: 'character', id: c.character_id! })}>
+                  <span className="peek-row-hanzi" lang="zh-CN">{c.hanzi}</span>
+                  <span className="peek-row-text"><span>{c.keyword ?? <span className="muted">no keyword</span>}</span><span className="muted">{c.pinyin}</span></span>
+                  {c.status && <StatusChip status={c.status} label={statusText(c.status)} />}
+                </button>
+              ) : (
+                <div className="peek-row is-missing">
+                  <span className="peek-row-hanzi muted" lang="zh-CN">{c.hanzi}</span>
+                  <span className="peek-row-text muted">Not added yet</span>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section title="Status">
+        {w.locked && w.reason && <p className="muted tiny peek-note">{w.reason}</p>}
+        {w.card ? <CardTable cards={[{ kind: 'word_read', ...w.card }]} /> : <p className="muted tiny">No card yet.</p>}
+      </Section>
+    </>
+  )
+}

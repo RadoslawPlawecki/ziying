@@ -1,0 +1,45 @@
+/* One form field everywhere in the app: the label (with "optional" beside it when it is), the control, then
+   a helper line and an error, each 6 px apart; groups of fields are 16 px apart (index.css: .field). The label
+   names the control (for/id) and the helper and the error describe it (aria-describedby), so neither is read
+   as part of its name. A control that is not a single input, select or textarea (a picker, a row of chips, an
+   inline editor) names itself; pass controlId when the input sits deeper inside the children. */
+import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react'
+
+const NATIVE = new Set(['input', 'select', 'textarea'])
+
+export default function Field({
+  label, optional, hint, error, className, children, controlId, as,
+}: {
+  label: ReactNode
+  optional?: boolean
+  /** muted help under the control */
+  hint?: ReactNode
+  /** what is wrong, under the control (after the hint) */
+  error?: ReactNode
+  className?: string
+  children: ReactNode
+  /** the id of the input inside the children, when it is not the child itself */
+  controlId?: string
+  /** 'div': the control names itself (a picker, chips); the label is plain text */
+  as?: 'div'
+}) {
+  const auto = useId()
+  const helpId = `${auto}-help`
+  const errId = `${auto}-err`
+  const described = [hint ? helpId : '', error ? errId : ''].filter(Boolean).join(' ') || undefined
+  const native = as !== 'div' && isValidElement(children) && typeof children.type === 'string' && NATIVE.has(children.type)
+  const child = children as ReactElement<{ id?: string; 'aria-describedby'?: string }>
+  const id = native ? (child.props.id ?? `${auto}-control`) : controlId
+  const control = native
+    ? cloneElement(child, { id, 'aria-describedby': [child.props['aria-describedby'], described].filter(Boolean).join(' ') || undefined })
+    : children
+  const text = <>{label}{optional && <span className="field-optional"> optional</span>}</>
+  return (
+    <div className={`field${className ? ` ${className}` : ''}`}>
+      {id ? <label className="field-label" htmlFor={id}>{text}</label> : <span className="field-label">{text}</span>}
+      {control}
+      {hint && <span className="field-help" id={helpId}>{hint}</span>}
+      {error && <span className="field-error" id={errId} role="alert">{error}</span>}
+    </div>
+  )
+}

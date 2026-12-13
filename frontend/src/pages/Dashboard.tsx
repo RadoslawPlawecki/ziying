@@ -1,14 +1,20 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { api, KINDS, type Dashboard, type ForecastDay, type HeatDay, type Kind, type Rating, type SessionScope } from '../api'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { api, peek, KINDS, type CharStatus, type Dashboard, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar } from '../api'
 import { navigate } from '../App'
-import { BrushRing } from '../components/Brush'
 import EmptyState from '../components/EmptyState'
-import Icon, { type IconName } from '../components/Icon'
+import { PageSkeleton } from '../components/Skeleton'
+import Icon from '../components/Icon'
 import { MoreMenu } from '../components/ItemActions'
 import PatternSurface from '../components/PatternSurface'
+import ProgressRing from '../components/ProgressRing'
 import { Modal } from '../components/Pickers'
-import { formatDate, formatDateTime, formatDayMonth, formatDayOfMonth, formatMonth, formatNumber, formatWeekday, plural } from '../format'
+import { formatDate, formatDayMonth, formatDayRange, formatDayOfMonth, formatDuration, formatMonth, formatNumber, formatPercent, formatTime, formatWeekday, plural } from '../format'
 import { useLabels, type Labels } from '../settings'
+import { Presence } from '../components/Presence'
+import { openReview } from '../components/NothingToReview'
+import { PeekPanel, useAudioToggle, type PeekItem } from '../components/Peek'
+import Tip from '../components/Tip'
 
 export function startReview(scope: SessionScope | Record<string, string | number | null | undefined>) {
   const q = new URLSearchParams()
@@ -82,10 +88,8 @@ export function ScopePicker({ levels, initialLevel }: { levels: number[]; initia
   )
 }
 
-interface SessionRow { id: number; started_at: string; reviewed: number; filter_json: string }
-
-/** Points per day for the last 16 weeks: columns are weeks (Monday on top). Hover, focus or click
- *  a day to read its points and reviews. */
+/** Activity of the last 16 weeks: columns are weeks (Monday on top), shaded by the points earned that day.
+ *  Hover, focus or click a day to read its reviews. */
 export const HEAT_WEEKS = 16
 const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', ''] // Monday first; every other row is labelled
 
@@ -113,77 +117,6 @@ export function heatGrid(days: HeatDay[], weeks = HEAT_WEEKS): { weeks: { start:
   return { weeks: cols.map(({ start, days: ds }) => ({ start, days: ds })), months }
 }
 
-export function Heatmap({ days, activity, longestStreak, stats = true }: { days: HeatDay[]; activity?: Dashboard['activity']; longestStreak?: number; stats?: boolean }) {
-  const L = useLabels()
-  const [picked, setPicked] = useState<HeatDay | null>(null)
-  if (!days.length) return null
-  const max = Math.max(1, ...days.map((d) => d.points))
-  const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / max) * 4)))
-  const grid = heatGrid(days)
-  const describe = (d: HeatDay) => `${formatWeekday(d.date)} ${formatDate(d.date)}: ${plural(d.points, 'point')} · ${plural(d.count, 'review')}`
-  const shown = picked ?? days[days.length - 1]
-  const total = days.reduce((s, d) => s + d.points, 0)
-  return (
-    <div className={stats ? 'activity-grid' : 'activity-grid solo'}>
-    <div className="heatmap-wrap">
-      <div className="heatmap-frame">
-        <div className="heat-months" aria-hidden="true">
-          {grid.months.map((m, i) => <span key={i} className="heat-month">{m ?? ''}</span>)}
-        </div>
-        <div className="heat-days" aria-hidden="true">
-          {WEEKDAY_LABELS.map((w, i) => <span key={i} className="heat-day">{w}</span>)}
-        </div>
-        <div className="heatmap" role="group" aria-label={`Points per day for the last ${HEAT_WEEKS} weeks, ${formatNumber(total)} in total`}
-             onMouseLeave={() => setPicked(null)}>
-          {grid.weeks.map((w) => (
-            <div key={w.start} className="heat-col">
-              {w.days.map((d, j) => d
-                ? <button key={d.date} type="button" className={`heat h${level(d.points)}${shown === d ? ' selected' : ''}`}
-                          aria-label={describe(d)}
-                          onMouseEnter={() => setPicked(d)} onFocus={() => setPicked(d)} onClick={() => setPicked(d)} />
-                : <span key={`x${j}`} className="heat out" />)}
-            </div>
-          ))}
-        </div>
-      </div>
-      <p className="heat-readout" aria-live="polite">
-        {picked ? describe(shown) : <>Today: {plural(shown.points, 'point')} · {plural(shown.count, 'review')}</>}
-      </p>
-      <div className="legend tiny muted heat-legend">
-        <span>Fewer points</span>{[0, 1, 2, 3, 4].map((l) => <span key={l} className={`heat h${l}`} aria-hidden="true" />)}<span>More</span>
-      </div>
-    </div>
-    {stats && <ActivityStats days={days} activity={activity} longestStreak={longestStreak} />}
-    <p className="tiny muted activity-note">
-      A review earns 1–4 points by its rating: {([1, 2, 3, 4] as Rating[]).map((r) => `${L.rating(r)} ${r}`).join(', ')}.
-    </p>
-    </div>
-  )
-}
-
-/** Numbers beside the heatmap: from its 16 weeks, plus recall and answer time of the last 30 days. */
-function ActivityStats({ days, activity, longestStreak }: { days: HeatDay[]; activity?: Dashboard['activity']; longestStreak?: number }) {
-  const reviews = days.reduce((s, d) => s + d.count, 0)
-  const active = days.filter((d) => d.count > 0)
-  const best = active.reduce<HeatDay | null>((b, d) => (!b || d.points > b.points ? d : b), null)
-  const seconds = activity?.median_think_ms != null ? activity.median_think_ms / 1000 : null
-  const stats: [string, string][] = [
-    [formatNumber(reviews), `reviews in 16 weeks · ${plural(days.reduce((s, d) => s + d.points, 0), 'point')}`],
-    [longestStreak != null ? plural(longestStreak, 'day') : '–', 'longest streak'],
-    [active.length ? formatNumber(Math.round(reviews / active.length)) : '–', 'per active day'],
-    [best ? formatNumber(best.points) : '–', best ? `points on the best day, ${formatDayMonth(best.date)}` : 'points on the best day'],
-    [activity?.recall != null ? `${Math.round(activity.recall * 100)}%` : '–', `recalled, last ${activity?.days ?? 30} days`],
-    [seconds != null ? `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s` : '–', 'typical answer time'],
-  ]
-  return (
-    <dl className="activity-stats">
-      {stats.map(([value, label]) => (
-        <div key={label} className="activity-stat"><dt>{label}</dt><dd>{value}</dd></div>
-      ))}
-    </dl>
-  )
-}
-
 const FORECAST_KEY = 'ziying-forecast-days'
 export const FORECAST_RANGES: [number, string][] = [[7, '7 days'], [14, '14 days'], [30, '30 days'], [84, '12 weeks']]
 
@@ -196,87 +129,454 @@ export function useForecastRange(): [number, (n: number) => void] {
   return [range, set]
 }
 
-/** Review cards due per day for the chosen range; 12 weeks are shown per week. */
+/** A bar is at least this wide, with this gap; a range that does not fit is shown per week. */
+export const BAR_MIN = 6
+export const BAR_GAP = 2
+
+/** The width of an element, followed as it changes (null until measured, and where nothing can measure). */
+function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number | null] {
+  const ref = useRef<T>(null)
+  const [w, setW] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w]
+}
+
+interface Bar { key: string; date: string; count: number; title: string }
+
+/** Bars of one day each, or of one week each (the first day of the week names it). */
+export function forecastBars(days: ForecastDay[], weekly: boolean): Bar[] {
+  if (!weekly) {
+    return days.map((d, i) => ({ key: d.date, date: d.date, count: d.count,
+      title: `${i === 0 ? 'Today' : `${formatWeekday(d.date, 'short')} ${formatDayMonth(d.date)}`}: ${formatNumber(d.count)} due` }))
+  }
+  return Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => {
+    const part = days.slice(w * 7, w * 7 + 7)
+    const count = part.reduce((n, d) => n + d.count, 0)
+    return { key: part[0].date, date: part[0].date, count,
+      title: `${w === 0 ? 'This week' : `Week from ${formatDayMonth(part[0].date)}`}: ${formatNumber(count)} due` }
+  })
+}
+
+/** Which bars carry a date under them: every day for 7 days, every 2nd for 14, weekly for 30 days,
+ *  every 2nd week for 12 weeks. */
+export function labelEvery(range: number, weekly: boolean, bars: number): number {
+  if (weekly) return bars > 8 ? 2 : 1
+  if (range <= 7) return 1
+  if (range <= 14) return 2
+  return 7
+}
+
+/** Which labelled bars also name their month: the first labelled bar, and the first labelled bar of every month
+ *  after it ("December" under 13, "January" under 1). */
+export function monthTicks(dates: string[], every: number): (string | null)[] {
+  let last = ''
+  return dates.map((d, i) => {
+    if (i % every !== 0) return null
+    const m = formatMonth(d)
+    if (m === last) return null
+    last = m
+    return m
+  })
+}
+
+export function Heatmap({ days }: { days: HeatDay[] }) {
+  const [picked, setPicked] = useState<HeatDay | null>(null)
+  if (!days.length) return null
+  const max = Math.max(1, ...days.map((d) => d.points))
+  const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / max) * 4)))
+  const grid = heatGrid(days)
+  const describe = (d: HeatDay) => `${formatWeekday(d.date)} ${formatDate(d.date)}: ${plural(d.count, 'review')}`
+  const shown = picked ?? days[days.length - 1]
+  const total = days.reduce((s, d) => s + d.count, 0)
+  return (
+    <div className="heatmap-wrap">
+      <div className="heatmap-frame">
+        <div className="heat-months" aria-hidden="true">
+          {grid.months.map((m, i) => <span key={i} className="heat-month">{m ?? ''}</span>)}
+        </div>
+        <div className="heat-days" aria-hidden="true">
+          {WEEKDAY_LABELS.map((w, i) => <span key={i} className="heat-day">{w}</span>)}
+        </div>
+        <div className="heatmap" role="group" aria-label={`Reviews per day for the last ${HEAT_WEEKS} weeks, ${formatNumber(total)} in total`}
+             onMouseLeave={() => setPicked(null)}>
+          {grid.weeks.map((w) => (
+            <div key={w.start} className="heat-col">
+              {w.days.map((d, j) => d
+                ? <button key={d.date} type="button" className={`heat h${level(d.points)}${shown === d ? ' selected' : ''}`}
+                          aria-label={describe(d)}
+                          onMouseEnter={() => setPicked(d)} onFocus={() => setPicked(d)} onClick={() => setPicked(d)} />
+                : <span key={`x${j}`} className="heat out" />)}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="heat-foot">
+        <p className="heat-readout" aria-live="polite">{picked ? describe(shown) : `Today: ${plural(shown.count, 'review')}`}</p>
+        <div className="legend tiny muted heat-legend" aria-hidden="true">
+          <span>Less</span>{[1, 2, 3, 4].map((l) => <span key={l} className={`heat h${l}`} />)}<span>More</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Review cards due per day for the chosen range. No numbers on the bars: a bar shows its value in a tooltip
+ *  above it on hover and on keyboard focus, kept inside the chart. 12 weeks, or a range too long for the
+ *  tile, is shown per week. */
 export function Forecast({ initial, range }: { initial: ForecastDay[]; range: number }) {
   const [days, setDays] = useState<ForecastDay[]>(initial.slice(0, range))
+  const [ref, width] = useWidth<HTMLDivElement>()
+  const [tip, setTip] = useState<{ i: number; el: HTMLElement } | null>(null)
   useEffect(() => {
     if (range <= initial.length) { setDays(initial.slice(0, range)); return }
     let live = true
     api.get<ForecastDay[]>(`/api/forecast?days=${range}`).then((d) => { if (live) setDays(d) }).catch(() => {})
     return () => { live = false }
   }, [range, initial])
-  if (!days.length) return null
-  const weekly = range > 30
-  // under each bar the day of the month (a week: its first day); the month in a row below, where it starts
-  const bars = weekly
-    ? Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => {
-        const part = days.slice(w * 7, w * 7 + 7)
-        const count = part.reduce((s, d) => s + d.count, 0)
-        return { key: part[0].date, date: part[0].date, count,
-                 title: `${w === 0 ? 'This week' : `Week from ${formatDate(part[0].date)}`}: ${plural(count, 'review')}` }
-      })
-    : days.map((d, i) => ({ key: d.date, date: d.date, count: d.count,
-                            title: `${i === 0 ? 'Today' : `${formatWeekday(d.date, 'short')} ${formatDate(d.date)}`}: ${plural(d.count, 'review')}` }))
-  const every = bars.length > 16 ? 5 : 1 // 30 bars: a number under every fifth
-  const month = (i: number) => (i === 0 || formatMonth(bars[i].date) !== formatMonth(bars[i - 1].date) ? formatMonth(bars[i].date) : '')
+  const fits = (n: number) => width == null || n * BAR_MIN + (n - 1) * BAR_GAP <= width
+  const weekly = range > 30 || !fits(days.length)
+  const squeezed = weekly && range <= 30
+  const bars = forecastBars(days, weekly)
+  const every = labelEvery(range, weekly, bars.length)
+  const months = monthTicks(bars.map((b) => b.date), every)
   const max = Math.max(1, ...bars.map((b) => b.count))
+  const show = (i: number) => (e: { currentTarget: HTMLElement }) => setTip({ i, el: e.currentTarget })
   return (
-    <div className={`forecast${bars.length > 14 ? ' dense' : ''}`} role="img" aria-label={`Reviews due: ${bars.map((b) => b.title).join('; ')}`}>
-      {bars.map((b, i) => (
-        <div key={b.key} className="fc-col" title={b.title}>
-          <div className="fc-val">{b.count || ''}</div>
-          <div className="fc-bar" style={{ height: `${(b.count / max) * 100}%` }} />
-          <div className={`fc-day${i === 0 ? ' now' : ''}`}>{i % every === 0 ? formatDayOfMonth(b.date) : '\u00a0'}</div>
-          <div className="fc-month">{month(i) || '\u00a0'}</div>
-        </div>
-      ))}
+    <div className="forecast-wrap">
+      <div ref={ref} className="forecast" role="group" aria-label="Reviews due" style={{ gap: BAR_GAP }}
+           onMouseLeave={() => setTip(null)}>
+        {bars.map((b, i) => (
+          <div key={b.key} className="fc-col" style={{ minWidth: BAR_MIN }}>
+            <div className="fc-plot">
+              <div className="fc-bar" tabIndex={0} aria-label={b.title} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
+                   style={{ height: `${(b.count / max) * 100}%` }}
+                   onMouseEnter={show(i)} onFocus={show(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
+            </div>
+            <div className={`fc-day${i === 0 ? ' now' : ''}`}>{i % every === 0 ? formatDayOfMonth(b.date) : ' '}</div>
+            <div className="fc-month">{months[i] ?? ' '}</div>
+          </div>
+        ))}
+      </div>
+      {tip && bars[tip.i] && <Tip id="fc-tip" anchor={tip.el} bounds={ref}>{bars[tip.i].title}</Tip>}
+      {squeezed && <p className="muted tile-line fc-note">One bar per week: too many days for this width.</p>}
     </div>
   )
 }
 
-/** A dashboard tile: a header row (16 px icon, title, an optional quiet link or ⋯ menu), then its content. */
-function Tile({ icon, title, link, menu, className, children, pattern }: {
-  icon: IconName; title: string; link?: { href: string; label: string }; menu?: ReactNode; className?: string; children: ReactNode; pattern?: boolean
+/** A dashboard tile: a header row (title, an optional quiet link or ⋯ menu), then its content. `span` is its
+ *  share of a row of 12; a row shares out the width of tiles it does not show. */
+function Tile({ title, link, menu, className, children, pattern, span }: {
+  title: string; link?: { href: string; label: string }; menu?: ReactNode; className?: string; children: ReactNode; pattern?: boolean; span?: number
 }) {
   const head = (
     <div className="tile-head">
-      <Icon name={icon} />
       <h2 className="tile-title">{title}</h2>
       {link && <a className="tile-link" href={link.href}>{link.label}</a>}
       {menu && <MoreMenu label={`More for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
     </div>
   )
+  const style = span ? ({ '--span': span } as CSSProperties) : undefined
   return pattern
-    ? <PatternSurface as="section" className={`dtile ${className ?? ''}`} aria-label={title}>{head}{children}</PatternSurface>
-    : <section className={`dtile ${className ?? ''}`} aria-label={title}>{head}{children}</section>
-}
-
-/** The change against the 7 days before, only when both weeks have real numbers. */
-function Delta({ now, before, better = 'up', format = (n: number) => formatNumber(Math.abs(n)) }: {
-  now: number | null | undefined; before: number | null | undefined; better?: 'up' | 'down'; format?: (n: number) => string
-}) {
-  if (now == null || before == null) return null
-  const d = now - before
-  if (Math.abs(d) < 1e-9) return <span className="delta same" title="Same as the 7 days before">±0</span>
-  const good = better === 'up' ? d > 0 : d < 0
-  return (
-    <span className={`delta ${good ? 'good' : 'bad'}`} title={`vs the 7 days before (${format(before)})`}>
-      {d > 0 ? '+' : '−'}{format(d)}
-    </span>
-  )
+    ? <PatternSurface as="section" className={`dtile ${className ?? ''}`} aria-label={title} style={style}>{head}{children}</PatternSurface>
+    : <section className={`dtile ${className ?? ''}`} aria-label={title} style={style}>{head}{children}</section>
 }
 
 const seconds = (ms: number | null | undefined) => (ms == null ? null : ms / 1000)
 const fmtSeconds = (s: number) => `${s < 10 ? s.toFixed(1) : Math.round(s)} s`
 const pct = (r: number | null | undefined) => (r == null ? null : Math.round(r * 100))
 
+export const WALL_STATE: Record<CharStatus, string> = {
+  new: 'New', learning: 'Learning', review: 'In review', mastered: 'Mastered', suspended: 'Suspended', attention: 'Needs attention',
+}
+/** How a cell looks: new, suspended and incomplete characters have no fill. */
+const wallClass = (st: CharStatus) => (st === 'learning' || st === 'review' || st === 'mastered' ? st : 'new')
+
+/** The cell to move to from `from` with an arrow key: the next or previous one, or the nearest one in the
+ *  row above or below (by position on screen, so it follows the wrapping and the level groups). */
+export function wallStep(cells: HTMLElement[], from: number, key: string): number {
+  if (key === 'ArrowRight') return Math.min(cells.length - 1, from + 1)
+  if (key === 'ArrowLeft') return Math.max(0, from - 1)
+  if (key === 'Home') return 0
+  if (key === 'End') return cells.length - 1
+  const cur = cells[from].getBoundingClientRect()
+  const down = key === 'ArrowDown'
+  const rows = cells.map((c, i) => ({ i, r: c.getBoundingClientRect() }))
+    .filter(({ r }) => (down ? r.top > cur.top + cur.height / 2 : r.top < cur.top - cur.height / 2))
+  if (!rows.length) return from
+  const top = down ? Math.min(...rows.map(({ r }) => r.top)) : Math.max(...rows.map(({ r }) => r.top))
+  const line = rows.filter(({ r }) => Math.abs(r.top - top) < 1)
+  const x = cur.left + cur.width / 2
+  return line.reduce((b, c) => (Math.abs(c.r.left + c.r.width / 2 - x) < Math.abs(b.r.left + b.r.width / 2 - x) ? c : b)).i
+}
+
+/** Arrow keys over a set of cells (buttons with a roving tab stop): the next or previous one, or the nearest one
+ *  in the row above or below. Returns the index moved to, or null when the key is not one of them. */
+function moveFocus(box: HTMLElement | null, selector: string, e: ReactKeyboardEvent): number | null {
+  if (!['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return null
+  const cells = [...(box?.querySelectorAll<HTMLElement>(selector) ?? [])]
+  const from = cells.indexOf(document.activeElement as HTMLElement)
+  if (from < 0) return null
+  e.preventDefault()
+  const to = wallStep(cells, from, e.key)
+  cells[to].focus()
+  return to
+}
+
+const tipBody = (c: WallChar) => (
+  <>
+    <span className="tip-head"><span className="tip-hanzi" lang="zh-CN">{c.hanzi}</span><b>{c.keyword ?? 'No keyword'}</b></span>
+    {c.pinyin && <span className="tip-sub">{c.pinyin}</span>}
+    <span className="tip-sub">{WALL_STATE[c.status]}</span>
+  </>
+)
+
+/** Every level as one line of squares in its characters' state colours, in newspaper columns, with its
+ *  progress (in review or mastered / all) at the end. The squares grow to fill the column (10 to 24 px). The box
+ *  scrolls, starting at the level learned now. Hovering or focusing a square magnifies it into a 48 px tile
+ *  with the hanzi, and its keyword and pinyin under it, drawn over the mosaic so nothing else moves; click or
+ *  Enter opens it in the peek panel; arrow keys move. One listener for all the squares, so thousands of them
+ *  stay cheap. */
+export function Mosaic({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: WallChar) => void }) {
+  const [scroller, width] = useWidth<HTMLDivElement>()
+  const [active, setActive] = useState(0)
+  const [mag, setMag] = useState<{ c: WallChar; el: HTMLElement } | null>(null)
+  const levels = byLevel(wall.characters)
+  const columns = mosaicColumns(levels.length, width)
+  const longest = levels.reduce((m, g) => Math.max(m, g.chars.length), 1)
+  const size = mosaicCellSize(width, columns, longest)
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const row = box?.querySelector<HTMLElement>(`[data-level="${wall.learning_now}"]`)
+    if (!box || !row || box.scrollHeight <= box.clientHeight) return
+    box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 8
+  }, [wall.learning_now, wall.total])
+  const at = (t: EventTarget | null) => {
+    const el = (t as HTMLElement | null)?.closest?.<HTMLElement>('.mq')
+    return el ? { el, c: wall.characters[Number(el.dataset.i)] } : null
+  }
+  let n = -1
+  return (
+    <div ref={scroller} className="mosaic-scroll" onScroll={() => setMag(null)}>
+      <div className="mosaic" role="group" aria-label="Characters by level, one square each"
+           style={{ columnCount: columns, ['--mq' as string]: `${size}px` }} data-columns={columns} data-size={size}
+           onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h) }} onMouseLeave={() => setMag(null)}
+           onFocus={(e) => { const h = at(e.target); if (h) { setMag(h); setActive(Number(h.el.dataset.i)) } }}
+           onBlur={() => setMag(null)}
+           onClick={(e) => { const h = at(e.target); if (h) onOpen(h.c) }}
+           onKeyDown={(e) => { const to = moveFocus(scroller.current, '.mq', e); if (to != null) setActive(to) }}>
+        {levels.map((g) => {
+          const done = g.chars.filter((c) => c.status === 'review' || c.status === 'mastered').length
+          return (
+            <div key={g.level} className="mosaic-level" data-level={g.level}>
+              <span className="mosaic-num">{g.level}</span>
+              <span className="mosaic-cells">
+                {g.chars.map((c) => {
+                  n += 1
+                  return (
+                    <button key={c.id} type="button" className={`mq w-${wallClass(c.status)}`} data-i={n} tabIndex={n === active ? 0 : -1}
+                            aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}, level ${g.level}: ${WALL_STATE[c.status]}`} />
+                  )
+                })}
+              </span>
+              <span className="mosaic-progress" title={`Level ${g.level}: ${done} of ${g.chars.length} in review or mastered`}>
+                {done}/{g.chars.length}
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <Magnifier shown={mag} size={size} />
+    </div>
+  )
+}
+
+/** The magnified square: a 48 px tile over the hovered or focused one (fixed, in a portal, so the scrolling
+ *  box never clips it and nothing under it moves), growing from the square's size in 120 ms and shrinking
+ *  back in 100 ms; the keyword and pinyin under it. Clicks pass through to the square. */
+function Magnifier({ shown, size }: { shown: { c: WallChar; el: HTMLElement } | null; size: number }) {
+  const [last, setLast] = useState(shown)
+  const [leaving, setLeaving] = useState(false)
+  useEffect(() => {
+    if (shown) { setLast(shown); setLeaving(false); return }
+    setLeaving(true)
+    const t = setTimeout(() => setLast(null), 100)
+    return () => clearTimeout(t)
+  }, [shown])
+  const cur = shown ?? last
+  if (!cur || typeof document === 'undefined') return null
+  const r = cur.el.getBoundingClientRect()
+  const x = r.left + r.width / 2
+  const y = r.top + r.height / 2
+  const c = cur.c
+  return createPortal(
+    <div className={`mq-mag${leaving && !shown ? ' leaving' : ''}`} aria-hidden="true" data-id={c.id}
+         style={{ left: x, top: y, ['--from' as string]: String(Math.max(0.1, size / MAG_SIZE)) }}>
+      <span key={c.id} className={`mq-mag-tile w-${wallClass(c.status)}`} lang="zh-CN">{c.hanzi}</span>
+      <span className="mq-mag-label"><b>{c.keyword ?? 'No keyword'}</b>{c.pinyin && <span>{c.pinyin}</span>}</span>
+    </div>,
+    document.body,
+  )
+}
+const MAG_SIZE = 48
+
+/** The squares grow to fill a column: the column's width without the level number and the progress, over the
+ *  longest level's count (3 px apart), between 10 and 24 px. */
+export const MOSAIC_CELL_MIN = 10
+export const MOSAIC_CELL_MAX = 24
+export const MOSAIC_GAP = 3
+export const MOSAIC_LABELS = 28 + 8 + 8 + 40 // number, gap, gap, progress (index.css: .mosaic-num, .mosaic-progress)
+export const MOSAIC_COLUMN_GAP = 24
+export function mosaicCellSize(width: number | null, columns: number, longest: number): number {
+  if (width == null) return MOSAIC_CELL_MIN
+  const column = (width - (columns - 1) * MOSAIC_COLUMN_GAP) / columns
+  const fit = Math.floor((column - MOSAIC_LABELS - (longest - 1) * MOSAIC_GAP) / Math.max(1, longest))
+  return Math.max(MOSAIC_CELL_MIN, Math.min(MOSAIC_CELL_MAX, fit))
+}
+
+/** The mosaic's columns come from the number of levels, not from the page's width, so folding the sidebar
+ *  never changes them: one column per 25 levels (9 levels: 1, 100: 4); fewer only when the tile is narrower
+ *  than 360 px per column. */
+export const MOSAIC_LEVELS_PER_COLUMN = 25
+export const MOSAIC_COLUMN_MIN = 360
+export function mosaicColumns(levels: number, width: number | null): number {
+  const wanted = Math.max(1, Math.ceil(levels / MOSAIC_LEVELS_PER_COLUMN))
+  if (width == null || width >= wanted * MOSAIC_COLUMN_MIN) return wanted
+  return Math.max(1, Math.min(wanted, Math.floor(width / MOSAIC_COLUMN_MIN)))
+}
+
+function byLevel<T extends { level: number }>(chars: T[]): { level: number; chars: T[] }[] {
+  const out: { level: number; chars: T[] }[] = []
+  for (const c of chars) {
+    const last = out[out.length - 1]
+    if (last?.level === c.level) last.chars.push(c)
+    else out.push({ level: c.level, chars: [c] })
+  }
+  return out
+}
+
+/** The level learned now and the one before it, as big hanzi cells under headings; the same hover, click,
+ *  Enter and arrow keys as the mosaic. */
+export function LevelCells({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: WallChar) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [active, setActive] = useState(0)
+  const [tip, setTip] = useState<{ c: WallChar; el: HTMLElement } | null>(null)
+  const groups = [wall.learning_now, wall.previous].filter((l): l is number => l != null)
+    .map((level) => ({ level, chars: wall.characters.filter((c) => c.level === level) }))
+    .filter((g) => g.chars.length > 0)
+  if (!groups.length) return null
+  let n = -1
+  return (
+    <div ref={box} className="wall" role="group" aria-label="The level in progress"
+         onMouseLeave={() => setTip(null)}
+         onKeyDown={(e) => { const to = moveFocus(box.current, '.wall-cell', e); if (to != null) setActive(to) }}>
+      {groups.map((g) => (
+        <div key={g.level} className="wall-level">
+          <h3 className="wall-level-label">Level {g.level}{g.level === wall.learning_now ? ' (learning now)' : ''}</h3>
+          <div className="wall-cells">
+            {g.chars.map((c) => {
+              n += 1
+              const i = n
+              const show = (e: { currentTarget: HTMLElement }) => setTip({ c, el: e.currentTarget })
+              return (
+                <button key={c.id} type="button" lang="zh-CN" className={`wall-cell w-${wallClass(c.status)}`} tabIndex={i === active ? 0 : -1}
+                        aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}: ${WALL_STATE[c.status]}`}
+                        aria-describedby={tip?.c.id === c.id ? 'wall-tip' : undefined}
+                        onMouseEnter={show} onFocus={(e) => { setActive(i); show(e) }}
+                        onBlur={() => setTip((t) => (t?.c.id === c.id ? null : t))} onClick={() => onOpen(c)}>
+                  {c.hanzi}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ))}
+      {tip && <Tip id="wall-tip" anchor={tip.el}>{tipBody(tip.c)}</Tip>}
+    </div>
+  )
+}
+
+function WallLegend() {
+  return (
+    <div className="legend tiny muted wall-legend" aria-hidden="true">
+      {(['new', 'learning', 'review', 'mastered'] as const).map((st) => (
+        <span key={st} className="wall-key"><span className={`wall-swatch w-${st}`} />{WALL_STATE[st]}</span>
+      ))}
+    </div>
+  )
+}
+
+/** Small characters to open: the hanzi, its keyword, and a line under it. */
+function CharList({ items, sub, onOpen, big }: { items: WallChar[]; sub?: (c: WallChar) => string; onOpen: (c: WallChar) => void; big?: boolean }) {
+  return (
+    <ul className={`plain-list char-list${big ? ' big' : ''}`}>
+      {items.map((c) => (
+        <li key={c.id}>
+          <button type="button" className="char-pick" onClick={() => onOpen(c)} aria-label={`${c.hanzi} ${c.keyword ?? ''}${sub ? `, ${sub(c)}` : ''}`}>
+            <span className="char-pick-hanzi" lang="zh-CN">{c.hanzi}</span>
+            <span className="char-pick-text">
+              <span className="char-pick-key" title={c.keyword ?? undefined}>{c.keyword ?? 'No keyword'}</span>
+              {sub && <span className="char-pick-sub">{sub(c)}</span>}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** The last sessions as a table: when, how many reviews, the share recalled, how long, which cards. */
+function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
+  const L = useLabels()
+  const span = (s: SessionRow) => Math.max(0, (new Date(s.ended_at ?? s.last_review).getTime() - new Date(s.started_at).getTime()) / 1000)
+  return (
+    <div className="table-scroll">
+      <table className="data-table sessions-table">
+        <thead>
+          <tr>
+            <th scope="col">Date</th><th scope="col">Time</th>
+            <th scope="col" className="num">Reviews</th><th scope="col" className="num">Recalled</th>
+            <th scope="col" className="num">Duration</th><th scope="col">Card types</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sessions.map((s) => (
+            <tr key={s.id}>
+              <td><a href={`#/summary/${s.id}`}>{formatDate(s.started_at)}</a></td>
+              <td className="num-left">{formatTime(s.started_at)}</td>
+              <td className="num">{formatNumber(s.reviewed)}</td>
+              <td className="num">{formatPercent((s.recalled ?? 0) / Math.max(1, s.reviewed))}</td>
+              <td className="num">{formatDuration(span(s))}</td>
+              <td className="muted">{describeFilter(s.filter_json, L)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+/** A row of tiles; nothing when every tile in it is hidden. */
+function Row({ children, className }: { children: ReactNode[]; className?: string }) {
+  const shown = children.filter(Boolean)
+  return shown.length ? <div className={`dash-row ${className ?? ''}`}>{shown}</div> : null
+}
+
 export default function DashboardPage() {
   const L = useLabels()
-  const [d, setD] = useState<Dashboard | null>(null)
-  const [sessions, setSessions] = useState<SessionRow[]>([])
+  const [d, setD] = useState<Dashboard | null>(() => peek('/api/dashboard'))
+  const [sessions, setSessions] = useState<SessionRow[]>(() => peek('/api/sessions') ?? [])
   const [err, setErr] = useState('')
   const [range, setRange] = useForecastRange()
   const [byLevel, setByLevel] = useState(false)
+  const [peeked, setPeeked] = useState<PeekItem | null>(null)
+  const audio = useAudioToggle()
+  const opener = useRef<HTMLElement | null>(null)
 
   const load = () => api.get<Dashboard>('/api/dashboard').then(setD).catch((e) => setErr(String(e.message)))
   useEffect(() => {
@@ -285,8 +585,15 @@ export default function DashboardPage() {
   }, [])
 
   if (err) return <div className="page"><p className="error">{err}</p></div>
-  if (!d) return <div className="page"><p className="muted">Loading…</p></div>
+  if (!d) return <PageSkeleton />
 
+  const open = (c: WallChar) => { opener.current = document.activeElement as HTMLElement | null; setPeeked({ kind: 'character', id: c.id }) }
+  const closePeek = () => {
+    setPeeked(null)
+    audio.stop()
+    const el = opener.current
+    if (el?.isConnected) el.focus({ preventScroll: true })
+  }
   const empty = d.cards_total === 0
   const kindCount = (ks: Kind[], key: 'due' | 'new') => ks.reduce((s, k) => s + (d.by_kind[k]?.[key] ?? 0), 0)
   const dismiss = async (key: string) => { await api.post(`/api/milestones/${key}/dismiss`); load() }
@@ -297,11 +604,10 @@ export default function DashboardPage() {
     ['scene_read,scene_write', ['scene_read', 'scene_write'], `${L.t('scene')} review`],
     ['word_read', ['word_read'], L.kind('word_read')],
   ]
-  const canStart = d.due_now > 0 || d.new_today > 0 || d.new_words_today > 0
   const wk = d.week.current
-  const prev = d.week.previous
   const cl = d.current_level
   const rangeLabel = FORECAST_RANGES.find(([n]) => n === range)?.[1] ?? `${range} days`
+  const hardestHref = '#/library/characters?misses=2&group=none&sort=misses&dir=desc'
 
   return (
     <div className="page dash">
@@ -322,143 +628,175 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="dash-grid">
-        <Tile icon="review" title="Today" className="t-today" pattern
-          menu={<>
-            {sessionTypes.map(([kinds, ks, label]) => (
-              <button key={kinds} type="button" role="menuitem" className="menu-item" onClick={() => startReview({ mode: 'due', kinds })}>
-                {label}<span className="menu-count">{formatNumber(kindCount(ks, 'due'))} due · {formatNumber(kindCount(ks, 'new'))} new</span>
+      <div className="dash-rows">
+        <Row>{[
+          <Tile key="today" title="Today" className="t-today" pattern span={7}
+            menu={<>
+              {sessionTypes.map(([kinds, ks, label]) => (
+                <button key={kinds} type="button" role="menuitem" className="menu-item" onClick={() => startReview({ mode: 'due', kinds })}>
+                  {label}<span className="menu-count parts"><span>{formatNumber(kindCount(ks, 'due'))} due</span><span>{formatNumber(kindCount(ks, 'new'))} new</span></span>
+                </button>
+              ))}
+              <button type="button" role="menuitem" className="menu-item" disabled={d.overdue === 0} onClick={() => startReview({ mode: 'overdue' })}>
+                Overdue only<span className="menu-count">{formatNumber(d.overdue)}</span>
               </button>
-            ))}
-            <button type="button" role="menuitem" className="menu-item" disabled={d.overdue === 0} onClick={() => startReview({ mode: 'overdue' })}>
-              Overdue only<span className="menu-count">{formatNumber(d.overdue)}</span>
-            </button>
-            <button type="button" role="menuitem" className="menu-item" disabled={d.new_today + d.new_words_today === 0} onClick={() => startReview({ mode: 'new' })}>
-              New cards only<span className="menu-count">{formatNumber(d.new_today + d.new_words_today)}</span>
-            </button>
-            <button type="button" role="menuitem" className="menu-item" onClick={() => setByLevel(true)}>Review by level…</button>
-          </>}>
-          <div className="today-body">
-            <BrushRing done={d.goal.done} total={d.goal.done + d.goal.left}>
-              <span className="big-number">{formatNumber(d.goal.left)}</span>
-              <span className="tiny muted">left</span>
-            </BrushRing>
-            <div className="today-main">
-              <div className="today-figures">
-                <div><span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span></div>
-                <div><span className="big-number">{formatNumber(d.new_today + d.new_words_today)}</span><span className="muted">new today</span></div>
+              <button type="button" role="menuitem" className="menu-item" disabled={d.new_today + d.new_words_today === 0} onClick={() => startReview({ mode: 'new' })}>
+                New cards only<span className="menu-count">{formatNumber(d.new_today + d.new_words_today)}</span>
+              </button>
+              <button type="button" role="menuitem" className="menu-item" onClick={() => setByLevel(true)}>Review by level…</button>
+            </>}>
+            <div className="today-body">
+              <ProgressRing done={d.goal.done} total={d.goal.done + d.goal.left}>
+                <span className="big-number">{formatNumber(d.goal.left)}</span>
+                <span className="tiny muted">left</span>
+              </ProgressRing>
+              <div className="today-main">
+                <div className="today-figures">
+                  <div><span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span></div>
+                  <div><span className="big-number">{formatNumber(d.new_today + d.new_words_today)}</span><span className="muted">new today</span></div>
+                </div>
+                <button type="button" className="btn primary big review-all" onClick={(e) => { void openReview('/review?mode=due', e.currentTarget) }}>
+                  Review all due <kbd>Enter</kbd>
+                </button>
+                <p className="muted tile-line parts today-line">
+                  {d.estimate_minutes != null && <span>About {formatNumber(d.estimate_minutes)} min</span>}
+                  <span>{d.goal.done ? `${plural(d.goal.done, 'review')} done` : 'No reviews yet today'}</span>
+                  {d.overdue > 0 && <span className="warn-text">{formatNumber(d.overdue)} overdue</span>}
+                </p>
               </div>
-              <button type="button" className="btn primary big" disabled={!canStart} onClick={() => startReview({ mode: 'due' })}>
-                Review all due <kbd>Enter</kbd>
-              </button>
-              <p className="muted tile-line">
-                {d.goal.done ? `${plural(d.goal.done, 'review')} done` : 'No reviews yet today'} · {plural(d.points_today, 'point')}
-                {d.overdue > 0 && <> · <span className="warn-text">{formatNumber(d.overdue)} overdue</span></>}
-                {d.learning > 0 && <> · {formatNumber(d.learning)} in learning</>}
-              </p>
             </div>
-          </div>
-        </Tile>
-
-        <Tile icon="flame" title="Streak" className="t-streak">
-          <div className="big-number">{plural(d.streak.current, 'day')}</div>
-          <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>
-        </Tile>
-
-        <Tile icon="medal" title="Characters mastered" className="t-mastered">
-          <div className="big-row">
-            <span className="big-number">{formatNumber(d.mastered.total)}</span>
-            <Delta now={wk.mastered} before={prev?.mastered} />
-          </div>
-          <p className="muted tile-line">{formatNumber(wk.mastered)} in the last 7 days · of {formatNumber(d.items.characters)} characters</p>
-        </Tile>
-
-        <Tile icon="calendar" title="Activity" className="t-activity">
-          <Heatmap days={d.heatmap} activity={d.activity} longestStreak={d.streak.longest} stats={false} />
-        </Tile>
-
-        <Tile icon="chart" title="This week" className="t-week">
-          <dl className="week-list">
-            <div><dt>Reviews</dt><dd>{formatNumber(wk.reviews)}<Delta now={wk.reviews} before={prev?.reviews} /></dd></div>
-            <div><dt>Recalled</dt><dd>{pct(wk.recall) != null ? `${pct(wk.recall)}%` : '–'}<Delta now={pct(wk.recall)} before={pct(prev?.recall)} format={(n) => `${Math.abs(n)} pt`} /></dd></div>
-            <div><dt>Typical answer</dt><dd>{seconds(wk.median_think_ms) != null ? fmtSeconds(seconds(wk.median_think_ms)!) : '–'}
-              <Delta now={seconds(wk.median_think_ms)} before={seconds(prev?.median_think_ms)} better="down" format={(n) => fmtSeconds(Math.abs(n))} /></dd></div>
-            <div><dt>Per active day</dt><dd>{wk.per_active_day != null ? formatNumber(Math.round(wk.per_active_day)) : '–'}
-              <Delta now={wk.per_active_day != null ? Math.round(wk.per_active_day) : null} before={prev?.per_active_day != null ? Math.round(prev.per_active_day) : null} /></dd></div>
-            <div><dt>Active days</dt><dd>{wk.active_days} of 7<Delta now={wk.active_days} before={prev?.active_days} /></dd></div>
-            <div><dt>Points</dt><dd>{formatNumber(wk.points)}<Delta now={wk.points} before={prev?.points} /></dd></div>
-          </dl>
-          {!prev && wk.reviews > 0 && <p className="tiny muted">The change shows once there are two weeks to compare.</p>}
-        </Tile>
-
-        <Tile icon="clock" title={`Next ${rangeLabel}`} className="t-forecast"
-          menu={FORECAST_RANGES.map(([n, l]) => (
-            <button key={n} type="button" role="menuitemradio" aria-checked={n === range} className="menu-item" onClick={() => setRange(n)}>
-              {n === range && <Icon name="check" />}{l}
-            </button>
-          ))}>
-          <Forecast initial={d.forecast} range={range} />
-          <p className="muted tile-line">{range > 30 ? 'One bar per week; this week' : 'Today'} includes overdue cards.</p>
-        </Tile>
-
-        <Tile icon="levels" title="Current level" className="t-level" link={{ href: '#/levels', label: 'Levels' }}>
-          {cl ? (
-            <>
-              <div className="big-number">Level {cl.level}</div>
-              <div className="level-bar" role="img" aria-label={`${cl.mastered} of ${cl.characters} characters mastered`}>
-                <span style={{ width: `${(100 * cl.mastered) / Math.max(1, cl.characters)}%` }} />
+          </Tile>,
+          <div key="stack" className="dash-stack" style={{ '--span': 5 } as CSSProperties}>
+            <Tile title="Streak" className="t-streak">
+              <div className="big-number">{plural(d.streak.current, 'day')}</div>
+              <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>
+            </Tile>
+            <Tile title="Characters mastered" className="t-mastered">
+              <div className="big-row">
+                <span className="big-number">{formatNumber(d.mastered.total)}</span>
+                <span className="muted">of {formatNumber(d.items.characters)}</span>
               </div>
-              <p className="muted tile-line">{formatNumber(cl.mastered)} of {plural(cl.characters, 'character')} mastered</p>
-            </>
-          ) : <p className="muted tile-line">{empty ? 'No levels yet.' : 'Every level is mastered.'}</p>}
-        </Tile>
+              <p className="muted tile-line">{formatNumber(d.mastered.last_7_days)} in the last 7 days</p>
+            </Tile>
+          </div>,
+        ]}</Row>
 
-        <Tile icon="word" title={L.t('words')} className="t-words" link={{ href: '#/library/words', label: 'Open' }}>
-          <div className="big-number">{formatNumber(d.words_learned)}</div>
-          <p className="muted tile-line">
-            learned of {formatNumber(d.items.words)}{d.locked_words ? ` · ${formatNumber(d.locked_words)} locked` : ''}
-            {d.new_words_today ? ` · ${formatNumber(d.new_words_today)} new today` : ''}
-          </p>
-        </Tile>
+        <Row>{[
+          d.wall.characters.length > 0 && (
+            <Tile key="wall" title="Characters" className="t-wall" span={12} link={{ href: '#/levels', label: 'Open' }}>
+              {/* two columns, about 60/40, a hairline between them; one under the other below 1100 px */}
+              <div className="wall-split">
+                <div className="wall-split-main">
+                  <Mosaic wall={d.wall} onOpen={open} />
+                  <WallLegend />
+                </div>
+                <div className="wall-split-side"><LevelCells wall={d.wall} onOpen={open} /></div>
+              </div>
+            </Tile>
+          ),
+        ]}</Row>
 
-        <Tile icon="star" title="Milestones" className="t-milestones">
-          {d.milestones.length === 0 ? <p className="muted tile-line">None reached yet.</p> : (
-            <ul className="plain-list tile-list">
-              {d.milestones.slice(0, 6).map((m) => (
-                <li key={m.key} className="milestone-row">
-                  <span className={m.dismissed ? 'muted' : ''}><b>{m.title}</b> <span className="muted">· {formatDate(m.reached_at)}</span></span>
-                  {!m.dismissed && <button className="btn small ghost" onClick={() => dismiss(m.key)}>Dismiss</button>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Tile>
+        <Row>{[
+          <Tile key="forecast" title={`Next ${rangeLabel}`} className="t-forecast" span={6}
+            menu={FORECAST_RANGES.map(([n, l]) => (
+              <button key={n} type="button" role="menuitemradio" aria-checked={n === range} className="menu-item" onClick={() => setRange(n)}>
+                {n === range && <Icon name="check" />}{l}
+              </button>
+            ))}>
+            <Forecast initial={d.forecast} range={range} />
+          </Tile>,
+          <Tile key="activity" title="Activity" className="t-activity" span={6}>
+            <Heatmap days={d.heatmap} />
+          </Tile>,
+        ]}</Row>
 
-        <Tile icon="list" title="Recent sessions" className="t-sessions">
-          {sessions.length === 0 ? <p className="muted tile-line">No sessions yet.</p> : (
-            <ul className="plain-list tile-list">
-              {sessions.slice(0, 6).map((s) => (
-                <li key={s.id}>
-                  <a href={`#/summary/${s.id}`}>{formatDateTime(s.started_at)}</a>{' '}
-                  <span className="muted">· {plural(s.reviewed, 'review')} · {describeFilter(s.filter_json, L)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Tile>
+        <Row>{[
+          d.hardest.length > 0 && (
+            <Tile key="hardest" title="Hardest characters" className="t-hardest" span={6}
+              link={{ href: hardestHref, label: `All ${formatNumber(d.hardest_total)}` }}>
+              <CharList items={d.hardest} big onOpen={open} sub={(c) => plural((c as WallChar & { misses: number }).misses, 'miss', 'misses')} />
+            </Tile>
+          ),
+          d.new_this_week.total > 0 && (
+            <Tile key="new" title="New this week" className="t-new" span={6}>
+              <div className="new-week">
+                {d.new_this_week.items.map((c) => (
+                  <button key={c.id} type="button" lang="zh-CN" className="wall-cell w-plain" aria-label={`${c.hanzi} ${c.keyword ?? ''}`}
+                          title={c.keyword ?? undefined} onClick={() => open(c)}>{c.hanzi}</button>
+                ))}
+                {d.new_this_week.total > d.new_this_week.items.length && (
+                  <span className="muted new-more">+{formatNumber(d.new_this_week.total - d.new_this_week.items.length)} more</span>
+                )}
+              </div>
+            </Tile>
+          ),
+        ]}</Row>
+
+        <Row>{[
+          <Tile key="week" title={`This week, ${formatDayRange(d.week.start, d.week.end)}`} className="t-week" span={4}>
+            <dl className="week-list">
+              <div><dt>Reviews</dt><dd>{formatNumber(wk.reviews)}</dd></div>
+              <div><dt>Recalled</dt><dd>{pct(wk.recall) != null ? `${pct(wk.recall)}%` : '–'}</dd></div>
+              <div><dt>Typical answer</dt><dd>{seconds(wk.median_think_ms) != null ? fmtSeconds(seconds(wk.median_think_ms)!) : '–'}</dd></div>
+              <div><dt>Per active day</dt><dd>{wk.per_active_day != null ? formatNumber(Math.round(wk.per_active_day)) : '–'}</dd></div>
+              <div><dt>Active days</dt><dd>{wk.active_days} of 7</dd></div>
+            </dl>
+          </Tile>,
+          <Tile key="level" title="Current level" className="t-level" span={4} link={{ href: '#/levels', label: 'Levels' }}>
+            {cl ? (
+              <>
+                <div className="big-number">Level {cl.level}</div>
+                <div className="level-bar" role="img" aria-label={`${cl.mastered} of ${cl.characters} characters mastered`}>
+                  <span style={{ width: `${(100 * cl.mastered) / Math.max(1, cl.characters)}%` }} />
+                </div>
+                <p className="muted tile-line">{formatNumber(cl.mastered)} of {plural(cl.characters, 'character')} mastered</p>
+                {cl.words.total > 0 && (
+                  <p className="muted tile-line">
+                    {L.t('words')}: {formatNumber(cl.words.learned)} learned of {formatNumber(cl.words.total)}
+                    {cl.words.locked > 0 && `, ${formatNumber(cl.words.locked)} locked`}
+                  </p>
+                )}
+              </>
+            ) : <p className="muted tile-line">{empty ? 'No levels yet.' : 'Every level is mastered.'}</p>}
+          </Tile>,
+          <Tile key="milestones" title="Milestones" className="t-milestones" span={4}>
+            {d.milestones.length === 0 ? <p className="muted tile-line">None reached yet.</p> : (
+              <ul className="plain-list tile-list">
+                {d.milestones.slice(0, 6).map((m) => (
+                  <li key={m.key} className="milestone-row">
+                    <span className={`parts${m.dismissed ? ' muted' : ''}`}><b>{m.title}</b><span className="muted">{formatDate(m.reached_at)}</span></span>
+                    {!m.dismissed && <button className="btn small ghost" onClick={() => dismiss(m.key)}>Dismiss</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Tile>,
+        ]}</Row>
+
+        <Row>{[
+          <Tile key="sessions" title="Recent sessions" className="t-sessions" span={12}>
+            {sessions.length === 0 ? <p className="muted tile-line">No sessions yet.</p> : <SessionsTable sessions={sessions.slice(0, 6)} />}
+          </Tile>,
+        ]}</Row>
       </div>
-      {byLevel && (
-        <Modal title="Review by level" onClose={() => setByLevel(false)} wide>
+      <Presence>{byLevel && (
+        <Modal title="Review by level" onClose={() => setByLevel(false)}>
           <ScopePicker levels={d.levels} />
           <p className="tiny muted">The <a href="#/levels">Levels</a> page has a Review button for each level.</p>
         </Modal>
+      )}</Presence>
+      {peeked && (
+        <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} />
       )}
-      <KeyStart onStart={() => canStart && startReview({ mode: 'due' })} />
-      <p className="tiny muted dash-foot">
-        {formatNumber(d.items.characters)} characters · {formatNumber(d.items.guests)} {L.lc('guests')} · {formatNumber(d.items.places)}{' '}
-        {L.lc('places')} · {formatNumber(d.items.objects)} {L.lc('objects')} · {formatNumber(d.items.words)} {L.lc('words')} ·{' '}
-        {formatNumber(d.cards_total)} cards
-        {d.suspended ? ` · ${formatNumber(d.suspended)} suspended` : ''}
+      <KeyStart onStart={() => { if (!peeked) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
+      <p className="tiny muted dash-foot parts">
+        <span>{plural(d.items.characters, 'character')}</span>
+        <span>{formatNumber(d.items.guests)} {L.lc('guests')}</span>
+        <span>{formatNumber(d.items.places)} {L.lc('places')}</span>
+        <span>{formatNumber(d.items.objects)} {L.lc('objects')}</span>
+        <span>{formatNumber(d.items.words)} {L.lc('words')}</span>
+        <span>{plural(d.cards_total, 'card')}</span>
+        {d.suspended > 0 && <span>{formatNumber(d.suspended)} suspended</span>}
       </p>
     </div>
   )
@@ -468,7 +806,7 @@ function KeyStart({ onStart }: { onStart: () => void }) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
-      if (e.key === 'Enter' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(t.tagName)) onStart()
+      if (e.key === 'Enter' && !['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(t.tagName) && t.getAttribute?.('tabindex') !== '0') onStart()
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
@@ -487,5 +825,5 @@ export function describeFilter(json: string | Record<string, unknown>, L: Labels
   else if (f.level_from != null || f.level_to != null) parts.push(`Levels ${f.level_from ?? '…'}–${f.level_to ?? '…'}`)
   else if (f.up_to) parts.push(`Levels up to ${f.up_to}`)
   if (f.mode && f.mode !== 'due') parts.push(f.mode === 'new' ? 'new only' : 'overdue only')
-  return parts.join(' · ')
+  return parts.join(', ')
 }

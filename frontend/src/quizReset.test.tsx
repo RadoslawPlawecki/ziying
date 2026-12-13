@@ -25,7 +25,7 @@ vi.mock('hanzi-writer', () => ({
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); writers.length = 0 })
 
-const card = { card_id: 7, kind: 'scene_write', kind_label: 'Scene · write', state: 'learning', level: 1, prompt: { keyword: 'Soil' }, quiz: true,
+const card = { card_id: 7, kind: 'scene_write', kind_label: 'Scene (write)', state: 'learning', level: 1, prompt: { keyword: 'Soil' }, quiz: true,
   buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', interval: '1 d', days: 1 })), reps: 1, lapses: 0 }
 
 describe('writing quiz between cards', () => {

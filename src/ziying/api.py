@@ -133,7 +133,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     @app.get("/api/sessions")
     def recent_sessions(limit: int = 20, conn=Depends(get_conn)):
         return [dict(r) for r in conn.execute(
-            "SELECT s.id, s.started_at, s.ended_at, s.filter_json, COUNT(l.id) AS reviewed FROM session s "
+            "SELECT s.id, s.started_at, s.ended_at, s.filter_json, COUNT(l.id) AS reviewed, SUM(l.rating > 1) AS recalled, "
+            "MAX(l.reviewed_at) AS last_review FROM session s "
             "JOIN review_log l ON l.session_id = s.id GROUP BY s.id ORDER BY s.started_at DESC LIMIT ?", (limit,))]
 
     @app.get("/api/sessions/{sid}/next")
@@ -241,32 +242,31 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     def list_characters(
         level: int | None = None, q: str | None = None, tone: int | None = None, guest_id: int | None = None,
         place_id: int | None = None, object_id: int | None = None, status: str | None = None,
-        audio: bool | None = None, gif: bool | None = None, conn=Depends(get_conn),
+        audio: bool | None = None, gif: bool | None = None, min_misses: int | None = None, conn=Depends(get_conn),
     ):
         """Characters, filtered. `status`: attention (incomplete), suspended (no card in review), mastered,
-        learning (a card in (re)learning), new (no card started yet) or review (the rest)."""
+        learning (a card in (re)learning), new (no card started yet) or review (the rest). `misses`: Incorrect
+        answers on the character's cards in the last 30 days (`min_misses` keeps those with at least that many)."""
         if status is not None and status not in CHARACTER_STATUS:
             raise HTTPException(400, f"status must be one of {', '.join(CHARACTER_STATUS)}")
-        active = "c.character_id = ch.id AND c.suspended = 0"
         inner = (
             "SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.tone, ch.level, ch.lesson_order, ch.missing, "
             "ch.guest_id, ch.place_id, g.initial AS guest, g.name AS guest_name, p.final AS place, p.name AS place_name, sp.name AS spot, "
             "(SELECT COUNT(*) FROM audio a WHERE a.character_id = ch.id) AS audio_count, "
+            "(SELECT a.path FROM audio a WHERE a.character_id = ch.id ORDER BY a.id LIMIT 1) AS audio_path, "
             "ch.stroke_gif_path IS NOT NULL AS has_gif, "
             "(SELECT group_concat(o.glyph, ' ') FROM (SELECT o.glyph FROM character_object co JOIN object o ON o.id = co.object_id "
             "  WHERE co.character_id = ch.id ORDER BY co.position) o) AS objects, "
             "(SELECT group_concat(co.object_id, ',') FROM (SELECT object_id FROM character_object co "
             "  WHERE co.character_id = ch.id ORDER BY co.position) co) AS object_ids, "
-            "CASE WHEN ch.missing IS NOT NULL THEN 'attention' "
-            f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {active}) THEN 'suspended' "
-            "  WHEN EXISTS (SELECT 1 FROM mastery m WHERE m.character_id = ch.id) THEN 'mastered' "
-            f"  WHEN EXISTS (SELECT 1 FROM card c WHERE {active} AND c.state IN ('learning', 'relearning')) THEN 'learning' "
-            f"  WHEN NOT EXISTS (SELECT 1 FROM card c WHERE {active} AND c.state != 'new') THEN 'new' "
-            "  ELSE 'review' END AS status "
+            f"{content.CHARACTER_STATUS_SQL} AS status, {reviews.MISSES_SQL} AS misses "
             "FROM character ch LEFT JOIN guest g ON g.id = ch.guest_id LEFT JOIN place p ON p.id = ch.place_id "
             "LEFT JOIN spot sp ON sp.place_id = ch.place_id AND sp.tone = ch.tone"
         )
-        where, args = [], []
+        where, args = [], [reviews.misses_since(get_settings(conn), now())]
+        if min_misses is not None:
+            where.append("x.misses >= ?")
+            args.append(min_misses)
         for col, val in (("level", level), ("tone", tone), ("guest_id", guest_id), ("place_id", place_id), ("status", status)):
             if val is not None:
                 where.append(f"x.{col} = ?")
@@ -287,6 +287,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         for r in conn.execute(sql, args):
             d = dict(r)
             d["missing"] = json.loads(d["missing"]) if d["missing"] else []
+            d["audio_url"] = content.media_url(d.pop("audio_path"))  # the row's play button
             rows.append(d)
         return rows
 
@@ -368,6 +369,30 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     def search(q: str = "", conn=Depends(get_conn)):
         """The global search: up to 5 matches per kind (character, word, guest, place, object)."""
         return {"q": q, "groups": content.search(conn, q)}
+
+    @app.get("/api/content/{entity}/{item_id}/characters")
+    def item_characters(entity: str, item_id: int, limit: int = 60, conn=Depends(get_conn)):
+        """The characters that use a guest, place or object (lesson order): the first `limit` of them (hanzi,
+        keyword, pinyin and tone, which is the spot of a place) and how many in all."""
+        where = {
+            "guests": ("guest", "SELECT ch.id FROM character ch WHERE ch.guest_id = ?"),
+            "places": ("place", "SELECT ch.id FROM character ch WHERE ch.place_id = ?"),
+            "objects": ("object", "SELECT co.character_id FROM character_object co WHERE co.object_id = ?"),
+        }.get(entity)
+        if where is None:
+            raise HTTPException(404, "not found")
+        table, ids = where
+        if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (item_id,)).fetchone() is None:
+            raise HTTPException(404, f"no such {table}")
+        rows = conn.execute(
+            f"SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.tone FROM character ch WHERE ch.id IN ({ids}) "
+            "ORDER BY ch.level, COALESCE(ch.lesson_order, 1000000), ch.id", (item_id,)).fetchall()
+        return {"total": len(rows), "characters": [dict(r) for r in rows[:max(0, limit)]]}
+
+    @app.get("/api/review/status")
+    def review_status(conn=Depends(get_conn)):
+        """Review with nothing due: {"available": n, "next_due": iso or null}; the page stays and says when."""
+        return reviews.review_status(conn, now())
 
     @app.get("/api/sidebar")
     def sidebar(conn=Depends(get_conn)):

@@ -54,8 +54,9 @@ export function useAddRow<F extends Record<string, string>>(empty: F, opts: {
         action: {
           label: 'Undo',
           run: async () => {
-            try { await opts.undo(created); showToast({ text: 'Undone', ms: 2500 }); opts.onUndone?.() }
-            catch (e) { showToast({ text: `Could not undo: ${(e as Error).message}`, ms: 5000 }) }
+            const what = opts.toast(created).replace(/ added$/, '')
+            try { await opts.undo(created); showToast({ text: `${what} removed again`, ms: 2500 }); opts.onUndone?.() }
+            catch (e) { showToast({ kind: 'error', text: `Couldn’t remove ${what}`, detail: (e as Error).message }) }
           },
         },
       })

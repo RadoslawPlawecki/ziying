@@ -10,7 +10,7 @@ export const DEFAULT_LABELS: Record<string, string> = {
   object: 'Object', objects: 'Objects', scene: 'Scene', scenes: 'Scenes',
   word: 'Word', words: 'Words',
   review_guest: 'Guest review', review_place: 'Place review', review_object: 'Object review',
-  review_scene_read: 'Scene · read', review_scene_write: 'Scene · write', review_word_read: 'Word review',
+  review_scene_read: 'Scene (read)', review_scene_write: 'Scene (write)', review_word_read: 'Word review',
   rating_1: 'Incorrect', rating_2: 'Too hard', rating_3: 'Good', rating_4: 'Too easy',
 }
 

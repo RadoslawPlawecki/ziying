@@ -194,7 +194,7 @@ def test_dashboard_has_goal_and_new_cards_today(loaded):
 
 def test_points_follow_the_ratings(loaded):
     client = loaded
-    """Each review earns 1-4 points by its rating; per day on the heatmap, per session and today."""
+    """Each review earns 1-4 points by its rating: they shade the heatmap's days (no number shows them)."""
     from ziying import reviews
 
     assert reviews.POINTS == {1: 1, 2: 2, 3: 3, 4: 4}
@@ -209,7 +209,7 @@ def test_points_follow_the_ratings(loaded):
     expected = sum(int(r) for r, n in done["counts"].items() for _ in range(n))
     assert done["reviewed"] > 0 and done["points"] == expected
     d = client.get("/api/dashboard").json()
-    assert d["points_today"] == expected == d["points_total"]
+    assert "points_today" not in d and "points_total" not in d
     assert d["heatmap"][-1]["points"] == expected and d["heatmap"][-1]["count"] == done["reviewed"]
     assert all(day["points"] == 0 for day in d["heatmap"][:-1])
 

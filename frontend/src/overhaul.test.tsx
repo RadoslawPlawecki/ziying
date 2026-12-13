@@ -1,6 +1,6 @@
 // The v0.6 interface: routes and titles, the address-kept list view, the toolbar, the grouped list (keys,
 // folding, virtualisation), global search, shortcuts, the sidebar's source link, Levels and the brush ring.
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CharacterRow, LevelRow } from './api'
 import { installShortcuts } from './keyboard'
@@ -39,8 +39,8 @@ describe('routes and titles', () => {
     expect(activeItem('/library/places')).toBe('places')
     expect(activeItem('/summary/3')).toBe('dashboard')
     expect(documentTitle('/', t)).toBe('Zìyǐng 字影')
-    expect(documentTitle('/library/characters', t)).toBe('Characters · Zìyǐng')
-    expect(documentTitle('/levels', t)).toBe('Levels · Zìyǐng')
+    expect(documentTitle('/library/characters', t)).toBe('Characters – Zìyǐng')
+    expect(documentTitle('/levels', t)).toBe('Levels – Zìyǐng')
   })
 })
 
@@ -113,7 +113,8 @@ describe('the characters list', () => {
     expect(heads().map((h) => h.querySelector('.glist-label')?.textContent)).toEqual(['Level 1', 'Level 2'])
     fireEvent.click(heads()[0])
     expect(heads()[0].getAttribute('aria-expanded')).toBe('false')
-    expect(document.querySelectorAll('.glist-row')).toHaveLength(1)
+    // the rows slide shut (180 ms), then they are gone
+    await waitFor(() => expect(document.querySelectorAll('.glist-row')).toHaveLength(1))
     expect(JSON.parse(window.localStorage.getItem('ziying-fold-characters-level')!)).toEqual(['1'])
     ;(document.activeElement as HTMLElement | null)?.blur()
     fireEvent.keyDown(window, { key: 'j' })
@@ -121,7 +122,7 @@ describe('the characters list', () => {
     fireEvent.keyDown(window, { key: 'j' })
     expect(document.activeElement).toBe(heads()[1])
     fireEvent.keyDown(window, { key: 'j' })
-    expect((document.activeElement as HTMLElement).getAttribute('href')).toBe('#/characters/3')
+    expect((document.activeElement as HTMLElement).dataset.key).toBe('r:3')
     fireEvent.keyDown(window, { key: 'k' })
     expect(document.activeElement).toBe(heads()[1])
   })
@@ -134,7 +135,7 @@ describe('the characters list', () => {
     await show(<CharactersPage params={new URLSearchParams()} />)
     expect(document.querySelector('.glist.virtual')).not.toBeNull()
     expect(document.querySelectorAll('.glist-row').length).toBeLessThan(400)
-  })
+  }, 20_000) // 400 rows in jsdom take about 5 s on a busy machine
 })
 
 describe('guests and objects', () => {
@@ -217,14 +218,14 @@ describe('the source code link', () => {
   }
   it('opens the repository in a new tab', async () => {
     await sidebarWith('https://github.com/example/ziying')
-    const a = screen.getByRole('link', { name: 'Source code on GitHub' })
+    const a = screen.getByRole('link', { name: 'Source code on GitHub (opens in a new tab)' })
     expect(a.getAttribute('href')).toBe('https://github.com/example/ziying')
     expect(a.getAttribute('target')).toBe('_blank')
     expect(a.getAttribute('rel')).toBe('noopener noreferrer')
   })
   it('is not shown without a repository URL', async () => {
     await sidebarWith(null)
-    expect(screen.queryByRole('link', { name: 'Source code on GitHub' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Source code on GitHub (opens in a new tab)' })).toBeNull()
   })
 })
 
@@ -260,13 +261,16 @@ describe('levels', () => {
   })
 })
 
-describe('the brush ring', () => {
-  it('is drawn at once when reduced motion is asked for', async () => {
+describe('the progress ring', () => {
+  it('is a plain round-capped circle stroke, at its value at once when reduced motion is asked for', async () => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
-    const { BrushRing } = await import('./components/Brush')
-    render(<BrushRing done={3} total={6} />)
-    const reveal = document.querySelector('.ring-reveal')!
-    expect(reveal.getAttribute('stroke-dashoffset')).toBe('0')
+    const { default: ProgressRing } = await import('./components/ProgressRing')
+    render(<ProgressRing done={3} total={6} />)
+    const value = document.querySelector('.ring-value')!
+    const circ = 2 * Math.PI * 42
+    expect(Number(value.getAttribute('stroke-dashoffset'))).toBeCloseTo(circ / 2, 3)
+    expect(document.querySelector('.ring-track')).toBeTruthy()
+    expect(document.querySelector('path')).toBeNull() // no brush outline any more
     expect(screen.getByRole('img', { name: '3 of 6 done today' })).toBeTruthy()
   })
 })

@@ -3,7 +3,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DISPLAY_FONTS, fontCss, SCENE_FONTS, UI_FONTS } from './fonts'
-import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, faviconSvg, THEMES, themeCss, TOKENS } from './themes'
+import { execFileSync } from 'node:child_process'
+import { DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME, FAVICON_FALLBACK, faviconHref, faviconSvg, THEMES, themeCss, TOKENS } from './themes'
 
 const SRC = join(__dirname, '..')
 const COLOUR = /^(#[0-9a-f]{6}|rgba\(\d+, \d+, \d+, (0|1|0?\.\d+)\))$/i
@@ -25,7 +26,7 @@ describe('theme registry', () => {
         for (const k of Object.keys(t[v])) if (!(TOKENS as readonly string[]).includes(k)) problems.push(`${t.id} ${v}: unknown token ${k}`)
       }
     expect(problems).toEqual([])
-    expect([DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]).toEqual(['xuan', 'xuan'])
+    expect([DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME]).toEqual(['sky', 'sky'])
   })
 
   it('keeps the spec values, stroke-current = accent and a heatmap that ends in the accent', () => {
@@ -60,14 +61,22 @@ describe('theme registry', () => {
     expect(css).toContain('--chevron: url("data:image/svg+xml,')
   })
 
-  it('the tab icon is the seal: 字影 in on-accent on a tile in the button fill', () => {
+  it('the tab icon is the v0.5.0 one: a rounded square in the accent colour with 字 in the on-accent colour', () => {
     for (const t of THEMES) for (const v of ['light', 'dark'] as const) {
       const svg = faviconSvg(t[v])
-      expect(svg).toContain('字影')
-      expect(svg).not.toContain('<filter') // the roughened edge is for the sidebar seal only
-      expect(svg).toContain(`fill='${t[v]['accent-fill']}'`)
+      expect(svg).toContain(`<rect width='64' height='64' rx='12' fill='${t[v].accent}'/>`)
       expect(svg).toContain(`fill='${t[v]['on-accent']}'`)
+      expect(svg).toContain('>字</text>')
     }
+  })
+
+  it('the fallback icon in index.html is the v0.5.0 favicon byte for byte', () => {
+    let old = ''
+    try {
+      old = execFileSync('git', ['show', 'e00c771:src/ziying/static/index.html'], { cwd: join(SRC, '..'), encoding: 'utf8' })
+    } catch { return } // no git history here (a source archive): nothing to compare with
+    const href = old.match(/<link rel="icon"[^>]* href="([^"]+)"/)![1].replace(/&#39;/g, "'")
+    expect(faviconHref(FAVICON_FALLBACK)).toBe(href)
   })
 
   it('matches the ids the server accepts', () => {

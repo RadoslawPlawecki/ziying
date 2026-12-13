@@ -1,15 +1,16 @@
-/* Levels: one group per level on the shared list. The header: Level N · characters · mastered bar · a
+/* Levels: one group per level on the shared list. The header: Level N, characters, mastered bar, a
    "Review N" button (N = cards due in the level; "Up to date" when none). Inside an open level: a summary row
    of the card kinds (new / learning / in review / mastered), then its characters, then its words.
    Levels with nothing due start folded; the current level starts open and in view. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, KINDS, type CharacterRow, type Kind, type LevelRow, type Word } from '../api'
+import { api, peek, KINDS, type CharacterRow, type Kind, type LevelRow, type Word } from '../api'
 import EmptyState from '../components/EmptyState'
-import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
+import { PageSkeleton } from '../components/Skeleton'
+import GroupedList, { Disclosure, StatusChip, type ListGroup } from '../components/GroupedList'
 import { formatNumber, plural } from '../format'
 import { useFoldState } from '../listState'
 import { useLabels, type Labels } from '../settings'
-import { statusLabel } from './Characters'
+import { STATUS, statusLabel } from './Characters'
 import { ScopePicker, startReview } from './Dashboard'
 
 type Item = { kind: 'character'; c: CharacterRow } | { kind: 'word'; w: Word }
@@ -47,7 +48,6 @@ const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', lear
 function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels }) {
   const current = currentLevel(levels)
   const fold = useFoldState(null, () => levels.filter((r) => r.due_today === 0 && r.number !== current).map((r) => String(r.number)))
-  const [focusKey, setFocusKey] = useState<string | null>(current != null ? `g:${current}` : null)
   const groups: ListGroup<Item>[] = useMemo(() => levels.map((r) => ({
     key: String(r.number),
     label: <>Level {r.number}{r.number === current && <span className="current-tag">current</span>}</>,
@@ -68,8 +68,12 @@ function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number
     },
   })), [levels, items, current, L])
   return (
-    <GroupedList label="Levels" groups={groups} grouped fold={fold} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
-      columns="minmax(3rem, auto) minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(0, 1fr)"
+    // the current level starts open, but the page is not scrolled to it: Levels opens at the top
+    <GroupedList label="Levels" groups={groups} grouped fold={fold}
+      columns={[
+        { key: 'hanzi', width: '5.5rem' }, { key: 'keyword', width: 'minmax(8rem, 1.4fr)' }, { key: 'pinyin', width: 'minmax(6rem, 1fr)' },
+        { key: 'kind', width: '4.5rem' }, { key: 'status', width: 'var(--col-status)' },
+      ]} statusLabels={[...new Set([...STATUS.map(([, l]) => l), ...Object.values(WORD_STATUS)])]}
       rowKey={(it) => (it.kind === 'character' ? `c${it.c.id}` : `w${it.w.id}`)}
       href={(it) => (it.kind === 'character' ? `/characters/${it.c.id}` : `/words/${it.w.id}`)}
       renderRow={(it) => (it.kind === 'character'
@@ -78,17 +82,16 @@ function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number
             <span className="cell-hanzi" lang="zh-CN">{it.c.hanzi}</span>
             <span className="cell-main">{it.c.keyword ?? <span className="muted">no keyword</span>}</span>
             <span className="cell-pinyin">{it.c.pinyin}</span>
-            <span className="cell-meta"><StatusChip status={it.c.status} label={statusLabel(it.c.status)} /></span>
+            <span />
+            <span className="cell-status"><StatusChip status={it.c.status} label={statusLabel(it.c.status)} /></span>
           </>
         ) : (
           <>
             <span className="cell-hanzi" lang="zh-CN">{it.w.text}</span>
             <span className="cell-main">{it.w.meaning}</span>
             <span className="cell-pinyin">{it.w.pinyin}</span>
-            <span className="cell-meta">
-              <span className="meta-plain muted">{L.t('word')}</span>
-              <StatusChip status={it.w.status} label={WORD_STATUS[it.w.status] ?? it.w.status} />
-            </span>
+            <span className="cell-num">{L.t('word')}</span>
+            <span className="cell-status"><StatusChip status={it.w.status} label={WORD_STATUS[it.w.status] ?? it.w.status} /></span>
           </>
         ))} />
   )
@@ -96,9 +99,9 @@ function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number
 
 export default function LevelsPage() {
   const L = useLabels()
-  const [rows, setRows] = useState<LevelRow[] | null>(null)
-  const [chars, setChars] = useState<CharacterRow[] | null>(null)
-  const [words, setWords] = useState<Word[] | null>(null)
+  const [rows, setRows] = useState<LevelRow[] | null>(() => peek('/api/levels'))
+  const [chars, setChars] = useState<CharacterRow[] | null>(() => peek('/api/content/characters'))
+  const [words, setWords] = useState<Word[] | null>(() => peek('/api/content/words'))
   const [err, setErr] = useState('')
   const load = useCallback(() => {
     api.get<LevelRow[]>('/api/levels').then(setRows).catch((e) => setErr(e.message))
@@ -115,7 +118,7 @@ export default function LevelsPage() {
   }, [chars, words])
 
   if (err) return <div className="page"><p className="error">{err}</p></div>
-  if (!rows || !chars || !words) return <div className="page"><p className="muted">Loading…</p></div>
+  if (!rows || !chars || !words) return <PageSkeleton />
   const due = rows.reduce((s, r) => s + r.due_today, 0)
   return (
     <div className="page">
@@ -123,7 +126,7 @@ export default function LevelsPage() {
         <div className="lib-title">
           <h1>Levels</h1>
           <p className="muted lib-line">
-            {plural(rows.length, 'level')} · {plural(due, 'card')} due. Levels are your own numbering; new cards are introduced level by level
+            {plural(rows.length, 'level')}, {plural(due, 'card')} due. Levels are your own numbering; new cards are introduced level by level
             unless that is switched off in Settings.
           </p>
         </div>
@@ -132,10 +135,9 @@ export default function LevelsPage() {
         <EmptyState title="No levels yet">They appear when you add or import characters.</EmptyState>
       ) : (
         <>
-          <details className="scope-details">
-            <summary>Review a range of levels</summary>
+          <Disclosure title="Review a range of levels" className="scope-details">
             <ScopePicker levels={rows.map((r) => r.number)} />
-          </details>
+          </Disclosure>
           <LevelList levels={rows} items={items} L={L} />
           <p className="legend tiny muted">
             {PROGRESS.map(([key, label]) => <span key={key} className={`st-${key}`}><span className="st-dot" aria-hidden="true" /> {label}</span>)}

@@ -1,8 +1,9 @@
 /* Guests: one per pinyin initial. Rows are read-only; Enter or a click opens the edit dialog. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, CATEGORIES, type Category, type Guest } from '../api'
+import { api, peek, CATEGORIES, type Category, type Guest } from '../api'
 import { refreshCounts } from '../App'
 import EmptyState from '../components/EmptyState'
+import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import Icon from '../components/Icon'
 import ItemDialog from '../components/ItemDialog'
@@ -13,6 +14,8 @@ import { AddField, useAddRow } from '../components/ListTools'
 import { CategorySelect } from '../components/Pickers'
 import { compare, matches, useFoldState, useListView } from '../listState'
 import { useLabels, useSettings } from '../settings'
+import { Presence } from '../components/Presence'
+import { PeekPanel, type PeekItem } from '../components/Peek'
 
 const FILTER_KEYS = ['level', 'status', 'category', 'used']
 const DEFAULTS = { group: 'category', sort: 'initial' }
@@ -21,11 +24,13 @@ const USED: [string, string][] = [['used', 'Used by characters'], ['unused', 'No
 export default function GuestsPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
   const { categoryLabel } = useSettings()
-  const [rows, setRows] = useState<Guest[] | null>(null)
+  const [rows, setRows] = useState<Guest[] | null>(() => peek('/api/content/guests'))
   const [err, setErr] = useState('')
   const [view, setView] = useListView('/library/guests', params, FILTER_KEYS, DEFAULTS)
   const fold = useFoldState(`guests-${view.group}`)
   const [editing, setEditing] = useState<number | null>(() => Number(params.get('open')) || null)
+  // a character of the dialog's "Used by" opens that character's panel here
+  const [peeked, setPeeked] = useState<PeekItem | null>(null)
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Guest[]>('/api/content/guests').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
@@ -97,12 +102,16 @@ export default function GuestsPage({ params }: { params: URLSearchParams }) {
         <button className="btn" disabled={add.busy || !add.values.initial.trim() || !add.values.name.trim() || !add.values.category}>Add {L.lc('guest')}</button>
         {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
-      {!rows && !err && <p className="muted">Loading…</p>}
+      {!rows && !err && <ListSkeleton />}
       {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('guests')} yet`}>Add one above, or import them in <a href="#/import">Import and backup</a>.</EmptyState>}
       {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('guests')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
         <GroupedList label={L.t('guests')} groups={groups} grouped={view.group !== 'none'} fold={fold}
-          columns="3.5rem minmax(8rem, 1.4fr) minmax(6rem, 1fr) minmax(0, 1.6fr)" focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          columns={[
+            { key: 'initial', width: '3.5rem', label: 'Initial' }, { key: 'name', width: 'minmax(8rem, 1.4fr)', label: 'Name' },
+            { key: 'category', width: 'minmax(6rem, 1fr)', label: 'Category' }, { key: 'level', width: '4.5rem', label: 'Level' },
+            { key: 'used', width: '4.5rem', label: 'Used' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
+          ]} statusLabels={ITEM_STATUS.map(([, l]) => l)} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(x) => x.id} onOpen={(x) => setEditing(x.id)} rowClass={(x) => (x.card_suspended ? 'is-suspended' : undefined)}
           renderRow={(x) => {
             const st = itemStatus(x)
@@ -111,27 +120,27 @@ export default function GuestsPage({ params }: { params: URLSearchParams }) {
                 <span className="cell-key k-guest">{x.initial}</span>
                 <span className="cell-main">{x.name ?? <span className="muted">no name yet</span>}</span>
                 <span className="cell-sub muted">{x.category ? categoryLabel(x.category) : 'No category'}</span>
-                <span className="cell-meta">
-                  <span className="meta-plain muted">{x.level_effective != null ? `Level ${x.level_effective}` : 'No level'}</span>
-                  <span className="meta-plain muted">{x.used_by ?? 0} used</span>
-                  <StatusChip status={st} label={statusLabel(st)} />
-                </span>
+                <span className="cell-num">{x.level_effective != null ? `Level ${x.level_effective}` : '—'}</span>
+                <span className="cell-num">{x.used_by ?? 0} used</span>
+                <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
               </>
             )
           }} />
       )}
-      {g && (
+      <Presence>{g && (
         <ItemDialog entity="guests" id={g.id} title={`${L.lc('guest')} ${g.initial}`} keyText={g.initial} suspended={!!g.card_suspended}
           usedBy={g.used_by ?? 0} usedHref={`#/library/characters?guest_id=${g.id}`} onClose={() => setEditing(null)} onSaved={load}
           initial={{ initial: g.initial, name: g.name ?? '', category: g.category ?? '', level: g.level != null ? String(g.level) : '', notes: g.notes ?? '' }}
           fields={[
-            { key: 'initial', label: 'Initial', required: true },
+            { key: 'initial', label: 'Initial', required: true, narrow: true },
             { key: 'name', label: 'Name', required: true },
             { key: 'category', label: 'Category', required: true, render: (v, set) => <CategorySelect label="Category" value={v as Category | ''} onChange={set} /> },
-            { key: 'level', label: g.level_from_characters != null ? `Level (from its characters: ${g.level_from_characters})` : 'Level', kind: 'level' },
+            { key: 'level', label: 'Level', kind: 'level', hint: g.level_from_characters != null ? `From its characters: ${g.level_from_characters}` : undefined },
             { key: 'notes', label: 'Notes', kind: 'notes' },
-          ]} />
-      )}
+          ]}
+          onOpenCharacter={(id) => { setEditing(null); setPeeked({ kind: 'character', id }) }} />
+      )}</Presence>
+      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
     </div>
   )
 }

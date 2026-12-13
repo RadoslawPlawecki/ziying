@@ -1,9 +1,11 @@
 /* Searchable pickers backed by /api/lookup. They only ever pick existing items; creating one
    always goes through a small form the user confirms. Keyboard: ↑/↓ move, Enter picks, Esc closes. */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import Field from './Field'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, CATEGORIES, isHanzi, type Category, type Match } from '../api'
 import { useLabels, useSettings } from '../settings'
 import Icon from './Icon'
+import { Presence, usePopMotion } from './Presence'
 
 export type LookupType = 'guest' | 'place' | 'object'
 
@@ -23,17 +25,88 @@ function useLookup(type: LookupType, q: string, open: boolean) {
 /** True when the best matches are equally good (several objects called "Water"): the user must choose. */
 const ambiguous = (m: Match[]) => m.length > 1 && m[0].rank <= 1 && m[1].rank === m[0].rank
 
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/** Chinese characters in a title in the CJK fonts, at the title's size, on its baseline ("Delete 好 for good?"). */
+function withGlyphs(text: string): ReactNode {
+  const parts = text.split(/([⺀-鿿豈-﫿\u{20000}-\u{2FFFF}]+)/u)
+  return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="title-glyph" lang="zh-CN">{p}</span> : p))
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Every dialog of the app. Show it inside <Presence> ({open && <Modal …/>}) so it closes with its animation.
+ *  - a header (the title, a close button), a body that scrolls on its own (at most 85vh in all), a footer
+ *    (`footer`: secondary and destructive actions first, then a spacer, then Cancel and the primary action);
+ *  - `size`: 'confirm' 480 px, 'edit' 720 px (default);
+ *  - `onSubmit`: the body and footer are one form (Enter in a field, the primary button);
+ *  - Esc closes, Ctrl/Cmd+Enter presses the footer's primary button (the last .primary or [data-primary]); Tab stays inside; on close the focus goes
+ *    back to the control that opened it. */
+export function Modal({ title, heading, onClose, children, size = 'edit', className, footer, onSubmit }: {
+  title: string; onClose: () => void; children: ReactNode; className?: string
+  /** shown instead of the title (which stays the dialog's accessible name) */
+  heading?: ReactNode
+  size?: 'confirm' | 'edit'
+  footer?: ReactNode
+  onSubmit?: (e: FormEvent<HTMLFormElement>) => void
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const leaving = usePopMotion(root, panel)
+  // the control that opened it, for the focus to go back to
+  const [trigger] = useState(() => (typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null))
   useEffect(() => {
-    const on = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
+    const el = panel.current
+    if (el && !el.contains(document.activeElement)) {
+      const inBody = FOCUSABLE.split(', ').map((s) => `.modal-body ${s}`).join(', ')
+      const first = el.querySelector<HTMLElement>('[autofocus]') ?? el.querySelector<HTMLElement>(inBody) ?? el.querySelector<HTMLElement>(FOCUSABLE)
+      ;(first ?? el).focus({ preventScroll: true })
+    }
+    return () => {
+      // back to the opener, unless the focus has already been put somewhere on purpose
+      const now = document.activeElement
+      if (trigger?.isConnected && (!now || now === document.body || el?.contains(now))) trigger.focus({ preventScroll: true })
+    }
+  }, [trigger])
+  useEffect(() => {
+    if (leaving) return
+    const on = (e: KeyboardEvent) => {
+      const el = panel.current
+      if (!el) return
+      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        // the primary action: the last primary button of the footer (or one marked data-primary, as Delete for good)
+        const primary = [...el.querySelectorAll<HTMLButtonElement>('.modal-foot .btn.primary, .modal-foot [data-primary]')].at(-1)
+        if (primary?.disabled) { e.preventDefault(); return }
+        if (primary) { e.preventDefault(); e.stopPropagation(); primary.click() }
+        return
+      }
+      if (e.key === 'Tab') {
+        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => !x.closest('[hidden], [inert]'))
+        if (!items.length) { e.preventDefault(); return }
+        const i = items.indexOf(document.activeElement as HTMLElement)
+        const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i === -1 || i === items.length - 1 ? 0 : i + 1)
+        if ((e.shiftKey && i <= 0) || (!e.shiftKey && (i === -1 || i === items.length - 1))) { e.preventDefault(); items[next].focus() }
+      }
+    }
     window.addEventListener('keydown', on, true)
     return () => window.removeEventListener('keydown', on, true)
-  }, [onClose])
+  }, [onClose, leaving])
+  const out = leaving ? ' is-leaving' : ''
+  const inner = (
+    <>
+      <div className="modal-body">{children}</div>
+      {footer && <div className="modal-foot dialog-actions">{footer}</div>}
+    </>
+  )
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div className={wide ? 'modal' : 'modal small'} role="dialog" aria-modal="true" aria-label={title}>
-        <h2>{title}</h2>
-        {children}
+    <div ref={root} className={`modal-backdrop backdrop-anim${out}`} inert={leaving || undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div ref={panel} tabIndex={-1} className={`modal modal-${size}${className ? ` ${className}` : ''} pop-anim${out}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h2>{heading ?? withGlyphs(title)}</h2>
+          <button type="button" className="btn ghost icon-btn modal-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        {onSubmit ? <form className="modal-form" onSubmit={onSubmit} noValidate={false}>{inner}</form> : inner}
       </div>
     </div>
   )
@@ -72,7 +145,7 @@ export function MatchLabel({ m }: { m: Match }) {
       <span className={isHanzi(m.key) ? 'match-key glyph' : 'match-key'} lang={isHanzi(m.key) ? 'zh-CN' : undefined}>{m.key}</span>
       {m.name && <span className="match-name">{m.name}</span>}
       {m.category_label && <span className="muted"> ({m.category_label})</span>}
-      {m.complete === false && <span className="muted"> · needs attention</span>}
+      {m.complete === false && <span className="muted"> (needs attention)</span>}
     </span>
   )
 }
@@ -127,7 +200,7 @@ export function EntityPicker({
                   onClick={() => setOpen(true)}>
             <span className="picked-text"><MatchLabel m={value} /></span>
           </button>
-          <button type="button" className="btn ghost icon-btn" aria-label={`Remove ${L.lc(type)}`} onClick={() => onChange(null)}><Icon name="close" /></button>
+          <button type="button" className="btn ghost icon-btn combo-clear" aria-label={`Remove ${L.lc(type)}`} title="Clear" onClick={() => onChange(null)}><Icon name="close" size={14} /></button>
         </div>
       ) : (
         <input
@@ -145,11 +218,13 @@ export function EntityPicker({
                  createLabel={createLabel} onCreate={() => setCreating(text.trim())}
                  hint={ambiguous(matches) ? 'Several match: pick one' : undefined} />
       )}
-      {creating !== null && (
-        type === 'guest'
-          ? <CreateGuestDialog text={creating} level={level} onClose={() => setCreating(null)} onCreated={created} />
-          : <CreatePlaceDialog text={creating} level={level} onClose={() => setCreating(null)} onCreated={created} />
-      )}
+      <Presence>
+        {creating !== null && (
+          type === 'guest'
+            ? <CreateGuestDialog text={creating} level={level} onClose={() => setCreating(null)} onCreated={created} />
+            : <CreatePlaceDialog text={creating} level={level} onClose={() => setCreating(null)} onCreated={created} />
+        )}
+      </Presence>
     </div>
   )
 }
@@ -207,16 +282,17 @@ export function ObjectTokens({ value, onChange, invalid, level }: { value: Match
           }}
         />
       </div>
-      <p className="tiny muted field-hint">Order = position in the {L.lc('scene')}. Backspace removes the last one.</p>
       {open && text.trim() && (
         <ListBox id={listId} matches={matches} active={active} setActive={setActive} onPick={(m) => choose(matches.indexOf(m))}
                  createLabel={createLabel} onCreate={() => setCreating(text.trim())}
                  hint={ambiguous(matches) ? `Several ${L.lc('objects')} have this meaning: pick one` : undefined} />
       )}
-      {creating !== null && (
-        <CreateObjectDialog text={creating} level={level} onClose={() => setCreating(null)}
-                            onCreated={(m) => { onChange([...value, m]); setCreating(null); setText('') }} />
-      )}
+      <Presence>
+        {creating !== null && (
+          <CreateObjectDialog text={creating} level={level} onClose={() => setCreating(null)}
+                              onCreated={(m) => { onChange([...value, m]); setCreating(null); setText('') }} />
+        )}
+      </Presence>
     </div>
   )
 }
@@ -287,10 +363,9 @@ export function CategorySelect({ value, onChange, id, className, label, invalid 
  *  Left empty, the item takes the lowest level of the characters that use it. */
 function LevelField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <label>Level
+    <Field label="Level" optional hint="Its own card is reviewed with this level.">
       <input inputMode="numeric" className="narrow-input" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} />
-      <span className="tiny muted">Its own card is reviewed with this level.</span>
-    </label>
+    </Field>
   )
 }
 const levelValue = (v: string) => (v ? Number(v) : null)
@@ -305,18 +380,18 @@ export function CreateGuestDialog({ text, level: startLevel, onClose, onCreated 
   const [level, setLevel] = useState(startLevel ?? '')
   const { err, create } = useCreate('guest', onCreated)
   return (
-    <Modal title={`Create ${L.lc('guest')}`} onClose={onClose}>
-      <form className="mini-form" onSubmit={(e) => { e.preventDefault(); create({ initial, name, category, level: levelValue(level) }) }}>
-        <label>Initial<input autoFocus value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="f-" required /></label>
-        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
-        <div className="stack-label">Category<CategoryChips value={category} onChange={setCategory} /></div>
+    <Modal title={`Create ${L.lc('guest')}`} onClose={onClose}
+      onSubmit={(e) => { e.preventDefault(); create({ initial, name, category, level: levelValue(level) }) }}
+      footer={<><span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!initial.trim() || !name.trim() || !category}>Create {L.lc('guest')}</button></>}>
+      <div className="mini-form">
+        <Field label="Initial"><input autoFocus value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="f-" required /></Field>
+        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required /></Field>
+        <Field as="div" label="Category"><CategoryChips value={category} onChange={setCategory} /></Field>
         <LevelField value={level} onChange={setLevel} />
         {err && <p className="error">{err}</p>}
-        <div className="row-end">
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!initial.trim() || !name.trim() || !category}>Create {L.lc('guest')}</button>
-        </div>
-      </form>
+      </div>
     </Modal>
   )
 }
@@ -328,18 +403,18 @@ export function CreatePlaceDialog({ text, level: startLevel, onClose, onCreated 
   const [level, setLevel] = useState(startLevel ?? '')
   const { err, create } = useCreate('place', onCreated)
   return (
-    <Modal title={`Create ${L.lc('place')}`} onClose={onClose}>
-      <form className="mini-form" onSubmit={(e) => { e.preventDefault(); create({ final, name, level: levelValue(level) }) }}>
-        <label>Final<input autoFocus value={final} onChange={(e) => setFinal(e.target.value)} placeholder="-ei" required /></label>
-        <label>Name<input value={name} onChange={(e) => setName(e.target.value)} required /></label>
+    <Modal title={`Create ${L.lc('place')}`} onClose={onClose}
+      onSubmit={(e) => { e.preventDefault(); create({ final, name, level: levelValue(level) }) }}
+      footer={<><span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!final.trim() || !name.trim()}>Create {L.lc('place')}</button></>}>
+      <div className="mini-form">
+        <Field label="Final"><input autoFocus value={final} onChange={(e) => setFinal(e.target.value)} placeholder="-ei" required /></Field>
+        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required /></Field>
         <LevelField value={level} onChange={setLevel} />
         <p className="tiny muted">It gets five {L.lc('spots')}, one per tone; name them on the {L.lc('place')}’s page.</p>
         {err && <p className="error">{err}</p>}
-        <div className="row-end">
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!final.trim() || !name.trim()}>Create {L.lc('place')}</button>
-        </div>
-      </form>
+      </div>
     </Modal>
   )
 }
@@ -352,18 +427,18 @@ export function CreateObjectDialog({ text, level: startLevel, onClose, onCreated
   const [level, setLevel] = useState(startLevel ?? '')
   const { err, create } = useCreate('object', onCreated)
   return (
-    <Modal title={`Create ${L.lc('object')}`} onClose={onClose}>
-      <form className="mini-form" onSubmit={(e) => { e.preventDefault(); create({ glyph, meaning, level: levelValue(level) }) }}>
-        <label>Glyph<input autoFocus className="glyph hanzi-input" lang="zh-CN" value={glyph} onChange={(e) => setGlyph(e.target.value)} required /></label>
-        <label>Meaning<input value={meaning} onChange={(e) => setMeaning(e.target.value)} required /></label>
+    <Modal title={`Create ${L.lc('object')}`} onClose={onClose}
+      onSubmit={(e) => { e.preventDefault(); create({ glyph, meaning, level: levelValue(level) }) }}
+      footer={<><span className="spacer" />
+        <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={!glyph.trim() || !meaning.trim()}>Create {L.lc('object')}</button></>}>
+      <div className="mini-form">
+        <Field label="Glyph"><input autoFocus className="glyph hanzi-input" lang="zh-CN" value={glyph} onChange={(e) => setGlyph(e.target.value)} required /></Field>
+        <Field label="Meaning"><input value={meaning} onChange={(e) => setMeaning(e.target.value)} required /></Field>
         <LevelField value={level} onChange={setLevel} />
         <p className="tiny muted">An {L.lc('object')} is identified by its glyph; a meaning alone is not enough.</p>
         {err && <p className="error">{err}</p>}
-        <div className="row-end">
-          <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!glyph.trim() || !meaning.trim()}>Create {L.lc('object')}</button>
-        </div>
-      </form>
+      </div>
     </Modal>
   )
 }

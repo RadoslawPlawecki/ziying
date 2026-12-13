@@ -1,8 +1,11 @@
 /* Objects: the components of characters. Rows are read-only; Enter or a click opens the edit dialog. */
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, mediaUrl, type Obj } from '../api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api, peek, mediaUrl, type Obj } from '../api'
 import { refreshCounts } from '../App'
+import { GlyphSlot } from '../components/CardLayout'
 import EmptyState from '../components/EmptyState'
+import { type GifHandle } from '../components/GifPlayer'
+import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import Icon from '../components/Icon'
 import ItemDialog from '../components/ItemDialog'
@@ -13,17 +16,21 @@ import { AddField, useAddRow } from '../components/ListTools'
 import { compare, matches, useFoldState, useListView } from '../listState'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
+import { Presence } from '../components/Presence'
+import { PeekPanel, type PeekItem } from '../components/Peek'
 
 const FILTER_KEYS = ['level', 'status', 'used', 'gif']
 const DEFAULTS = { group: 'level', sort: 'level' }
 
 export default function ObjectsPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
-  const [rows, setRows] = useState<Obj[] | null>(null)
+  const [rows, setRows] = useState<Obj[] | null>(() => peek('/api/content/objects'))
   const [err, setErr] = useState('')
   const [view, setView] = useListView('/library/objects', params, FILTER_KEYS, DEFAULTS)
   const fold = useFoldState(`objects-${view.group}`)
   const [editing, setEditing] = useState<number | null>(() => Number(params.get('open')) || null)
+  // a character chip in the dialog opens that character's panel here
+  const [peeked, setPeeked] = useState<PeekItem | null>(null)
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const [noData, setNoData] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState<number | null>(null)
@@ -103,12 +110,16 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
         <button className="btn" disabled={add.busy || !add.values.glyph.trim() || !add.values.meaning.trim()}>Add {L.lc('object')}</button>
         {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
       </form>
-      {!rows && !err && <p className="muted">Loading…</p>}
+      {!rows && !err && <ListSkeleton />}
       {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('objects')} yet`}>Add one above, or import them in <a href="#/import">Import and backup</a>.</EmptyState>}
       {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('objects')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
         <GroupedList label={L.t('objects')} groups={groups} grouped={view.group !== 'none'} fold={fold}
-          columns="3rem minmax(8rem, 1.6fr) minmax(0, 1.6fr)" focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          columns={[
+            { key: 'glyph', width: '3rem' }, { key: 'meaning', width: 'minmax(8rem, 1.6fr)', label: 'Meaning' },
+            { key: 'level', width: '4.5rem', label: 'Level' }, { key: 'used', width: '4.5rem', label: 'Used' },
+            { key: 'status', width: 'var(--col-status)', label: 'Status' }, { key: 'gif', width: '28px' },
+          ]} statusLabels={ITEM_STATUS.map(([, l]) => l)} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(x) => x.id} onOpen={(x) => setEditing(x.id)} rowClass={(x) => (x.card_suspended ? 'is-suspended' : undefined)}
           renderRow={(x) => {
             const st = itemStatus(x)
@@ -117,39 +128,53 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
               <>
                 <span className="cell-hanzi" lang="zh-CN">{x.glyph}</span>
                 <span className="cell-main">{x.meaning ?? <span className="muted">no meaning yet</span>}</span>
-                <span className="cell-meta">
-                  <span className="meta-plain muted">{x.level_effective != null ? `Level ${x.level_effective}` : 'No level'}</span>
-                  <span className="meta-plain muted">{x.used_by ?? 0} used</span>
-                  <StatusChip status={st} label={statusLabel(st)} />
-                  <span className="media-icons">
-                    <span className={gif === 'yes' ? 'media-on' : 'media-off'} role="img"
-                          aria-label={gif === 'yes' ? 'Has a stroke GIF' : gif === 'na' ? 'No stroke data for a GIF' : 'No stroke GIF yet'}
-                          title={gif === 'yes' ? 'Has a stroke GIF' : gif === 'na' ? 'No stroke data for a GIF' : 'No stroke GIF yet'}><Icon name="gif" size={14} /></span>
-                  </span>
+                <span className="cell-num">{x.level_effective != null ? `Level ${x.level_effective}` : '—'}</span>
+                <span className="cell-num">{x.used_by ?? 0} used</span>
+                <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
+                <span className="cell-icon">
+                  <span className={gif === 'yes' ? 'media-on' : 'media-off'} role="img"
+                        aria-label={gif === 'yes' ? 'Has a stroke GIF' : gif === 'na' ? 'No stroke data for a GIF' : 'No stroke GIF yet'}
+                        title={gif === 'yes' ? 'Has a stroke GIF' : gif === 'na' ? 'No stroke data for a GIF' : 'No stroke GIF yet'}><Icon name="gif" size={14} /></span>
                 </span>
               </>
             )
           }} />
       )}
-      {o && (
+      <Presence>{o && (
         <ItemDialog entity="objects" id={o.id} title={`${L.lc('object')} ${o.glyph}`} keyText={o.glyph} suspended={!!o.card_suspended}
+          heading={<>Edit {L.lc('object')} <span className="title-glyph" lang="zh-CN">{o.glyph}</span></>}
           usedBy={o.used_by ?? 0} usedHref={`#/library/characters?object_id=${o.id}`} onClose={() => setEditing(null)} onSaved={load}
           initial={{ glyph: o.glyph, meaning: o.meaning ?? '', level: o.level != null ? String(o.level) : '', notes: o.notes ?? '' }}
           fields={[
-            { key: 'glyph', label: 'Glyph', required: true, className: 'glyph', lang: 'zh-CN' },
+            { key: 'glyph', label: 'Glyph', required: true, className: 'glyph', lang: 'zh-CN', narrow: true },
             { key: 'meaning', label: 'Meaning', required: true },
-            { key: 'level', label: o.level_from_characters != null ? `Level (from its characters: ${o.level_from_characters})` : 'Level', kind: 'level' },
+            { key: 'level', label: 'Level', kind: 'level', hint: o.level_from_characters != null ? `From its characters: ${o.level_from_characters}` : undefined },
             { key: 'notes', label: 'Notes', kind: 'notes' },
-          ]}>
-          <div className="dialog-gif">
-            {o.stroke_gif_path
-              ? <img className="gif-thumb" src={mediaUrl(o.stroke_gif_path)} alt={`Stroke order of ${o.glyph}`} width={64} height={64} />
-              : gifState(o) === 'na' || o.has_stroke_data === null
-                ? <span className="muted">{o.has_stroke_data === null ? 'Stroke data is not installed (Settings → Resources).' : `No stroke data for ${o.glyph}, so no GIF can be made.`}</span>
-                : <button type="button" className="btn small" disabled={busy === o.id} onClick={() => makeGif(o)}>Make the stroke GIF</button>}
-          </div>
-        </ItemDialog>
-      )}
+          ]}
+          visual={<ObjectStrokes o={o} gifState={gifState(o)} busy={busy === o.id} onMakeGif={() => makeGif(o)} />}
+          onOpenCharacter={(id) => { setEditing(null); setPeeked({ kind: 'character', id }) }} />
+      )}</Presence>
+      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
+    </div>
+  )
+}
+
+/** The dialog's right column: the stroke order at 160 × 160 on the paper background, Replay in its corner, and
+ *  what can be done about a missing GIF. */
+function ObjectStrokes({ o, gifState, busy, onMakeGif }: { o: Obj; gifState: string; busy: boolean; onMakeGif: () => void }) {
+  const strokes = useRef<GifHandle>(null)
+  return (
+    <div className="dialog-visual">
+      <div className="dialog-visual-box">
+        <GlyphSlot key={o.id} glyph={o.glyph} mode="animate" size={160} ref={strokes} gif={o.stroke_gif_path ? mediaUrl(o.stroke_gif_path) : null} />
+        <button type="button" className="btn ghost icon-btn dialog-replay" onClick={() => strokes.current?.restart()}
+                aria-label="Replay the stroke order" title="Replay">
+          <Icon name="replay" size={14} />
+        </button>
+      </div>
+      {!o.stroke_gif_path && (gifState === 'na' || o.has_stroke_data === null
+        ? <span className="muted tiny">{o.has_stroke_data === null ? 'Stroke data is not installed (Settings → Resources).' : `No stroke data for ${o.glyph}, so no GIF can be made.`}</span>
+        : <button type="button" className="btn small" disabled={busy} onClick={onMakeGif}>Make the stroke GIF</button>)}
     </div>
   )
 }

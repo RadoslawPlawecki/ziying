@@ -31,8 +31,8 @@ def _preset(guest: str, place: str, spot: str, obj: str, scene: str, word: str =
     out["review_guest"] = f"{guest} review"
     out["review_place"] = f"{place} review"
     out["review_object"] = f"{obj} review"
-    out["review_scene_read"] = f"{scene} · read"
-    out["review_scene_write"] = f"{scene} · write"
+    out["review_scene_read"] = f"{scene} (read)"
+    out["review_scene_write"] = f"{scene} (write)"
     out["review_word_read"] = f"{word} review"
     return {**out, **RATINGS}
 

@@ -4,15 +4,55 @@ import type { QuizResult } from '../quiz'
 import { useSettings } from '../settings'
 import { recolour, useThemeKey, writerColours } from '../theme/css'
 
+type Pt = { x: number; y: number }
+export type QuizMessage = 'Wrong direction' | 'Wrong stroke' | 'Not this stroke yet'
+
+/** Mean distance from the drawn points to a stroke's median (character units, 1024 to the square). */
+export function meanDistance(points: Pt[], median: number[][]): number {
+  const seg = (p: Pt, a: number[], b: number[]) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1]
+    const t = dx || dy ? Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / (dx * dx + dy * dy))) : 0
+    return Math.hypot(p.x - (a[0] + t * dx), p.y - (a[1] + t * dy))
+  }
+  if (!points.length || !median.length) return Infinity
+  const one = median.length === 1 ? [median[0], median[0]] : median
+  let sum = 0
+  for (const p of points) {
+    let best = Infinity
+    for (let i = 1; i < one.length; i++) best = Math.min(best, seg(p, one[i - 1], one[i]))
+    sum += best
+  }
+  return sum / points.length
+}
+
+/** What a mistake was: drawn backwards (the library says so), the shape of a later stroke (drawn in the wrong
+ *  order: it follows that stroke's median closely, from its start), or simply the wrong stroke. */
+export function classifyMistake(points: Pt[], medians: number[][][], strokeNum: number, isBackwards: boolean): QuizMessage {
+  if (isBackwards) return 'Wrong direction'
+  const here = meanDistance(points, medians[strokeNum] ?? [])
+  for (let k = strokeNum + 1; k < medians.length; k++) {
+    const m = medians[k]
+    const d = meanDistance(points, m)
+    const start = points.length && m.length ? Math.hypot(points[0].x - m[0][0], points[0].y - m[0][1]) : Infinity
+    if (d < 120 && d < here && start < 250) return 'Not this stroke yet'
+  }
+  return 'Wrong stroke'
+}
+
 /** Hanzi Writer in quiz mode: the user draws, the library checks stroke order and direction.
  *  The stroke data comes from /api/cards/{id}/strokes (local; the URL does not name the character)
- *  and never from a CDN. It reports mistakes; it never rates the card. */
+ *  and never from a CDN. It reports mistakes; it never rates the card. Each mistake gets a short message under
+ *  the drawing area (it fades after 2 s); a stroke drawn backwards also flashes the expected stroke with its
+ *  start and direction for 800 ms. */
 export default function WritingQuiz({
   cardId, size = 300, onChange,
 }: { cardId: number; size?: number; onChange: (r: QuizResult) => void }) {
   const host = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'done' | 'error'>('loading')
   const [mistakes, setMistakes] = useState(0)
+  const [message, setMessage] = useState<{ text: QuizMessage; n: number } | null>(null)
+  const [flash, setFlash] = useState<{ stroke: number; n: number } | null>(null)
+  const medians = useRef<number[][][]>([])
   const changed = useRef(onChange)
   changed.current = onChange
 
@@ -27,6 +67,8 @@ export default function WritingQuiz({
     let writer: HanziWriter | null = null
     let attempted = false
     let live = true
+    let backwards = 0
+    let n = 0
     try {
       writer = HanziWriter.create(host.current, '?', {
         width: size, height: size, padding: 10, renderer: 'svg',
@@ -36,7 +78,7 @@ export default function WritingQuiz({
         charDataLoader: (_char, onLoad, onError) => {
           fetch(`/api/cards/${cardId}/strokes`)
             .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no stroke data'))))
-            .then((d) => { if (live) { onLoad(d); setState('ready') } })
+            .then((d) => { if (live) { medians.current = d.medians ?? []; onLoad(d); setState('ready') } })
             .catch((e) => { if (live) { setState('error'); onError(e) } })
         },
       })
@@ -44,17 +86,21 @@ export default function WritingQuiz({
       writer.quiz({
         onCorrectStroke: (s) => {
           attempted = true
-          changed.current({ mistakes: s.totalMistakes, completed: false, attempted })
+          changed.current({ mistakes: s.totalMistakes, completed: false, attempted, backwards })
         },
         onMistake: (s) => {
           attempted = true
+          const kind = classifyMistake(s.drawnPath?.points ?? [], medians.current, s.strokeNum, !!s.isBackwards)
+          n += 1
+          if (kind === 'Wrong direction') { backwards += 1; setFlash({ stroke: s.strokeNum, n }) }
+          setMessage({ text: kind, n })
           setMistakes(s.totalMistakes)
-          changed.current({ mistakes: s.totalMistakes, completed: false, attempted })
+          changed.current({ mistakes: s.totalMistakes, completed: false, attempted, backwards })
         },
         onComplete: (s) => {
           setMistakes(s.totalMistakes)
           setState('done')
-          changed.current({ mistakes: s.totalMistakes, completed: true, attempted: true })
+          changed.current({ mistakes: s.totalMistakes, completed: true, attempted: true, backwards })
         },
       })
     } catch {
@@ -67,6 +113,18 @@ export default function WritingQuiz({
     }
   }, [cardId, size])
 
+  // a message stays 2 s (it fades at the end, in CSS); the flash 800 ms
+  useEffect(() => {
+    if (!message) return
+    const t = window.setTimeout(() => setMessage((m) => (m?.n === message.n ? null : m)), 2000)
+    return () => window.clearTimeout(t)
+  }, [message])
+  useEffect(() => {
+    if (!flash) return
+    const t = window.setTimeout(() => setFlash((f) => (f?.n === flash.n ? null : f)), 800)
+    return () => window.clearTimeout(t)
+  }, [flash])
+
   return (
     <div className="quiz">
       <div className="quiz-surface" style={{ width: size, height: size }}>
@@ -77,13 +135,35 @@ export default function WritingQuiz({
           <line x1="100" y1="0" x2="0" y2="100" />
         </svg>
         <div ref={host} className="quiz-host" aria-label="Writing quiz: draw the character stroke by stroke" />
+        {flash && medians.current[flash.stroke] && <StrokeFlash key={flash.n} median={medians.current[flash.stroke]} size={size} />}
       </div>
+      <p className="quiz-message" aria-live="polite">{message && <span key={message.n} className="quiz-msg">{message.text}</span>}</p>
       <p className="tiny muted quiz-status" aria-live="polite">
         {state === 'loading' && 'Loading the writing quiz…'}
         {state === 'ready' && (mistakes ? `${mistakes} stroke${mistakes === 1 ? '' : 's'} corrected so far` : 'Draw the strokes in order.')}
-        {state === 'done' && `Finished · ${mistakes} stroke${mistakes === 1 ? '' : 's'} corrected. Press Enter for the answer.`}
+        {state === 'done' && `Finished, ${mistakes} stroke${mistakes === 1 ? '' : 's'} corrected. Press Enter for the answer.`}
         {state === 'error' && 'The writing quiz could not load.'}
       </p>
     </div>
+  )
+}
+
+/** The expected stroke, drawn over the quiz for a moment: its line, a dot where it starts and an arrow where it
+ *  ends. Character units to pixels as Hanzi Writer places them (padding 10, the square from y -124 to 900). */
+function StrokeFlash({ median, size }: { median: number[][]; size: number }) {
+  const pad = 10
+  const scale = (size - 2 * pad) / 1024
+  const yOffset = 124 * scale + pad
+  const pts = median.map(([x, y]) => [x * scale + pad, size - yOffset - y * scale])
+  const [ex, ey] = pts[pts.length - 1]
+  const [px, py] = pts[Math.max(0, pts.length - 2)]
+  const a = Math.atan2(ey - py, ex - px)
+  const head = (da: number) => `${ex - 12 * Math.cos(a + da)},${ey - 12 * Math.sin(a + da)}`
+  return (
+    <svg className="stroke-flash" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+      <polyline points={pts.map((p) => p.join(',')).join(' ')} />
+      <circle cx={pts[0][0]} cy={pts[0][1]} r={6} />
+      <polygon points={`${ex},${ey} ${head(0.45)} ${head(-0.45)}`} />
+    </svg>
   )
 }
