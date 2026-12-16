@@ -3,7 +3,7 @@ stroke data or recordings committed. Font files are allowed only in frontend/src
 build output made from it), each family with its licence next to it; no CJK font anywhere (test_fonts.py).
 
 The scan covers every file of the repository except .git, node_modules, build output and the
-folders .gitignore keeps out (virtual environment, caches, user data). The names searched for are
+folders .gitignore keeps out (virtual environment, caches, user data, feedback notes). The names searched for are
 assembled from pieces so that this file does not contain them either.
 """
 
@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKIP_DIRS = {".git", "node_modules", ".venv", ".pytest_cache", "__pycache__", "dist", "build", "data", ".ruff_cache"}
+LOCAL_NOTES = (ROOT / "FEEDBACK.md", ROOT / "feedback")  # by full path: .claude/skills/feedback is scanned
 BUILD_OUTPUT = ROOT / "src" / "ziying" / "static"
 FONTS_DIR = ROOT / "frontend" / "src" / "assets" / "fonts"
 
@@ -30,6 +31,8 @@ def repo_files(include_build: bool = False):
     for p in ROOT.rglob("*"):
         rel = p.relative_to(ROOT)
         if any(part in SKIP_DIRS for part in rel.parts) or rel.parts[0].endswith(".egg-info"):
+            continue
+        if any(p == n or n in p.parents for n in LOCAL_NOTES):
             continue
         if not include_build and (p == BUILD_OUTPUT or BUILD_OUTPUT in p.parents):
             continue
