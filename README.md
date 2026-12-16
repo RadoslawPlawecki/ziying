@@ -385,7 +385,7 @@ and the Dunhuang cave at night. Each theme has a light and a dark version:
 | Focus | neutral: warm paper by day, graphite at night |
 | Sky after rain 雨过天青 | the pale celadon of Song dynasty Ru ware; calm and airy |
 | Ink and seal 墨与朱 | a scholar's desk: paper, black ink, a cinnabar seal; an ink stone at night |
-| Dunhuang 敦煌 | mineral mural colours (malachite, azurite, ochre, cinnabar) on sand; warm |
+| Dunhuang 敦煌 | mineral mural colours (malachite, ochre, cinnabar, rouge) on sand; warm |
 | Blue and white 青花 | cobalt on white porcelain; the highest contrast |
 | Classic | the original navy theme |
 

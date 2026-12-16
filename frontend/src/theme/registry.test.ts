@@ -51,7 +51,11 @@ describe('theme registry', () => {
       expect(t[v]['heatmap-4']).toBe(t[v].accent)
     }
     const dunhuang = THEMES.find((t) => t.id === 'dunhuang')!
-    expect([dunhuang.light['cat-guest'], dunhuang.dark['cat-object']]).toEqual(['#2d5f9a', '#ef8a6b'])
+    expect([dunhuang.light['cat-place'], dunhuang.dark['cat-object']]).toEqual(['#9a6420', '#ef8a6b'])
+  })
+
+  it('guests are rouge in every family (contrast.test.ts checks its contrast and its distance from the other colours)', () => {
+    for (const t of THEMES) expect([t.id, t.light['cat-guest'].toLowerCase(), t.dark['cat-guest'].toLowerCase()]).toEqual([t.id, '#a3366f', '#e07fb8'])
   })
 
   it('generates one rule per theme x variant, usable on any element', () => {
