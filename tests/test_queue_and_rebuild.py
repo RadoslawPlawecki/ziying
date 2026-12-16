@@ -37,3 +37,30 @@ def test_new_cards_are_ordered_by_characters_of_their_own_level_only(client):
         ("guest", "b-"), ("place", "-a"), ("object", "口"), ("scene_read", "丙"), ("scene_write", "丙"),
         ("guest", "a-"), ("object", "木"), ("scene_read", "甲"), ("scene_write", "甲"),
         ("scene_read", "丁"), ("scene_write", "丁")]
+
+
+def test_rebuild_keeps_suspension_and_the_introduction_date(loaded):
+    sid = post(loaded, "/api/sessions", {"mode": "new"})["session_id"]
+    reviewed = [loaded.get(f"/api/sessions/{sid}/next").json()["card"]["card_id"]]
+    post(loaded, f"/api/sessions/{sid}/answer", {"card_id": reviewed[0], "rating": 3})
+    reviewed.append(loaded.get(f"/api/sessions/{sid}/next").json()["card"]["card_id"])
+    post(loaded, f"/api/sessions/{sid}/answer", {"card_id": reviewed[1], "rating": 3})
+    post(loaded, f"/api/cards/{reviewed[0]}/suspend", {"suspended": True})
+
+    def kept():
+        with closing(db.connect()) as c:
+            return {r["id"]: (r["suspended"], r["introduced_at"], r["due_at"]) for r in c.execute("SELECT * FROM card")}
+
+    with closing(db.connect()) as c:  # a suspended card that was never reviewed has no log to rebuild from
+        new = c.execute("SELECT id FROM card WHERE state = 'new' ORDER BY id DESC LIMIT 1").fetchone()[0]
+        c.execute("UPDATE card SET suspended = 1 WHERE id = ?", (new,))
+    before = kept()
+    assert before[reviewed[0]][0] == 1 and before[new] == (1, None, None) and all(before[i][1] for i in reviewed)
+    post(loaded, "/api/rebuild", {"confirm": True})
+    assert kept() == before
+
+    # other scheduler settings move the due dates, but still not these two
+    loaded.put("/api/settings", json={"scheduler": {"name": "sm2-steps", "params": {"graduating_interval_good": 3}}})
+    post(loaded, "/api/rebuild", {"confirm": True})
+    assert {i: v[:2] for i, v in kept().items()} == {i: v[:2] for i, v in before.items()}
+    assert kept()[reviewed[1]][2] != before[reviewed[1]][2]
