@@ -1,5 +1,6 @@
 import HanziWriter from 'hanzi-writer'
 import { useEffect, useRef, useState } from 'react'
+import { prefersReducedMotion } from '../motion'
 import type { QuizResult } from '../quiz'
 import { useSettings } from '../settings'
 import { recolour, useThemeKey, writerColours } from '../theme/css'
@@ -75,6 +76,8 @@ export default function WritingQuiz({
         showCharacter: false, showOutline: false,
         ...writerColours(host.current),
         drawingWidth: 14,
+        // reduced motion: a stroke appears at once, and the finished character does not flash
+        ...(prefersReducedMotion() && { strokeFadeDuration: 0, drawingFadeDuration: 0, highlightOnComplete: false }),
         charDataLoader: (_char, onLoad, onError) => {
           fetch(`/api/cards/${cardId}/strokes`)
             .then((r) => (r.ok ? r.json() : Promise.reject(new Error('no stroke data'))))

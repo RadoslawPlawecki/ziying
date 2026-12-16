@@ -176,7 +176,8 @@ created), and the level of the last character you saved. Filled-in fields are ma
 you can change or remove; works from the keyboard) and **Display** (group by, sort field and direction,
 visible columns, fold or unfold every group; labels on the left and controls on the right, the sort direction
 an arrow button). Popovers, ⋯ menus, search and dialogs open with a short fade and grow from the control that
-opened them, and close the same way (a fade only when the system asks for reduced motion). Characters filter by level, tone, guest, place, object, status
+opened them, and close the same way (a fade only when the system asks for reduced motion, which also turns off every other animation; stroke order then
+plays only with Space, a click or Replay). Characters filter by level, tone, guest, place, object, status
 (new, learning, in review, mastered, suspended, needs attention) and audio or GIF; guests, places and objects
 by level, status and "used by characters" (and their own extras). The search, filters, grouping and sort are
 kept in the address, so a reload or a shared link shows the same list. Groups have sticky headers, slide

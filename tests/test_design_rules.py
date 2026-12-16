@@ -135,6 +135,33 @@ def test_popovers_menus_and_dialogs_animate_transform_and_opacity_only():
     assert re.search(r"\.pop-anim\.is-leaving \{ animation: pop-out 100ms ease-in", css)
 
 
+def _rules(css: str) -> list[tuple[bool, str, str]]:
+    """(inside a reduced-motion block, selector, declarations) of every rule of the stylesheet."""
+    out, stack, start = [], [], 0
+    for m in re.finditer(r"[{}]", css):
+        text = css[start:m.start()].strip()
+        start = m.end()
+        if m.group() == "{":
+            stack.append(text)
+        else:
+            head = stack.pop()
+            if not head.startswith("@") and not any("@keyframes" in s for s in stack):
+                out.append((any("prefers-reduced-motion: reduce" in s for s in stack), head, text))
+    return out
+
+
+def test_every_animation_and_transition_honours_reduced_motion():
+    rules = _rules(without_comments((SRC / "index.css").read_text(encoding="utf-8")))
+    reduced = {s.strip() for inside, head, body in rules if inside and "animation" in body for s in head.split(",")}
+    moving = {s.strip() for inside, head, body in rules if not inside and re.search(r"animation:(?!\s*none)", body) for s in head.split(",")}
+    # a leaving magnified square is hidden as a whole; its parts need no rule of their own
+    assert len(moving) > 10 and {s for s in moving - reduced if not s.startswith(".mq-mag.leaving ")} == set()
+    assert any(inside and head.split(",")[0].strip() == "*" and "transition: none !important" in body for inside, head, body in rules)
+    # script animations go through prefersReducedMotion()
+    for name in ("CardLayout.tsx", "GifPlayer.tsx", "WritingQuiz.tsx", "ProgressRing.tsx", "GroupedList.tsx"):
+        assert "prefersReducedMotion()" in (SRC / "components" / name).read_text(encoding="utf-8"), name
+
+
 def test_no_middle_dot_in_ui_strings():
     """Separate pieces with a gap, a label and value, a new line or commas: never " · " (or a lone "·")."""
     assert hits("\u00b7") == []

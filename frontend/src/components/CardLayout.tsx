@@ -13,6 +13,7 @@
 import HanziWriter from 'hanzi-writer'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { plural } from '../format'
+import { prefersReducedMotion } from '../motion'
 import { strokeDataUrl } from '../strokes'
 import { useSettings } from '../settings'
 import { recolour, useThemeKey, writerColours } from '../theme/css'
@@ -95,16 +96,20 @@ function MiGrid() {
 
 /**
  * The glyph slot. mode 'empty': an empty frame (writing cards before the answer); 'static': the
- * character; 'animate': its stroke order, replayed by a click or Space (through `ref`).
+ * character; 'animate': its stroke order, replayed by a click or Space (through `ref`). Under reduced
+ * motion the character is drawn complete, and the strokes play once, only when asked to.
  */
 export function GlyphSlot({
-  glyph, mode, gif = null, autoplay = true, loop = false, ref, size: fixedSize,
+  glyph, mode, gif = null, autoplay: wantsAutoplay = true, loop: wantsLoop = false, ref, size: fixedSize,
 }: {
   glyph: string | null; mode: 'empty' | 'static' | 'animate'; gif?: string | null; autoplay?: boolean; loop?: boolean
   ref?: Ref<GifHandle>
   /** a fixed size in px (default: 128, 96 on narrow windows) */
   size?: number
 }) {
+  const still = prefersReducedMotion()
+  const autoplay = wantsAutoplay && !still
+  const loop = wantsLoop && !still
   const auto = useSlotSize()
   const size = fixedSize ?? auto
   const [source, setSource] = useState<'strokes' | 'gif' | 'static'>('strokes')

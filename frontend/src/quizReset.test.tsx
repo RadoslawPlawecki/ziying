@@ -6,18 +6,22 @@ import { SettingsProvider } from './settings'
 import { mockFetch, testSettings, tick } from './testUtils'
 
 type QuizOpts = { onMistake: (s: { totalMistakes: number }) => void }
-const writers: { quiz?: QuizOpts; cancelled: boolean }[] = []
+const writers: { quiz?: QuizOpts; cancelled: boolean; opts: Record<string, unknown>; played: number }[] = []
 
 vi.mock('hanzi-writer', () => ({
   default: {
     create: (_el: Element, _c: string, opts: { charDataLoader: (c: string, ok: (d: unknown) => void, err: (e: unknown) => void) => void }) => {
-      const w = { quiz: undefined as QuizOpts | undefined, cancelled: false }
+      const w = { quiz: undefined as QuizOpts | undefined, cancelled: false, opts: opts as unknown as Record<string, unknown>, played: 0 }
       writers.push(w)
       opts.charDataLoader('?', () => {}, () => {})
       return {
         quiz: (q: QuizOpts) => { w.quiz = q },
         cancelQuiz: () => { w.cancelled = true },
         updateColor: () => {},
+        hideCharacter: async () => { w.played += 1 },
+        showCharacter: async () => {},
+        highlightStroke: async () => {},
+        animateStroke: async () => {},
       }
     },
   },
@@ -64,5 +68,38 @@ describe('writing quiz between cards', () => {
     expect(quizzes[0].cancelled).toBe(true)
     expect(status()).not.toContain('corrected')
     expect(document.querySelectorAll('.quiz')).toHaveLength(1)
+  })
+})
+
+describe('reduced motion', () => {
+  const reduced = (on: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: on && q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+  const strokeData = () => mockFetch(() => ({ strokes: ['M 0 0', 'M 1 1'], medians: [[[0, 0], [1, 1]], [[0, 0], [1, 1]]] }))
+
+  it('the strokes play by themselves, but under reduced motion only when asked to', async () => {
+    const { GlyphSlot } = await import('./components/CardLayout')
+    for (const on of [false, true]) {
+      reduced(on)
+      strokeData()
+      render(<SettingsProvider initial={testSettings()}><GlyphSlot glyph="土" mode="animate" /></SettingsProvider>)
+      await act(async () => { await tick(30) })
+      const w = writers.at(-1)!
+      expect([w.opts.showCharacter, w.played]).toEqual(on ? [true, 0] : [false, 1])
+      await act(async () => { fireEvent.click(screen.getByRole('img', { name: 'Stroke order of 土' })) })
+      expect(w.played).toBe(on ? 1 : 2)
+      cleanup()
+    }
+  })
+
+  it('the writing quiz draws without fades or flashes', async () => {
+    const { default: WritingQuiz } = await import('./components/WritingQuiz')
+    for (const on of [false, true]) {
+      reduced(on)
+      strokeData()
+      render(<SettingsProvider initial={testSettings()}><WritingQuiz cardId={1} onChange={() => {}} /></SettingsProvider>)
+      await act(async () => { await tick() })
+      const { strokeFadeDuration, drawingFadeDuration, highlightOnComplete } = writers.at(-1)!.opts
+      expect([strokeFadeDuration, drawingFadeDuration, highlightOnComplete]).toEqual(on ? [0, 0, false] : [undefined, undefined, undefined])
+      cleanup()
+    }
   })
 })

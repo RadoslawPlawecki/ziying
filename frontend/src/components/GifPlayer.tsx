@@ -1,13 +1,18 @@
 import { decompressFrames, parseGIF, type ParsedFrame } from 'gifuct-js'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { prefersReducedMotion } from '../motion'
 
 export interface GifHandle { restart: () => void; stop: () => void }
 
 /** Plays a GIF on a canvas so it can be restarted from its first frame (Space), played once and
- *  held on its last frame, or looped. Without canvas support it falls back to a plain <img>. */
+ *  held on its last frame, or looped. Without canvas support it falls back to a plain <img>.
+ *  Under reduced motion it starts on its last frame and plays once, only when asked to. */
 export default function GifPlayer({
-  src, autoplay, loop, size = 160, label, ref,
+  src, autoplay: wantsAutoplay, loop: wantsLoop, size = 160, label, ref,
 }: { src: string; autoplay: boolean; loop: boolean; size?: number; label: string; ref?: Ref<GifHandle> }) {
+  const still = prefersReducedMotion()
+  const autoplay = wantsAutoplay && !still
+  const loop = wantsLoop && !still
   const canvas = useRef<HTMLCanvasElement>(null)
   const frames = useRef<ParsedFrame[]>([])
   const timer = useRef<number | null>(null)

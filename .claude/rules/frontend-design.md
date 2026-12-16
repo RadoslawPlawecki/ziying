@@ -89,8 +89,9 @@ paths:
 - Popovers, menus and dialogs: 140 ms in, 100 ms out, scale 0.97, transform and opacity only (`.pop-anim`)
 - Sidebar width: 200 ms; icons never move sideways. The page keeps its old width until the end, so nothing reflows
 - Group fold: 180 ms; groups over 100 rows fade in instead. Page change: 120 ms fade with a 4 px rise
-- Every animation and transition honours `prefers-reduced-motion`: a rule in `index.css`, or `prefersReducedMotion()`
-  in script
+- Everything honours `prefers-reduced-motion` (`tests/test_design_rules.py`): one rule in `frontend/src/index.css` turns
+  every transition off, each animation has its own reduced rule beside it, and scripts ask `prefersReducedMotion()`.
+  Stroke order then plays only when asked to
 
 ## Sidebar
 

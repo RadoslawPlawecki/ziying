@@ -53,6 +53,11 @@ input, textarea, .select-btn {
 }
 input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* reduced motion: no transition anywhere; every animation has its own rule beside it (tests/test_design_rules.py) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
 input:focus, textarea:focus, .select-btn:focus-visible, .select-btn[aria-expanded='true'] { outline: 2px solid var(--focus-ring); outline-offset: 0; border-color: transparent; }
 textarea { resize: vertical; }
 /* the one select (components/Select.tsx): a button that looks like a field, with our own chevron, as wide as its
@@ -519,9 +524,6 @@ details[open] > summary::before { transform: none; }
 .side-icon-btn .icon { flex: none; }
 /* the mode and Source code are rows like Import and Settings (icon, label); collapsed, only the labels fade */
 .mode-toggle .mode-icon { width: 16px; height: 16px; flex: none; }
-@media (prefers-reduced-motion: reduce) {
-  .app, .app.side-collapsed, .app > main, .sidebar, .sidebar .nav-text, .sidebar .nav-count, .side-section-head .chev, .brand, .collapse-toggle, .collapse-toggle > span { transition: none !important; }
-}
 
 /* the page inside <main> fades in, rising 4 px, when the route changes */
 .page-frame { animation: page-in 120ms ease-out; }
@@ -618,11 +620,13 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .quiz-message { margin: 0; min-height: 1.4em; font-size: 0.9rem; font-weight: 600; color: var(--rate-1); }
 .quiz-msg { display: inline-block; animation: quiz-msg-out 300ms ease-out 1700ms forwards; }
 @keyframes quiz-msg-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .quiz-msg { animation: none; } } /* no fade: the script removes it after 2 s */
 /* a stroke drawn backwards: the expected one flashes for 800 ms with a dot at its start and an arrow at its end */
 .stroke-flash { position: absolute; inset: 0; pointer-events: none; animation: stroke-flash 800ms ease-out forwards; }
 .stroke-flash polyline { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.75; }
 .stroke-flash circle, .stroke-flash polygon { fill: var(--accent); }
 @keyframes stroke-flash { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .stroke-flash { animation: none; } } /* no fade: the script removes it */
 .form-row label { display: flex; flex-direction: column; gap: 4px; color: var(--text-secondary); }
 
 /* ------------------------------------------------------------------ editor */
@@ -1225,7 +1229,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .field-error { color: var(--danger); font-size: 0.85rem; }
 @keyframes row-new { from { background-color: var(--accent-soft); } to { background-color: transparent; } }
 .is-new, .is-new > td { animation: row-new 1.5s ease-out; }
-.place-card.is-new { animation: row-new 1.5s ease-out; }
+@media (prefers-reduced-motion: reduce) { .is-new, .is-new > td { animation: row-new 1.5s step-end; } } /* no fade: on, then off */
 
 /* sortable Level column header */
 .th-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
@@ -1420,7 +1424,6 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .disclosure-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-control); }
 .disclosure-body { padding: 8px 0 4px 20px; }
 @media (prefers-reduced-motion: reduce) {
-  .fold-body, .chev { transition: none; }
   .fold-body.big.open > .fold-inner { animation: none; }
 }
 .cell-hanzi { font-family: var(--font-hanzi); font-size: 20px; font-weight: 700; line-height: 1; color: var(--ink-strong); white-space: nowrap; }
@@ -1585,7 +1588,6 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .progress-ring .ring-value { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset 400ms ease-out; }
 .progress-ring-inside { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .progress-ring-inside .big-number { font-size: 2.1rem; }
-@media (prefers-reduced-motion: reduce) { .progress-ring .ring-value { transition: none; } }
 .today-main { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; flex: 1; }
 .today-figures { display: flex; gap: 28px; }
 .today-figures > div { display: flex; flex-direction: column; gap: 2px; }
@@ -1858,4 +1860,3 @@ button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transpare
 }
 .hint-input:focus-within .key-hint { opacity: 1; }
 .hint-input .answer-input[readonly] ~ .key-hint { display: none; }
-@media (prefers-reduced-motion: reduce) { .key-hint { transition: none; } }
