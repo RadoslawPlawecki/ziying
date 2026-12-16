@@ -17,15 +17,16 @@ from .settings import get_settings, scheduler_from_settings
 KIND_RANK_SQL = ("CASE c.kind WHEN 'guest' THEN 0 WHEN 'place' THEN 1 WHEN 'object' THEN 2 "
                  "WHEN 'scene_read' THEN 3 WHEN 'scene_write' THEN 4 ELSE 5 END")  # words come last
 
-# order of a card within its level: the lesson position of its character, or of the first
-# character that uses the guest / place / object; words keep the order they were added in (their cards' ids)
-ORDER_SQL = """
+# order of a card within its level: the lesson position of its character, or of the first character of that level
+# that uses the guest / place / object (a character of another level does not count: its position means nothing
+# here); words keep the order they were added in (their cards' ids)
+ORDER_SQL = f"""
 COALESCE(
   (SELECT ch.lesson_order FROM character ch WHERE ch.id = c.character_id),
-  (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.guest_id = c.guest_id),
-  (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.place_id = c.place_id),
+  (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.guest_id = c.guest_id AND ch.level = {LEVEL_SQL}),
+  (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.place_id = c.place_id AND ch.level = {LEVEL_SQL}),
   (SELECT MIN(ch.lesson_order) FROM character ch JOIN character_object co ON co.character_id = ch.id
-     WHERE co.object_id = c.object_id),
+     WHERE co.object_id = c.object_id AND ch.level = {LEVEL_SQL}),
   1000000
 )
 """
