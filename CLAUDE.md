@@ -118,7 +118,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - Done means: backend and frontend tests pass, the TypeScript check and the build pass, and the walkthrough has no
   failed step and no console error
 - Commit the rebuilt `src/ziying/static/` together with the source change
-- Beta: no CHANGELOG entries and no version bumps until v1.0.0, unless the user asks
+- Beta: no changelog file and no version bumps until v1.0.0, unless the user asks; the changelog starts with v1.0.0
 - Screenshots are for checking your own work: never save or commit them, and delete any you create
 - Visual checks use Sky after rain, light and dark, plus one other theme family
 - When you change a convention, update this file or the matching file in `.claude/rules/` in the same change
