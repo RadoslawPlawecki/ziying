@@ -1,0 +1,74 @@
+/* What every dialog shares: the backdrop (a click on it closes), the open and close animation, the focus (moved
+   in, kept inside with Tab, given back to the control that opened it) and the keys. Modal (Pickers.tsx) puts a
+   header, a body and a footer in it; the global search (CommandSearch.tsx) its field and results. Show either
+   inside <Presence>. */
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { usePopMotion } from './Presence'
+import { selectOpen } from './Select'
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** The frame: `className` is the panel's look, `backdrop` an extra class for the backdrop.
+ *  Esc closes; Ctrl/Cmd+Enter presses the primary button of a footer (.modal-foot), where there is one. */
+export function DialogFrame({ label, onClose, className, backdrop, children }: {
+  label: string; onClose: () => void; className: string; backdrop?: string; children: ReactNode
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const leaving = usePopMotion(root, panel)
+  // the control that opened it, for the focus to go back to
+  const [trigger] = useState(() => (typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null))
+  useEffect(() => {
+    const el = panel.current
+    if (el && !el.contains(document.activeElement)) {
+      const inBody = FOCUSABLE.split(', ').map((s) => `.modal-body ${s}`).join(', ')
+      const first = el.querySelector<HTMLElement>('[autofocus]') ?? el.querySelector<HTMLElement>(inBody) ?? el.querySelector<HTMLElement>(FOCUSABLE)
+      ;(first ?? el).focus({ preventScroll: true })
+    }
+    return () => {
+      // back to the opener, unless the focus has already been put somewhere on purpose
+      const now = document.activeElement
+      if (trigger?.isConnected && (!now || now === document.body || el?.contains(now))) trigger.focus({ preventScroll: true })
+    }
+  }, [trigger])
+  useEffect(() => {
+    if (leaving) return
+    const on = (e: KeyboardEvent) => {
+      const el = panel.current
+      if (!el) return
+      if (e.key === 'Escape') {
+        if (selectOpen()) return // closes its own list first
+        e.stopPropagation()
+        onClose()
+        return
+      }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        // the primary action: the last primary button of the footer (or one marked data-primary, as Delete for good)
+        // (with Shift: Create and add another, where a dialog has it)
+        const another = e.shiftKey ? el.querySelector<HTMLButtonElement>('.modal-foot [data-another]') : null
+        const primary = another ?? [...el.querySelectorAll<HTMLButtonElement>('.modal-foot .btn.primary, .modal-foot [data-primary]')].at(-1)
+        if (primary?.disabled) { e.preventDefault(); return }
+        if (primary) { e.preventDefault(); e.stopPropagation(); primary.click() }
+        return
+      }
+      if (e.key === 'Tab') {
+        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => !x.closest('[hidden], [inert]'))
+        if (!items.length) { e.preventDefault(); return }
+        const i = items.indexOf(document.activeElement as HTMLElement)
+        const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i === -1 || i === items.length - 1 ? 0 : i + 1)
+        if ((e.shiftKey && i <= 0) || (!e.shiftKey && (i === -1 || i === items.length - 1))) { e.preventDefault(); items[next].focus() }
+      }
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [onClose, leaving])
+  const out = leaving ? ' is-leaving' : ''
+  return (
+    <div ref={root} className={`modal-backdrop${backdrop ? ` ${backdrop}` : ''} backdrop-anim${out}`} inert={leaving || undefined}
+         onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+      <div ref={panel} tabIndex={-1} className={`${className} pop-anim${out}`} role="dialog" aria-modal="true" aria-label={label}>
+        {children}
+      </div>
+    </div>
+  )
+}

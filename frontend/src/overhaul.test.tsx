@@ -1,5 +1,8 @@
 // The v0.6 interface: routes and titles, the address-kept list view, the toolbar, the grouped list (keys,
 // folding, virtualisation), global search, shortcuts, the sidebar's source link, Levels and the brush ring.
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CharacterRow, LevelRow } from './api'
@@ -183,6 +186,40 @@ describe('global search', () => {
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(window.location.hash).toBe('#/library/guests?open=2')
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('is a dialog like the others: focus inside, Tab stays, Esc closes, the focus goes back', async () => {
+    mockFetch(() => ({}))
+    const { default: CommandSearch } = await import('./components/CommandSearch')
+    const { Presence } = await import('./components/Presence')
+    function Host() {
+      const [on, setOn] = useState(false)
+      return <><button type="button" onClick={() => setOn(true)}>Open search</button><Presence>{on && <CommandSearch onClose={() => setOn(false)} />}</Presence></>
+    }
+    await show(<Host />)
+    const opener = screen.getByRole('button', { name: 'Open search' })
+    opener.focus()
+    fireEvent.click(opener)
+    const box = screen.getByRole('combobox', { name: 'Search' })
+    expect(document.activeElement).toBe(box)
+    const panel = screen.getByRole('dialog', { name: 'Search' })
+    expect([panel.className, panel.parentElement!.className]).toEqual(['command pop-anim', 'modal-backdrop search-backdrop backdrop-anim'])
+    for (const shiftKey of [false, true]) {
+      expect(fireEvent.keyDown(box, { key: 'Tab', shiftKey })).toBe(false) // handled: it does not leave the dialog
+      expect(document.activeElement).toBe(box)
+    }
+    fireEvent.keyDown(box, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('only the shared frame makes a modal dialog', () => {
+    const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
+      const p = join(dir, n)
+      return statSync(p).isDirectory() ? files(p) : /\.tsx$/.test(n) && !/\.test\./.test(n) ? [p] : []
+    })
+    const own = files(join(process.cwd(), 'src')).filter((f) => /aria-modal=/.test(readFileSync(f, 'utf8')))
+    expect(own.map((f) => basename(f))).toEqual(['DialogFrame.tsx'])
   })
 })
 

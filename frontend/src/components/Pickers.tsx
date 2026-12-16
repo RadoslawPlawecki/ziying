@@ -5,8 +5,9 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { api, CATEGORIES, isHanzi, type Category, type Match } from '../api'
 import { useLabels, useSettings } from '../settings'
 import Icon from './Icon'
-import { Presence, usePopMotion } from './Presence'
-import Select, { selectOpen } from './Select'
+import { DialogFrame } from './DialogFrame'
+import { Presence } from './Presence'
+import Select from './Select'
 
 export type LookupType = 'guest' | 'place' | 'object'
 
@@ -32,8 +33,6 @@ function withGlyphs(text: string): ReactNode {
   return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="title-glyph" lang="zh-CN">{p}</span> : p))
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
 /** Every dialog of the app. Show it inside <Presence> ({open && <Modal …/>}) so it closes with its animation.
  *  - a header (the title, a close button), a body that scrolls on its own (at most 85vh in all), a footer
  *    (`footer`: secondary and destructive actions first, then a spacer, then Cancel and the primary action);
@@ -51,56 +50,6 @@ export function Modal({ title, heading, onClose, children, size = 'edit', classN
   /** the dialog says what is wrong under its fields itself, instead of the browser's bubbles */
   noValidate?: boolean
 }) {
-  const root = useRef<HTMLDivElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
-  const leaving = usePopMotion(root, panel)
-  // the control that opened it, for the focus to go back to
-  const [trigger] = useState(() => (typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null))
-  useEffect(() => {
-    const el = panel.current
-    if (el && !el.contains(document.activeElement)) {
-      const inBody = FOCUSABLE.split(', ').map((s) => `.modal-body ${s}`).join(', ')
-      const first = el.querySelector<HTMLElement>('[autofocus]') ?? el.querySelector<HTMLElement>(inBody) ?? el.querySelector<HTMLElement>(FOCUSABLE)
-      ;(first ?? el).focus({ preventScroll: true })
-    }
-    return () => {
-      // back to the opener, unless the focus has already been put somewhere on purpose
-      const now = document.activeElement
-      if (trigger?.isConnected && (!now || now === document.body || el?.contains(now))) trigger.focus({ preventScroll: true })
-    }
-  }, [trigger])
-  useEffect(() => {
-    if (leaving) return
-    const on = (e: KeyboardEvent) => {
-      const el = panel.current
-      if (!el) return
-      if (e.key === 'Escape') {
-        if (selectOpen()) return // closes its own list first
-        e.stopPropagation()
-        onClose()
-        return
-      }
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-        // the primary action: the last primary button of the footer (or one marked data-primary, as Delete for good)
-        // (with Shift: Create and add another, where a dialog has it)
-        const another = e.shiftKey ? el.querySelector<HTMLButtonElement>('.modal-foot [data-another]') : null
-        const primary = another ?? [...el.querySelectorAll<HTMLButtonElement>('.modal-foot .btn.primary, .modal-foot [data-primary]')].at(-1)
-        if (primary?.disabled) { e.preventDefault(); return }
-        if (primary) { e.preventDefault(); e.stopPropagation(); primary.click() }
-        return
-      }
-      if (e.key === 'Tab') {
-        const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => !x.closest('[hidden], [inert]'))
-        if (!items.length) { e.preventDefault(); return }
-        const i = items.indexOf(document.activeElement as HTMLElement)
-        const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : (i === -1 || i === items.length - 1 ? 0 : i + 1)
-        if ((e.shiftKey && i <= 0) || (!e.shiftKey && (i === -1 || i === items.length - 1))) { e.preventDefault(); items[next].focus() }
-      }
-    }
-    window.addEventListener('keydown', on, true)
-    return () => window.removeEventListener('keydown', on, true)
-  }, [onClose, leaving])
-  const out = leaving ? ' is-leaving' : ''
   const inner = (
     <>
       <div className="modal-body">{children}</div>
@@ -108,17 +57,15 @@ export function Modal({ title, heading, onClose, children, size = 'edit', classN
     </>
   )
   return (
-    <div ref={root} className={`modal-backdrop backdrop-anim${out}`} inert={leaving || undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <div ref={panel} tabIndex={-1} className={`modal modal-${size}${className ? ` ${className}` : ''} pop-anim${out}`} role="dialog" aria-modal="true" aria-label={title}>
-        <div className="modal-head">
-          <h2>{heading ?? withGlyphs(title)}</h2>
-          <button type="button" className="btn ghost icon-btn modal-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-        {onSubmit ? <form className="modal-form" onSubmit={onSubmit} noValidate={noValidate}>{inner}</form> : inner}
+    <DialogFrame label={title} onClose={onClose} className={`modal modal-${size}${className ? ` ${className}` : ''}`}>
+      <div className="modal-head">
+        <h2>{heading ?? withGlyphs(title)}</h2>
+        <button type="button" className="btn ghost icon-btn modal-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
+          <Icon name="close" size={16} />
+        </button>
       </div>
-    </div>
+      {onSubmit ? <form className="modal-form" onSubmit={onSubmit} noValidate={noValidate}>{inner}</form> : inner}
+    </DialogFrame>
   )
 }
 

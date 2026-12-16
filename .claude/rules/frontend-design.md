@@ -55,7 +55,8 @@ paths:
   - 720 px wide (`edit`) or 480 px (`confirm`)
   - footer order: secondary and destructive actions, a spacer, Cancel, the primary action. Create dialogs put
     Cancel first, then the spacer
-  - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener
+  - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener. All of
+    this is in `DialogFrame.tsx`, which the global search (`CommandSearch.tsx`) uses too; nothing else sets `aria-modal`
 - Select: `frontend/src/components/Select.tsx`, a themed listbox. No native select element (a test checks)
 - Field: `frontend/src/components/Field.tsx`
   - label, control, helper and error are 6 px apart; field groups 16 px apart on pages, fields 12 px apart in dialogs

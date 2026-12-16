@@ -45,7 +45,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `src/ziying/api.py`: every route; `src/ziying/cli.py`: every command
 - `src/ziying/resources.py`: what `setup` downloads; `src/ziying/licenses/`: licence texts
 - `frontend/src/pages/`: one file per page, routed in `frontend/src/App.tsx`
-- `frontend/src/components/`: shared parts. Dialog frame: `Modal` in `Pickers.tsx`; also `CreateDialog.tsx`,
+- `frontend/src/components/`: shared parts. Dialogs: `Modal` in `Pickers.tsx` on `DialogFrame.tsx`; `CreateDialog.tsx`,
   `ItemDialog.tsx`, `Select.tsx`, `Field.tsx`, `Toast.tsx`, `GroupedList.tsx`, `Peek.tsx`
 - `frontend/src/theme/`: colours (`themes.ts`), fonts (`fonts.ts`), background patterns (`patterns.ts`)
 - `frontend/src/format.ts`: every date, time and number shown
@@ -105,7 +105,7 @@ Playwright walkthrough, against a scratch app (never the user's):
   folder is missing, and skips the backup before a migration
 - New cards are ordered by the lesson position of characters of the item's own level only: a character of another
   level that uses the same guest, place or object must not move it (`ORDER_SQL` in `reviews.py`)
-- `Modal` and other code check `selectOpen()` before acting on Esc: the first Esc belongs to an open `Select`
+- `DialogFrame` and other code check `selectOpen()` before acting on Esc: the first Esc belongs to an open `Select`
 - `ItemDialog.tsx`, `App.tsx` and the pages form an import cycle: constants a page reads while loading go into a
   file of their own, as `frontend/src/components/dialogFields.ts` does
 - The dev server does not proxy `/resources`, so recordings and stroke data do not load there; check them in a build
