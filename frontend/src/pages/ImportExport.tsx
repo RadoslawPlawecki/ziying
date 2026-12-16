@@ -1,3 +1,4 @@
+import Select from '../components/Select'
 import { useEffect, useState } from 'react'
 import { api, peek } from '../api'
 import { formatBytes, formatDateTime } from '../format'
@@ -62,15 +63,8 @@ export default function ImportPage() {
       <div className="import-box">
         <input type="file" accept=".json,.csv" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setReport(null) }} />
         {isCsv && (
-          <select value={entity} onChange={(e) => setEntity(e.target.value)}>
-            <option value="">CSV holds… (guess from name)</option>
-            <option value="characters">characters</option>
-            <option value="guests">guests</option>
-            <option value="places">places</option>
-            <option value="spots">spots</option>
-            <option value="objects">objects</option>
-            <option value="words">words</option>
-          </select>
+          <Select label="What the CSV file holds" value={entity} onChange={setEntity}
+                  options={[['', 'CSV holds… (guess from name)'], ...['characters', 'guests', 'places', 'spots', 'objects', 'words'].map((x): [string, string] => [x, x])]} />
         )}
         <button className="btn" disabled={!file || busy} onClick={() => run(true)}>Preview</button>
         <button className="btn primary" disabled={!file || busy || !report || !report.dry_run || report.errors.length > 0} onClick={() => run(false)}>

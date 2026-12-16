@@ -1,11 +1,13 @@
 /* One form field everywhere in the app: the label (with "optional" beside it when it is), the control, then
    a helper line and an error, each 6 px apart; groups of fields are 16 px apart (index.css: .field). The label
    names the control (for/id) and the helper and the error describe it (aria-describedby), so neither is read
-   as part of its name. A control that is not a single input, select or textarea (a picker, a row of chips, an
+   as part of its name. A control that is not a single input, Select or textarea (a picker, a row of chips, an
    inline editor) names itself; pass controlId when the input sits deeper inside the children. */
 import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react'
 
-const NATIVE = new Set(['input', 'select', 'textarea'])
+const NATIVE = new Set(['input', 'textarea'])
+/** A native control, or a component that takes an id and aria-describedby like one (Select: isControl). */
+const isControl = (type: unknown) => (typeof type === 'string' ? NATIVE.has(type) : !!(type as { isControl?: boolean } | null)?.isControl)
 
 export default function Field({
   label, optional, hint, error, className, children, controlId, as,
@@ -27,7 +29,7 @@ export default function Field({
   const helpId = `${auto}-help`
   const errId = `${auto}-err`
   const described = [hint ? helpId : '', error ? errId : ''].filter(Boolean).join(' ') || undefined
-  const native = as !== 'div' && isValidElement(children) && typeof children.type === 'string' && NATIVE.has(children.type)
+  const native = as !== 'div' && isValidElement(children) && isControl(children.type)
   const child = children as ReactElement<{ id?: string; 'aria-describedby'?: string }>
   const id = native ? (child.props.id ?? `${auto}-control`) : controlId
   const control = native

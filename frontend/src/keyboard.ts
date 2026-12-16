@@ -4,7 +4,7 @@
 /** True when keys belong to what has focus: a field, an editable area or an open dialog. */
 export function typing(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null
-  if (el?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) return true
+  if (el?.closest?.('input, textarea, [role="combobox"], [contenteditable="true"], [contenteditable=""]')) return true
   return !!document.querySelector('[aria-modal="true"]')
 }
 
@@ -35,7 +35,9 @@ export function installShortcuts(h: ShortcutHandlers): () => void {
     if (mod || e.altKey || typing(e)) return
     if (pendingG && Date.now() - pendingG < 1500) {
       pendingG = 0
-      if (h.go(e.key.toLowerCase())) e.preventDefault()
+      // the letter after G belongs to the sequence even when it goes nowhere: no page's own letter key
+      // (N for New, P, E) acts on it
+      if (h.go(e.key.toLowerCase()) || /^[a-z]$/i.test(e.key)) e.preventDefault()
       return
     }
     pendingG = 0

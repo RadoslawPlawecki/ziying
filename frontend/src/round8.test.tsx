@@ -8,7 +8,6 @@ import { Modal } from './components/Pickers'
 import { Presence } from './components/Presence'
 import ToastHost, { showToast } from './components/Toast'
 import { cellsPerRow, cellsShown, UsedBySection, type UsedChar } from './components/UsedBy'
-import { mosaicCellSize, mosaicColumns } from './pages/Dashboard'
 import { toneFromPinyin } from './pinyinInput'
 import { tick } from './testUtils'
 
@@ -121,16 +120,6 @@ describe('Used by', () => {
   })
 })
 
-describe('round 9: the mosaic squares fill their column', () => {
-  it('the column without the labels (84 px) over the longest level, 3 px apart, between 10 and 24 px', () => {
-    expect(mosaicCellSize(660, 1, 8)).toBe(24)     // (660 - 84 - 21) / 8 = 69 → 24 at most
-    expect(mosaicCellSize(400, 1, 20)).toBe(12)    // (400 - 84 - 57) / 20 = 12.95 → 12
-    expect(mosaicCellSize(400, 1, 60)).toBe(10)    // too many: 10 at least, and the row wraps
-    expect(mosaicCellSize(1000, 2, 12)).toBe(24)
-    expect(mosaicCellSize(null, 1, 8)).toBe(10)
-  })
-})
-
 describe('toasts', () => {
   it('bottom right, at most three, the newest last; left-aligned parts: icon, title, line, action, close', async () => {
     render(<ToastHost ms={60_000} />)
@@ -162,16 +151,7 @@ describe('toasts', () => {
   })
 })
 
-describe('the mosaic and the tone', () => {
-  it('one mosaic column per 25 levels, fewer only when the tile is narrower than 360 px a column', () => {
-    expect(mosaicColumns(9, 1200)).toBe(1)
-    expect(mosaicColumns(100, 1600)).toBe(4)
-    expect(mosaicColumns(100, 800)).toBe(2)
-    expect(mosaicColumns(26, null)).toBe(2)
-    // the same before and after the sidebar folds (the width does not matter while it is wide enough)
-    expect(mosaicColumns(40, 1100)).toBe(mosaicColumns(40, 1280))
-  })
-
+describe('the tone', () => {
   it('the tone comes from the pinyin tone mark', () => {
     expect([toneFromPinyin('gān'), toneFromPinyin('hǎo'), toneFromPinyin('mǎ'), toneFromPinyin('lǜ'), toneFromPinyin('ma'), toneFromPinyin('hǎorén')])
       .toEqual([1, 3, 3, 4, null, null])

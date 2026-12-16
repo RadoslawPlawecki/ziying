@@ -1,8 +1,10 @@
+import Field from '../components/Field'
+import Select, { TONE_OPTIONS } from '../components/Select'
 import { useCallback, useEffect, useState } from 'react'
 import { PageSkeleton } from '../components/Skeleton'
 import { api, peek, type AttentionRow, type Category, type Match, type NeedsAttention } from '../api'
 import { toneName } from '../components/Details'
-import { CategorySelect, EntityPicker, ObjectTokens } from '../components/Pickers'
+import { CategorySelect, useCustomLabel, EntityPicker, ObjectTokens } from '../components/Pickers'
 import { useLabels } from '../settings'
 
 type Entity = 'guests' | 'places' | 'objects' | 'characters'
@@ -63,6 +65,7 @@ function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onD
   const has = (f: string) => row.fields.includes(f)
   const start = (k: string) => (row.values[k] == null ? '' : String(row.values[k]))
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(row.fields.map((f) => [f, start(f)])))
+  const custom = useCustomLabel()
   const [spotName, setSpotName] = useState('')
   const [guest, setGuest] = useState<Match | null>(null)
   const [place, setPlace] = useState<Match | null>(null)
@@ -80,7 +83,7 @@ function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onD
     if (has('initial')) fields.push(text('initial', 'Initial', { placeholder: 'f-' }))
     if (has('name')) fields.push(text('name', 'Name'))
     if (has('category')) fields.push(
-      <label key="category">Category<CategorySelect value={(v.category ?? '') as Category | ''} onChange={(c) => setV({ ...v, category: c })} /></label>)
+      <div key="category" className="stack-label"><Field label="Category"><CategorySelect value={(v.category ?? '') as Category | ''} onChange={(c) => setV({ ...v, category: c })} customLabel={custom.text} onCustomLabel={custom.setText} /></Field></div>)
   } else if (entity === 'places') {
     if (has('final')) fields.push(text('final', 'Final', { placeholder: '-ei' }))
     if (has('name')) fields.push(text('name', 'Name'))
@@ -92,10 +95,7 @@ function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onD
     if (has('pinyin')) fields.push(text('pinyin', 'Pinyin (with tone mark)', { placeholder: 'tǔ' }))
     if (has('tone')) fields.push(
       <label key="tone">Tone
-        <select value={v.tone ?? ''} onChange={(e) => setV({ ...v, tone: e.target.value })}>
-          <option value="">Choose…</option>
-          {[1, 2, 3, 4, 5].map((t) => <option key={t} value={t}>{t === 5 ? '5 (neutral)' : t}</option>)}
-        </select>
+        <Select value={v.tone ?? ''} onChange={(tone) => setV({ ...v, tone })} options={TONE_OPTIONS} />
       </label>)
     if (has('level')) fields.push(text('level', 'Level', { inputMode: 'numeric' }))
     if (has('guest')) fields.push(<div key="guest" className="stack-label">{L.t('guest')}<EntityPicker type="guest" value={guest} onChange={setGuest} level={start('level')} /></div>)
@@ -130,6 +130,7 @@ function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onD
         if (Object.keys(body).length) await api.put(`/api/content/characters/${row.id}`, body)
       } else {
         await api.put(`/api/content/${entity}/${row.id}`, Object.fromEntries(row.fields.map((f) => [f, v[f]])))
+        if (has('category')) await custom.save(v.category)
       }
       onDone()
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }

@@ -162,8 +162,9 @@ describe('review playback', () => {
     fireEvent.keyDown(pinyin, { key: 'Enter' }) // Enter in either field shows the answer
     const lines = await screen.findByLabelText('Your answer')
     const rows = [...lines.querySelectorAll('.tc-row')].map((r) => r.textContent)
-    expect(rows).toEqual(['KeywordSoilCorrect', 'PinyintǔCorrect']) // a match is a check (and "Correct" for screen readers)
-    expect(lines.querySelectorAll('.tc-ok svg')).toHaveLength(2)
+    expect(rows).toEqual(['You typed', 'KeywordSoilYou typed soil', 'PinyintǔYou typed tǔ']) // the heading row, then plain rows, never marked
+    expect(lines.querySelector('.tc-head')!.textContent).toBe('You typed')
+    expect(lines.querySelectorAll('svg')).toHaveLength(0)
     await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
     const body = posted.find((p) => p.url.endsWith('/answer'))!.body as Record<string, unknown>
     expect(body).toMatchObject({ rating: 3, typed_keyword: 'soil', typed_pinyin: 'tǔ' })
@@ -175,7 +176,7 @@ describe('review playback', () => {
     fireEvent.change(screen.getByLabelText('Pinyin'), { target: { value: 'tǔ' } })
     fireEvent.keyDown(window, { key: 'Enter' })
     const lines = await screen.findByLabelText('Your answer')
-    expect(lines.querySelector('.tc-row')!.textContent).toBe('KeywordSoilSkipped')
+    expect(lines.querySelectorAll('.tc-row')[1].textContent).toBe('KeywordSoilYou typed —')
   })
 
   it('builds the logged answer: two columns for two-field cards, typed_answer for the others', () => {
@@ -328,7 +329,7 @@ describe('word editor suggestions', () => {
     await wait()
     expect(pinyin()).toBe('rénkǒu')
     expect(meaning()).toBe('population; people')
-    expect(screen.getByRole('status').textContent).toContain('Filled in automatically: pinyin, meaning')
+    expect(screen.getByRole('status').textContent).toContain('Pinyin and meaning were filled in automatically. Check them before saving.')
     // another word: the earlier suggestions are cleared and nothing is chosen for it
     fireEvent.change(word, { target: { value: '干净' } })
     await wait()

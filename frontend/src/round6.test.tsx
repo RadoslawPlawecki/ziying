@@ -1,13 +1,15 @@
 // v0.6.1 round 6: the edit dialog in two columns, one peek panel for characters and words (kept mounted, its
 // neighbours loaded ahead), Review with nothing due (the page stays, a message says when), and the sidebar
 // footer as ordinary rows.
+import { LEVEL_AND_NOTES } from './components/dialogFields'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Character, Word } from './api'
 import { clearApiCache } from './api'
 import ItemDialog from './components/ItemDialog'
 import NothingToReviewHost, { nothingParts, nothingText, openReview } from './components/NothingToReview'
-import { PeekPanel, shortDate } from './components/Peek'
+import { PeekPanel } from './components/Peek'
+import { formatDue } from './format'
 import { SettingsProvider } from './settings'
 import { mockFetch, testSettings, tick } from './testUtils'
 
@@ -78,28 +80,25 @@ describe('the edit dialog', () => {
   const base = {
     entity: 'objects' as const, id: 1, title: 'object 口', keyText: '口', suspended: false, usedBy: 10, usedHref: '#/library/characters?object_id=1',
     onClose: () => {}, onSaved: () => {}, initial: { glyph: '口', meaning: 'Mouth', level: '', notes: '' },
-    fields: [
-      { key: 'glyph', label: 'Glyph', required: true }, { key: 'meaning', label: 'Meaning', required: true },
-      { key: 'level', label: 'Level', kind: 'level' as const, hint: 'From its characters: 1' }, { key: 'notes', label: 'Notes', kind: 'notes' as const },
-    ],
+    fields: [{ key: 'glyph', label: 'Glyph', required: true, narrow: true }, { key: 'meaning', label: 'Meaning', required: true }, ...LEVEL_AND_NOTES],
   }
 
-  it('with a visual: two columns, fields left, the visual right; the level hint beside the field; even buttons', async () => {
-    await show(<ItemDialog {...base} visual={<div className="the-visual" />} />)
-    expect(document.querySelector('.modal')!.className).toContain('dialog-two-col')
-    const [left, right] = document.querySelector('.item-dialog-body')!.children
-    expect([...left.querySelectorAll('.dialog-field > .field-label')].map((s) => s.textContent)).toEqual(['Glyph', 'Meaning', 'Level optional', 'Notes optional'])
-    expect(left.querySelector('.level-row .field-help')!.textContent).toBe('From its characters: 1')
-    expect(right.querySelector('.the-visual')).not.toBeNull()
+  it('with a visual: a third column beside the fields; an empty Level says Auto; even buttons', async () => {
+    await show(<ItemDialog {...base} visual={() => <div className="the-visual" />} />)
+    const grid = document.querySelector('.item-dialog-fields.has-visual')!
+    expect([...grid.querySelectorAll('.dialog-field > .field-label')].map((s) => s.textContent)).toEqual(['Glyph', 'Meaning', 'Level optional', 'Notes optional'])
+    const level = grid.querySelector('input.level-input')!
+    expect([level.getAttribute('placeholder'), level.getAttribute('title')]).toEqual(['Auto', 'Uses the lowest level of its characters'])
+    expect(grid.querySelector('.field-help')).toBeNull()
+    expect(grid.lastElementChild!.querySelector('.the-visual')).not.toBeNull()
     const buttons = [...document.querySelectorAll('.dialog-actions .btn')]
     expect(buttons.map((b) => b.textContent)).toEqual(['Suspend', 'Delete…', 'Cancel', 'Save'])
     expect(buttons.some((b) => b.classList.contains('small'))).toBe(false)
   })
 
-  it('without a visual: a single column', async () => {
+  it('without a visual: no third column', async () => {
     await show(<ItemDialog {...base} />)
-    expect(document.querySelector('.modal')!.className).not.toContain('dialog-two-col')
-    expect(document.querySelector('.item-dialog-body')).toBeNull()
+    expect(document.querySelector('.has-visual, .item-dialog-side')).toBeNull()
   })
 })
 
@@ -131,15 +130,17 @@ describe('the peek panel', () => {
     const onOpen = vi.fn()
     await show(<PeekPanel item={{ kind: 'character', id: 1 }} onOpen={onOpen} onClose={() => {}} />)
     const panel = document.querySelector('aside.peek')!
-    // the bar: the level as a chip on the left, Edit and Close on the right; the card has no level line
-    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Level 8Edit')
-    expect(panel.querySelector('.peek-bar > .level-chip')).not.toBeNull()
+    // the bar (v0.6.2): Edit first, Close last; the level as a label under the divider, above the card
+    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Edit') // v0.6.2: Edit on the left, Close on the right
+    expect(panel.querySelector('.peek-body > .peek-level-label')!.textContent).toBe('Level 8') // under the divider, above the card
+    expect(panel.querySelector('.peek-bar .level-chip')).toBeNull()
+    expect([...panel.querySelector('.peek-bar')!.children].map((c) => c.className.split(' ').pop())).toEqual(['peek-edit', 'spacer', 'peek-close'])
     expect(panel.querySelector('.peek-text')!.textContent).toBe('kw1pin1AudioReplay')
     expect(panel.querySelector('.peek-main')!.getAttribute('title')).toBe('kw1')
     expect([...panel.querySelectorAll('.peek-section > h3')].map((h) => h.textContent)).toEqual(['Memory', 'Status', 'Words'])
     expect(panel.querySelector('.memory-grid')).not.toBeNull()
     const rows = [...panel.querySelectorAll('.peek-table tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent))
-    expect(rows).toEqual([['Scene (read)', 'In review', shortDate('2026-12-20T03:00:00Z'), '6 days', '2.50'], ['Scene (write)', 'New', '', '', '']])
+    expect(rows).toEqual([['Scene (read)', 'In review', formatDue('2026-12-20T03:00:00Z'), '6 days'], ['Scene (write)', 'New', '', '']])
     const w = panel.querySelector<HTMLButtonElement>('.peek-rows .peek-row')!
     expect(w.textContent).toBe('入口rùkǒuentranceNew')
     fireEvent.click(w)
@@ -151,7 +152,8 @@ describe('the peek panel', () => {
     const onOpen = vi.fn()
     await show(<PeekPanel item={{ kind: 'word', id: 5 }} onOpen={onOpen} onClose={() => {}} />)
     const panel = document.querySelector('aside.peek')!
-    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Level 8Edit')
+    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Edit') // v0.6.2: Edit on the left, Close on the right
+    expect(panel.querySelector('.peek-body > .peek-level-label')!.textContent).toBe('Level 8') // under the divider, above the card
     expect(panel.querySelector('.peek-word-big')!.textContent).toBe('入口')
     expect(panel.querySelector('.peek-text')!.textContent).toBe('entrance; to importrùkǒu')
     expect([...panel.querySelectorAll('.peek-section > h3')].map((h) => h.textContent)).toEqual(['Characters', 'Status'])

@@ -1,3 +1,4 @@
+import Select from '../components/Select'
 import { useEffect, useState } from 'react'
 import Field from '../components/Field'
 import { PageSkeleton } from '../components/Skeleton'
@@ -115,9 +116,7 @@ export default function SettingsPage() {
         <p className="tiny muted">Labels change only what is shown; your data, the API and the file formats stay the same.</p>
         <div className="settings-list">
           <label>Preset
-            <select value={data.labels.preset} onChange={(e) => apply({ labels_preset: e.target.value })}>
-              {Object.entries(data.labels.preset_titles).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-            </select>
+            <Select value={data.labels.preset} onChange={(labels_preset) => apply({ labels_preset })} options={Object.entries(data.labels.preset_titles)} />
           </label>
         </div>
         <details className="labels-editor">
@@ -151,11 +150,8 @@ export default function SettingsPage() {
             </label>
           ))}
           <label>A {L.lc('word')} unlocks when its characters are…
-            <select value={general.word_unlock ?? 'introduced'} onChange={(e) => setGeneral({ ...general, word_unlock: e.target.value })}>
-              <option value="introduced">introduced (their {L.kind('scene_read')} card has been seen)</option>
-              <option value="review">in review (graduated from learning)</option>
-              <option value="mastered">mastered</option>
-            </select>
+            <Select value={String(general.word_unlock ?? 'introduced')} onChange={(word_unlock) => setGeneral({ ...general, word_unlock })}
+                    options={[['introduced', `introduced (their ${L.kind('scene_read')} card has been seen)`], ['review', 'in review (graduated from learning)'], ['mastered', 'mastered']]} />
           </label>
           {BOOLS.map(([k, label]) => (
             <label key={k} className="check">

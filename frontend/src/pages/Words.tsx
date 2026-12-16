@@ -3,18 +3,18 @@
 import Field from '../components/Field'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError, peek, type Word, type WordChip, type WordDictEntry, type WordPreview, type WordStatus } from '../api'
-import { refreshCounts } from '../App'
 import EmptyState from '../components/EmptyState'
 import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
-import Icon, { BackLink } from '../components/Icon'
+import { BackLink } from '../components/Icon'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
-import { AddField, useAddRow } from '../components/ListTools'
+import CreateDialog from '../components/CreateDialog'
+import { NewButton } from '../components/ListTools'
 import { compare, matches, useFoldState, useListView } from '../listState'
 import { showToast } from '../components/Toast'
-import { formatDate } from '../format'
+import { filledNote, formatDue } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
 import { focusRow, PeekPanel, type PeekItem } from '../components/Peek'
@@ -75,30 +75,11 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
     if (id != null) window.requestAnimationFrame(() => focusRow(`r:${id}`))
   }, [])
   const peekId = peeked?.kind === 'word' ? peeked.id : null
-  const add = useAddRow({ text: '', pinyin: '', meaning: '', level: '' }, {
-    toast: (w: Word) => `${L.t('word')} ${w.text} ${w.meaning} added`,
-    link: (w: Word) => ({ label: 'Open', href: `#/words/${w.id}` }),
-    undo: (w: Word) => api.del(`/api/content/words/${w.id}`),
-    onAdded: (w: Word) => { setView({ q: '', filters: {} }); setFocusKey(`r:${w.id}`); load(); refreshCounts() },
-    onUndone: () => { load(); refreshCounts() },
-  })
-  const create = () => add.submit((v) => api.post<Word>('/api/content/words', { ...v, text: v.text.trim(), level: v.level ? Number(v.level) : null }))
-  // like the word editor: a single dictionary entry fills pinyin and meaning, where they are empty or were filled before
-  const autoFilled = useRef<{ pinyin: string; meaning: string }>({ pinyin: '', meaning: '' })
-  useEffect(() => {
-    const text = add.values.text.trim()
-    if ([...text].length < 2) return
-    const t = window.setTimeout(() => {
-      api.get<{ available: boolean; entries: WordDictEntry[] }>(`/api/words/dictionary?text=${encodeURIComponent(text)}`).then((d) => {
-        if (d.entries.length !== 1) return
-        const e = d.entries[0]
-        if (!add.values.pinyin || add.values.pinyin === autoFilled.current.pinyin) add.set('pinyin', e.marked)
-        if (!add.values.meaning || add.values.meaning === autoFilled.current.meaning) add.set('meaning', e.short_gloss)
-        autoFilled.current = { pinyin: e.marked, meaning: e.short_gloss }
-      }).catch(() => {})
-    }, 250)
-    return () => window.clearTimeout(t)
-  }, [add.values.text]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [creating, setCreating] = useState(false)
+  const created = (x: Word, closing: boolean) => {
+    load()
+    if (closing) { setView({ q: '', filters: {} }); setFocusKey(`r:${x.id}`) }
+  }
 
   const fields: FilterField[] = useMemo(() => [
     levelField(rows ?? [], (w) => w.level),
@@ -113,7 +94,7 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
     && (!f.missing || (f.missing === 'yes') === w.chars.some((c) => c.missing))), [rows, view.q, f])
   const sorted = useMemo(() => {
     const key: Record<string, (w: Word) => unknown> = {
-      level: (w) => w.level * 100000 + (w.lesson_order ?? 99999), pinyin: (w) => w.pinyin, meaning: (w) => w.meaning,
+      level: (w) => w.level * 10000000 + w.id /* within a level: the order they were added in */, pinyin: (w) => w.pinyin, meaning: (w) => w.meaning,
       due: (w) => (w.card?.due_at && !w.locked ? w.card.due_at : null), status: (w) => STATUS_ORDER.indexOf(w.status),
     }
     const k = key[view.sort] ?? key.level
@@ -128,44 +109,30 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
   return (
     <div className="page">
       <LibraryHeader title={L.t('words')}
-        line={<>{L.t('words')} of two or more characters, one {L.kind('word_read')} card each; locked until every character in it has been introduced.</>}
-        primary={<a className="btn primary" href="#/words/new"><Icon name="plus" />New {L.lc('word')}</a>} />
+        line={<>{L.t('words')} of two or more characters, one {L.kind('word_read')} card each; locked until every character in it has been introduced.</>} />
       {err && <p className="error">{err}</p>}
-      {rows && rows.length > 0 && (
+      {rows && (
         <ListToolbar view={view} setView={setView} fields={fields}
           groups={[{ id: 'none', label: 'None' }, { id: 'level', label: 'Level' }, { id: 'status', label: 'Status' }]}
-          sorts={[{ id: 'level', label: 'Level and lesson order' }, { id: 'pinyin', label: 'Pinyin' }, { id: 'meaning', label: 'Meaning' }, { id: 'due', label: 'Due' }, { id: 'status', label: 'Status' }]}
+          sorts={[{ id: 'level', label: 'Level' }, { id: 'pinyin', label: 'Pinyin' }, { id: 'meaning', label: 'Meaning' }, { id: 'due', label: 'Due' }, { id: 'status', label: 'Status' }]}
           shown={shown.length} total={rows.length} noun={L.lc('word')} nouns={L.lc('words')} placeholder={`Search ${L.lc('word')}, pinyin or meaning…`}
-          onFold={(all) => fold.setAll(all ? groups.map((x) => x.key) : [])} allFolded={groups.every((x) => !fold.isOpen(x.key))} />
+          onFold={(all) => fold.setAll(all ? groups.map((x) => x.key) : [])} allFolded={groups.every((x) => !fold.isOpen(x.key))}
+          actions={<>
+            <NewButton label={`New ${L.lc('word')}`} onNew={() => setCreating(true)} />
+            <MoreMenu label={`More actions for ${L.lc('words')}`}>
+              <a role="menuitem" className="menu-item" href="#/words/new">New {L.lc('word')} with details…</a>
+            </MoreMenu>
+          </>} />
       )}
-      <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add a ${L.lc('word')}`}>
-        <AddField name="text" error={add.errors.text}>
-          <input ref={add.first} {...add.input('text', L.t('word'))} className="glyph" lang="zh-CN" placeholder={`${L.t('word')} (人口)`}
-                 onChange={(e) => add.set('text', e.target.value)} />
-        </AddField>
-        <AddField name="pinyin" error={add.errors.pinyin}>
-          <input {...add.input('pinyin', 'Pinyin')} placeholder="Pinyin (ren2kou3)" onChange={(e) => pinyinChange(e, (v) => add.set('pinyin', v))} />
-        </AddField>
-        <AddField name="meaning" error={add.errors.meaning}>
-          <input {...add.input('meaning', 'Meaning')} placeholder="Meaning" onChange={(e) => add.set('meaning', e.target.value)} />
-        </AddField>
-        <AddField name="level" error={add.errors.level} className="narrow">
-          <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
-        </AddField>
-        <button className="btn" disabled={add.busy || [...add.values.text.trim()].length < 2 || !add.values.pinyin.trim() || !add.values.meaning.trim() || !add.values.level}>
-          Add {L.lc('word')}
-        </button>
-        {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
-      </form>
       {!rows && !err && <ListSkeleton />}
-      {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('words')} yet`}><a href="#/words/new">Add the first one</a>, or import a words.csv.</EmptyState>}
+      {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('words')} yet`}>Add one with New {L.lc('word')}, or import a words.csv.</EmptyState>}
       {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('words')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
         <GroupedList label={L.t('words')} groups={groups} grouped={view.group !== 'none'} fold={fold}
           columns={[
             { key: 'word', width: '5.5rem', label: L.t('word') }, { key: 'meaning', width: 'minmax(8rem, 1.3fr)', label: 'Meaning' },
             { key: 'pinyin', width: 'minmax(6rem, 1fr)', label: 'Pinyin' }, { key: 'missing', width: '6rem', hideBelow: 760 },
-            { key: 'due', width: '9.5rem', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
+            { key: 'due', width: 'var(--col-due)', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
           ]} statusLabels={STATUS_ORDER.map((st) => statusLabel(st))} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(w) => w.id} onOpen={(w) => { lastRow.current = w.id; setPeeked({ kind: 'word', id: w.id }) }} onActive={onActive} selected={peekId} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
           renderRow={(w, show) => {
@@ -176,20 +143,32 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
                 <span className="cell-main">{w.meaning}</span>
                 <span className="cell-pinyin">{w.pinyin}</span>
                 {show('missing') && <span className="cell-num warn-text">{missing > 0 ? `${missing} missing` : ''}</span>}
-                <span className="cell-num">{w.card?.due_at && !w.locked ? formatDate(w.card.due_at) : ''}</span>
+                <span className="cell-due">{formatDue(w.card?.due_at && !w.locked ? w.card.due_at : null)}</span>
                 <span className="cell-status"><WordStatusPill w={w} /></span>
               </>
             )
           }} />
       )}
+      <Presence>{creating && (
+        <CreateDialog<Word> entity="words" noun={L.lc('word')} nameOf={(x) => x.text} validate={wordErrors}
+          empty={{ text: '', pinyin: '', meaning: '', level: '', notes: '' }}
+          fields={[
+            { key: 'text', label: L.t('word'), required: true, className: 'word-input', lang: 'zh-CN', after: (form) => <WordSuggestions {...form} /> },
+            { key: 'pinyin', label: 'Pinyin', required: true, kind: 'pinyin', placeholder: 'Tone marks or numbers (ren2kou3 → rénkǒu)' },
+            { key: 'meaning', label: 'Meaning', required: true },
+            { key: 'level', label: 'Level', required: true, kind: 'level' },
+            { key: 'notes', label: 'Notes', kind: 'notes' },
+          ]}
+          onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
+      )}</Presence>
       {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} listKind="word" />}
     </div>
   )
 }
 
 // ------------------------------------------------------------------------ editor
-interface WordForm { text: string; pinyin: string; meaning: string; level: string; order: string; notes: string }
-const EMPTY: WordForm = { text: '', pinyin: '', meaning: '', level: '', order: '', notes: '' }
+interface WordForm { text: string; pinyin: string; meaning: string; level: string; notes: string }
+const EMPTY: WordForm = { text: '', pinyin: '', meaning: '', level: '', notes: '' }
 const HANZI = /^[㐀-䶿一-鿿豈-﫿\u{20000}-\u{3134f}]+$/u
 /** Pinyin with at least one tone mark, or with tone numbers (stored as marks). */
 const hasTones = (p: string) => /[̀́̌̀̄]/.test(p.normalize('NFD')) || /[a-zü:]+[1-5]/i.test(p)
@@ -206,6 +185,91 @@ export function wordMissing(f: WordForm): string[] {
   if (!f.meaning.trim()) out.push('meaning')
   if (!f.level.trim()) out.push('level')
   return out
+}
+
+/** What is wrong with each field of a new word (an empty one is reported by the dialog itself). */
+export function wordErrors(v: Record<string, string>): Record<string, string> {
+  const text = v.text.replace(/\s+/g, '')
+  const out: Record<string, string> = {}
+  if (text && !HANZI.test(text)) out.text = 'Hanzi only'
+  else if (text && [...text].length < 2) out.text = 'At least 2 hanzi'
+  if (v.pinyin.trim() && !hasTones(v.pinyin)) out.pinyin = 'Add the tone marks (or tone numbers)'
+  return out
+}
+
+type Dict = { available: boolean; entries: WordDictEntry[] }
+
+/** The CC-CEDICT entries of the typed word: one, or several to choose from. */
+function DictBox({ text, dict, picked, onPick }: { text: string; dict: Dict; picked: number | null; onPick: (i: number, e: WordDictEntry) => void }) {
+  const L = useLabels()
+  return (
+    <div className="dict-box" aria-label="Dictionary suggestions">
+      {!dict.available && <p className="muted tiny">The dictionary has no {L.lc('words')} yet (reinstall CC-CEDICT in Settings → Resources). Type pinyin and meaning yourself.</p>}
+      {dict.available && dict.entries.length === 0 && <p className="muted tiny">No dictionary entry for {text}: type pinyin and meaning yourself.</p>}
+      {dict.entries.length > 0 && (
+        <>
+          <div className="muted tiny">
+            {dict.entries.length === 1
+              ? 'Dictionary (CC-CEDICT):'
+              : `${text} has ${dict.entries.length} dictionary entries (CC-CEDICT). Choose one to fill in the pinyin and meaning:`}
+          </div>
+          <ul className="dict-entries">
+            {dict.entries.map((e, i) => (
+              <li key={i}>
+                <button type="button" className={`btn small${picked === i ? ' primary' : ''}`} onClick={() => onPick(i, e)} aria-pressed={picked === i}>
+                  {e.marked}
+                </button>
+                {dict.entries.length > 1 && <span className="tiny muted">{picked === i ? 'Chosen' : ''}</span>}
+                <span className="muted">{e.gloss.split('/').join('; ')}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** New word: the dictionary's entries under the typed word. A single one fills the pinyin and meaning, where
+ *  they are empty or still hold an earlier suggestion; a click on an entry always sets its pinyin. */
+function WordSuggestions({ values, patch }: { values: Record<string, string>; patch: (p: Record<string, string>) => void }) {
+  const text = values.text.replace(/\s+/g, '')
+  const [dict, setDict] = useState<Dict | null>(null)
+  const [picked, setPicked] = useState<number | null>(null)
+  const [filled, setFilled] = useState<Record<string, string>>({}) // what was filled in here, by field
+  const latest = useRef({ values, filled })
+  latest.current = { values, filled }
+  const apply = (i: number | null, e: WordDictEntry | null, clicked: boolean) => {
+    const { values: v, filled: was } = latest.current
+    const free = (k: string) => !v[k].trim() || v[k] === was[k]
+    const next: Record<string, string> = {}
+    if (e ? clicked || free('pinyin') : !!was.pinyin && free('pinyin')) next.pinyin = e?.marked ?? ''
+    if (e ? free('meaning') && !!e.short_gloss : !!was.meaning && free('meaning')) next.meaning = e?.short_gloss ?? ''
+    setPicked(i)
+    setFilled(e ? { ...was, ...next } : {})
+    if (Object.keys(next).length) patch(next)
+  }
+  useEffect(() => {
+    setPicked(null)
+    if ([...text].length < 2 || !HANZI.test(text)) { setDict(null); return }
+    let gone = false
+    const t = window.setTimeout(() => {
+      api.get<Dict>(`/api/words/dictionary?text=${encodeURIComponent(text)}`).then((d) => {
+        if (gone) return
+        setDict(d)
+        if (d.entries.length === 1) apply(0, d.entries[0], false)
+        else apply(null, null, false) // suggestions for the previous word no longer fit
+      }).catch(() => {})
+    }, 150)
+    return () => { gone = true; window.clearTimeout(t) }
+  }, [text]) // eslint-disable-line react-hooks/exhaustive-deps
+  const auto = ['pinyin', 'meaning'].filter((k) => filled[k] && values[k] === filled[k])
+  return (
+    <>
+      {dict && text && <DictBox text={text} dict={dict} picked={picked} onPick={(i, e) => apply(i, e, true)} />}
+      {auto.length > 0 && <p className="auto-hint" role="status">{filledNote(auto)}</p>}
+    </>
+  )
 }
 
 export function WordEditor({ id }: { id: number | null }) {
@@ -233,7 +297,7 @@ export function WordEditor({ id }: { id: number | null }) {
     api.get<Word>(`/api/content/words/${id}`).then((x) => {
       setW(x)
       loadedText.current = x.text
-      setForm({ text: x.text, pinyin: x.pinyin, meaning: x.meaning, level: String(x.level), order: x.lesson_order != null ? String(x.lesson_order) : '', notes: x.notes ?? '' })
+      setForm({ text: x.text, pinyin: x.pinyin, meaning: x.meaning, level: String(x.level), notes: x.notes ?? '' })
     }).catch((e) => setErr(e.message))
   }, [id])
   useEffect(load, [load])
@@ -281,7 +345,7 @@ export function WordEditor({ id }: { id: number | null }) {
   const save = async (then: 'next' | 'close') => {
     if (missing.length || saving) return
     setSaving(true); setErr('')
-    const body = { text, pinyin: form.pinyin, meaning: form.meaning, level: Number(form.level), lesson_order: form.order ? Number(form.order) : null, notes: form.notes || null }
+    const body = { text, pinyin: form.pinyin, meaning: form.meaning, level: Number(form.level), notes: form.notes || null } // never lesson_order: a stored one stays as it is
     try {
       const saved = id === null ? await api.post<Word>('/api/content/words', body) : await api.put<Word>(`/api/content/words/${id}`, body)
       showToast({
@@ -315,8 +379,10 @@ export function WordEditor({ id }: { id: number | null }) {
 
   return (
     <div className="page narrow">
-      <BackLink href="#/library/words">{L.t('words')}</BackLink>
-      <h1>{id === null ? `New ${L.lc('word')}` : <>Edit <span className="hanzi-title" lang="zh-CN">{w?.text}</span></>}</h1>
+      <header className="edit-head">
+        <BackLink href="#/library/words">{L.t('words')}</BackLink>
+        <h1>{id === null ? `New ${L.lc('word')}` : <>Edit <span className="hanzi-title" lang="zh-CN">{w?.text}</span></>}</h1>
+      </header>
       {err && <p className="error">{err}</p>}
       <form className="form-section" onSubmit={(e) => { e.preventDefault(); save('close') }}>
         <div className="field-row word-row">
@@ -324,10 +390,7 @@ export function WordEditor({ id }: { id: number | null }) {
             <input ref={textInput} className="hanzi-input word-input" lang="zh-CN" value={form.text} onChange={set('text')} autoFocus={id === null} />
           </Field>
           <Field label="Level">
-            <input inputMode="numeric" className="narrow-input" value={form.level} onChange={(e) => setForm((f) => ({ ...f, level: e.target.value.replace(/\D/g, '') }))} />
-          </Field>
-          <Field label="Order in level" optional>
-            <input inputMode="numeric" className="narrow-input" value={form.order} onChange={(e) => setForm((f) => ({ ...f, order: e.target.value.replace(/\D/g, '') }))} />
+            <input inputMode="numeric" className="level-input" value={form.level} onChange={(e) => setForm((f) => ({ ...f, level: e.target.value.replace(/\D/g, '') }))} />
           </Field>
         </div>
         {duplicate && <p className="error">This {L.lc('word')} already exists: <a href={`#/words/${preview!.existing_id}`}>open it</a>.</p>}
@@ -342,36 +405,11 @@ export function WordEditor({ id }: { id: number | null }) {
           </div>
         )}
 
-        {dict && [...text].length >= 2 && (
-          <div className="dict-box" aria-label="Dictionary suggestions">
-            {!dict.available && <p className="muted tiny">The dictionary has no {L.lc('words')} yet (reinstall CC-CEDICT in Settings → Resources). Type pinyin and meaning yourself.</p>}
-            {dict.available && dict.entries.length === 0 && <p className="muted tiny">No dictionary entry for {text}: type pinyin and meaning yourself.</p>}
-            {dict.entries.length > 0 && (
-              <>
-                <div className="muted tiny">
-                  {dict.entries.length === 1
-                    ? 'Dictionary (CC-CEDICT):'
-                    : `${text} has ${dict.entries.length} dictionary entries (CC-CEDICT). Choose one to fill in the pinyin and meaning:`}
-                </div>
-                <ul className="dict-entries">
-                  {dict.entries.map((e, i) => (
-                    <li key={i}>
-                      <button type="button" className={`btn small${picked === i ? ' primary' : ''}`} onClick={() => apply(i, e, true)} aria-pressed={picked === i}>
-                        {e.marked}
-                      </button>
-                      {dict.entries.length > 1 && <span className="tiny muted">{picked === i ? 'Chosen' : ''}</span>}
-                      <span className="muted">{e.gloss.split('/').join('; ')}</span>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-          </div>
-        )}
+        {dict && [...text].length >= 2 && <DictBox text={text} dict={dict} picked={picked} onPick={(i, e) => apply(i, e, true)} />}
 
         {auto.length > 0 && (
           <p className="auto-hint" role="status">
-            Filled in automatically: {auto.join(', ')}. Check them and correct anything that is wrong.
+            {filledNote(auto)}
           </p>
         )}
         <div className="field-row word-meaning-row">

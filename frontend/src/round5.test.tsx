@@ -1,4 +1,4 @@
-// v0.6.1 round 5: the answer side (one row per field with the differences marked; guest, place and objects as
+// v0.6.1 round 5: the answer side (one row per field, never marked since v0.6.2; guest, place and objects as
 // three columns), the writing quiz's messages (wrong direction, not this stroke yet, wrong stroke) and the
 // suggestion naming direction mistakes.
 import { act, cleanup, render } from '@testing-library/react'
@@ -17,26 +17,18 @@ async function show(node: React.ReactNode) {
 }
 afterEach(cleanup)
 
-describe('the answer comparison', () => {
-  it('a difference: the correct answer with the gap underlined, then what was typed with the wrong letters marked', async () => {
-    await show(<dl><CompareRow label="Keyword" correct="white" typed="whie" /><CompareRow label="Pinyin" correct="míngrì" typed="mǐngrì" pinyin /></dl>)
+describe('the answer comparison (v0.6.2: never judged)', () => {
+  it('the correct answer, then what was typed as it was typed, with nothing marked', async () => {
+    await show(<dl><CompareRow label="Keyword" correct="white" typed="whie" /><CompareRow label="Pinyin" correct="míngrì" typed="mǐngrì" /></dl>)
     const [kw, py] = document.querySelectorAll('.tc-row')
-    expect(kw.className).toContain('tc-different')
-    expect(kw.querySelector('.tc-correct .d-missing')!.textContent).toBe('t')
-    expect(kw.querySelector('.tc-typed')!.textContent).toBe('You typed whie') // once, "You typed" for screen readers only
-    expect(kw.querySelector('.tc-typed .sr-only')!.textContent).toBe('You typed ')
-    expect(py.querySelector('.tc-correct .d-tone')!.textContent).toBe('í')
-    expect(py.querySelector('.tc-typed .d-tone')!.textContent).toBe('ǐ')
+    expect(kw.textContent).toBe('KeywordwhiteYou typed whie')
+    expect(py.textContent).toBe('PinyinmíngrìYou typed mǐngrì')
+    expect(document.querySelectorAll('.tc-row [class^="d-"], .tc-ok, svg')).toHaveLength(0)
   })
 
-  it('a wrong letter in the typed answer is in the Incorrect colour', async () => {
-    await show(<dl><CompareRow label="Keyword" correct="white" typed="whxte" /></dl>)
-    expect(document.querySelector('.tc-typed .d-wrong')!.textContent).toBe('x')
-  })
-
-  it('pinyin spaces never count', async () => {
-    await show(<dl><CompareRow label="Pinyin" correct="míng rì" typed="míngrì" pinyin /></dl>)
-    expect(document.querySelector('.tc-row')!.textContent).toBe('Pinyinmíng rìCorrect')
+  it('an identical answer is shown all the same; an empty one is a dash', async () => {
+    await show(<dl><CompareRow label="Keyword" correct="white" typed="white" /><CompareRow label="Pinyin" correct="bái" typed="  " /></dl>)
+    expect([...document.querySelectorAll('.tc-typed')].map((d) => d.textContent)).toEqual(['You typed white', 'You typed —'])
   })
 })
 

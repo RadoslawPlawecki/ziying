@@ -69,7 +69,7 @@ export function CharacterColumns({ ch }: { ch: Character }) {
             <div className="answer-col-main">{g.name || g.initial}</div>
             <div className="answer-col-sub muted">{[g.initial, g.category_label].filter(Boolean).join(', ')}</div>
           </>
-        ) : <div className="answer-col-sub muted">None</div>}
+        ) : <div className="answer-col-main"><span className="answer-col-sub muted">None</span></div>}
       </section>
       <section className="answer-col" aria-label={`${L.t('place')} and ${L.lc('spot')}`}>
         <h3 className="answer-col-label cat-place">{L.t('place')} and {L.lc('spot')}</h3>
@@ -78,7 +78,7 @@ export function CharacterColumns({ ch }: { ch: Character }) {
             <div className="answer-col-main">{ch.place.name || ch.place.final}</div>
             <div className="answer-col-sub muted">{[ch.place.final, spot].filter(Boolean).join(', ')}</div>
           </>
-        ) : <div className="answer-col-sub muted">None</div>}
+        ) : <div className="answer-col-main"><span className="answer-col-sub muted">None</span></div>}
       </section>
       <section className="answer-col" aria-label={L.t('objects')}>
         <h3 className="answer-col-label cat-object">{L.t('objects')}</h3>
@@ -86,7 +86,7 @@ export function CharacterColumns({ ch }: { ch: Character }) {
           <div key={o.id} className="answer-col-main answer-object">
             <span className="glyph" lang="zh-CN">{o.glyph}</span>{o.meaning || <i className="muted">no meaning</i>}
           </div>
-        )) : <div className="answer-col-sub muted">None</div>}
+        )) : <div className="answer-col-main"><span className="answer-col-sub muted">None</span></div>}
       </section>
     </div>
   )

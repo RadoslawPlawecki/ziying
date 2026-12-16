@@ -1,55 +1,101 @@
 /* The edit dialog of a guest or an object: their list rows are read-only, Enter or a click opens this.
    Save writes the changed fields; Suspend and Delete are here too, so the row stays quiet. 720 px wide:
-   the fields in a grid (a narrow field such as Glyph shares its row with the next one; Level has its hint
-   beside it), with a visual (an object's stroke order) in a 160 px column on the right, top-aligned with the
-   first row (above the fields below 760 px); below them, across the whole dialog, "Used by N characters". */
+   the fields in a grid, 80 px and the rest: a narrow field shares its row with the next one (Glyph and Meaning,
+   Level and Notes), with a visual (an object's stroke order) in a 200 px column on the right beside both rows
+   (under them below 760 px); below them, across the whole dialog, "Used by N characters". */
 import Field from './Field'
-import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api } from '../api'
 import { refreshCounts } from '../App'
+import { pinyinChange } from '../pinyinInput'
 import { DeleteDialog, SuspendButton, type ItemEntity } from './ItemActions'
 import { Modal } from './Pickers'
 import { UsedBySection, useUsedChars } from './UsedBy'
 
+export type DialogValues = Record<string, string>
+
 export interface DialogField {
   key: string; label: string
-  /** 'level' accepts digits only; empty = no own level */
-  kind?: 'text' | 'level' | 'notes'
+  /** 'level' accepts digits only; empty = no own level. 'pinyin' turns tone numbers into marks while typing */
+  kind?: 'text' | 'level' | 'notes' | 'pinyin'
   required?: boolean
-  render?: (value: string, set: (v: string) => void) => ReactNode
+  render?: (value: string, set: (v: string) => void, form: { values: DialogValues; patch: (p: Partial<DialogValues>) => void; invalid: boolean }) => ReactNode
+  /** shown right under the field, across the form (the dictionary's suggestions for a word) */
+  after?: (form: { values: DialogValues; patch: (p: Partial<DialogValues>) => void }) => ReactNode
   className?: string; lang?: string; placeholder?: string
   /** muted helper text under the field (beside it for a level) */
   hint?: string
-  /** 80 px wide, sharing its row with the next field (Glyph and Meaning, Initial and Name) */
+  /** 80 px wide, sharing its row with the next field (Glyph and Meaning, Initial and Name, Level and Notes) */
   narrow?: boolean
+  /** a tooltip on the field (what an empty Level means) */
+  tip?: string
+}
+
+
+/** The fields of the edit dialog (ItemDialog) and of New … (CreateDialog). `errors` has the message of each
+ *  wrong field; without it (editing) an empty required field is only marked. */
+export function DialogFields({ fields, values, patch, errors, visual }: {
+  fields: DialogField[]; values: DialogValues; patch: (p: Partial<DialogValues>) => void; errors?: Record<string, string>
+  /** the right column (an object's strokes) */
+  visual?: ReactNode
+}) {
+  const uid = useId()
+  return (
+    <div className={`item-dialog-fields${visual ? ' has-visual' : ''}`}>
+      {fields.map((f, i) => {
+        const value = values[f.key] ?? ''
+        const set = (v: string) => patch({ [f.key]: v })
+        const error = errors?.[f.key]
+        const invalid = errors ? !!error : !!f.required && !value.trim()
+        const input = f.render ? f.render(value, set, { values, patch, invalid })
+          : f.kind === 'notes'
+            ? <GrowingNotes id={`${uid}-${f.key}`} value={value} onChange={set} beside={!!fields[i - 1]?.narrow} />
+            : <input id={`${uid}-${f.key}`} value={value} className={`${f.className ?? ''}${f.kind === 'level' ? ' level-input' : ''}`.trim() || undefined}
+                     lang={f.lang} placeholder={f.placeholder} title={f.tip}
+                     inputMode={f.kind === 'level' ? 'numeric' : undefined} aria-invalid={invalid || undefined}
+                     onChange={(e) => (f.kind === 'pinyin' ? pinyinChange(e, set) : set(f.kind === 'level' ? e.target.value.replace(/\D/g, '') : e.target.value))} />
+        return (
+          // required fields are plain; only "optional" sits beside a label
+          <Fragment key={f.key}>
+            <Field label={f.label} optional={!f.required} className={`dialog-field field-${f.key}${f.narrow ? ' is-narrow' : ''}`} error={error}
+                   hint={f.hint} controlId={f.render ? undefined : `${uid}-${f.key}`}>
+              {input}
+            </Field>
+            {f.after?.({ values, patch })}
+          </Fragment>
+        )
+      })}
+      {visual && <aside className="item-dialog-side">{visual}</aside>}
+    </div>
+  )
 }
 
 export default function ItemDialog({
-  entity, id, title, heading, keyText, fields, initial, suspended, usedBy, usedHref, onClose, onSaved, children, visual,
-  onOpenCharacter,
+  entity, id, title, heading, keyText, fields, initial, suspended, usedBy, usedHref, onClose, onSaved, visual,
+  onOpenCharacter, afterSave,
 }: {
   entity: ItemEntity; id: number; title: string; keyText: string; fields: DialogField[]; initial: Record<string, string>
-  suspended: boolean; usedBy: number; usedHref: string; onClose: () => void; onSaved: () => void; children?: ReactNode
-  /** the right column (an object's stroke order and the characters that use it) */
-  visual?: ReactNode
+  suspended: boolean; usedBy: number; usedHref: string; onClose: () => void; onSaved: () => void
+  /** the right column (an object's stroke order), for what the form holds now */
+  visual?: (values: DialogValues) => ReactNode
+  /** saves what is not the item's own (the custom category's name), after the item */
+  afterSave?: (values: DialogValues) => Promise<void>
   /** the dialog's heading, when it needs more than "Edit {title}" in plain text (a glyph in the CJK fonts) */
   heading?: ReactNode
   /** a character of "Used by" was clicked: the page closes the dialog and opens its peek panel */
   onOpenCharacter?: (id: number) => void
 }) {
   const used = useUsedChars(entity, id)
-  const uid = useId()
-  const [values, setValues] = useState(initial)
+  const [values, setValues] = useState<DialogValues>(initial)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [deleting, setDeleting] = useState(false)
-  const set = (k: string) => (v: string) => setValues((x) => ({ ...x, [k]: v }))
   const changed = fields.filter((f) => (values[f.key] ?? '') !== (initial[f.key] ?? ''))
   const missing = fields.filter((f) => f.required && !(values[f.key] ?? '').trim())
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
-    if (!changed.length) { onClose(); return }
+    if (!changed.length && !afterSave) { onClose(); return }
     setBusy(true)
     setErr('')
     try {
@@ -58,7 +104,8 @@ export default function ItemDialog({
         const v = (values[f.key] ?? '').trim()
         body[f.key] = f.kind === 'level' ? (v ? Number(v) : null) : v || null
       }
-      await api.put(`/api/content/${entity}/${id}`, body)
+      if (changed.length) await api.put(`/api/content/${entity}/${id}`, body)
+      await afterSave?.(values)
       onSaved()
       refreshCounts()
       onClose()
@@ -76,32 +123,8 @@ export default function ItemDialog({
                     onDelete={async () => { await api.del(`/api/content/${entity}/${id}`); onSaved(); refreshCounts() }} />
     )
   }
-  const form = (
-    <div className="item-dialog-fields">
-      {fields.map((f) => {
-        const input = f.render ? f.render(values[f.key] ?? '', set(f.key))
-          : f.kind === 'notes'
-            ? <GrowingNotes id={`${uid}-${f.key}`} value={values[f.key] ?? ''} onChange={set(f.key)} />
-            : <input id={`${uid}-${f.key}`} value={values[f.key] ?? ''} className={`${f.className ?? ''}${f.kind === 'level' ? ' level-input' : ''}`.trim() || undefined}
-                     lang={f.lang} placeholder={f.placeholder}
-                     inputMode={f.kind === 'level' ? 'numeric' : undefined} aria-invalid={f.required && !(values[f.key] ?? '').trim() ? true : undefined}
-                     onChange={(e) => set(f.key)(f.kind === 'level' ? e.target.value.replace(/\D/g, '') : e.target.value)} />
-        return (
-          // required fields are plain; only "optional" sits beside a label. The level is short: its hint sits
-          // beside it on the same line; any other hint goes under its field
-          <Field key={f.key} label={f.label} optional={!f.required} className={`dialog-field field-${f.key}${f.narrow ? ' is-narrow' : ''}`}
-                 hint={f.kind === 'level' ? undefined : f.hint} controlId={f.render ? undefined : `${uid}-${f.key}`}>
-            {f.kind === 'level'
-              ? <span className="level-row">{input}{f.hint && <span className="field-help">{f.hint}</span>}</span>
-              : input}
-          </Field>
-        )
-      })}
-      {children}
-    </div>
-  )
   return (
-    <Modal title={`Edit ${title}`} heading={heading} onClose={onClose} className={visual ? 'dialog-two-col' : undefined}
+    <Modal title={`Edit ${title}`} heading={heading} onClose={onClose}
       onSubmit={save}
       footer={<>
         <SuspendButton entity={entity} id={id} suspended={suspended} onDone={() => { onSaved(); onClose() }} small />
@@ -111,9 +134,7 @@ export default function ItemDialog({
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={busy || missing.length > 0}>Save</button></>}>
       <div className="item-dialog">
-        {visual
-          ? <div className="item-dialog-body">{form}<aside className="item-dialog-side">{visual}</aside></div>
-          : form}
+        <DialogFields fields={fields} values={values} patch={(p) => setValues((x) => ({ ...x, ...p }) as DialogValues)} visual={visual?.(values)} />
         <UsedBySection data={used} total={usedBy} allHref={usedHref} onShowAll={onClose}
                        onOpen={(cid) => onOpenCharacter ? onOpenCharacter(cid) : (onClose(), location.assign(`#/characters/${cid}`))} />
         {err && <p className="error" role="alert">{err}</p>}
@@ -122,8 +143,9 @@ export default function ItemDialog({
   )
 }
 
-/** Notes: the remaining width, growing with the text from 3 up to 8 lines (then it scrolls). */
-function GrowingNotes({ id, value, onChange }: { id?: string; value: string; onChange: (v: string) => void }) {
+/** Notes, growing with its text, then scrolling: from 3 to 8 lines; beside a narrow field (Level), from that
+ *  field's height to 6 lines. */
+function GrowingNotes({ id, value, onChange, beside }: { id?: string; value: string; onChange: (v: string) => void; beside?: boolean }) {
   const ref = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
     const el = ref.current
@@ -131,10 +153,10 @@ function GrowingNotes({ id, value, onChange }: { id?: string; value: string; onC
     el.style.height = 'auto'
     const cs = getComputedStyle(el)
     const border = el.offsetHeight - el.clientHeight
-    const max = (parseFloat(cs.lineHeight) || 20) * 8 + parseFloat(cs.paddingTop || '0') + parseFloat(cs.paddingBottom || '0') + border
+    const max = (parseFloat(cs.lineHeight) || 20) * (beside ? 6 : 8) + parseFloat(cs.paddingTop || '0') + parseFloat(cs.paddingBottom || '0') + border
     const want = el.scrollHeight + border
     el.style.height = `${Math.min(want, max)}px`
     el.style.overflowY = want > max ? 'auto' : 'hidden'
-  }, [value])
-  return <textarea id={id} ref={ref} rows={3} className="notes-grow" value={value} onChange={(e) => onChange(e.target.value)} />
+  }, [value, beside])
+  return <textarea id={id} ref={ref} rows={beside ? 1 : 3} className={`notes-grow${beside ? ' is-beside' : ''}`} value={value} onChange={(e) => onChange(e.target.value)} />
 }

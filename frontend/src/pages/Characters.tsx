@@ -7,6 +7,8 @@ import GroupedList, { StatusChip, type Column, type ListGroup } from '../compone
 import Icon from '../components/Icon'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
+import { NewButton } from '../components/ListTools'
+import { MoreMenu } from '../components/ItemActions'
 import { Modal } from '../components/Pickers'
 import { formatNumber, plural } from '../format'
 import { compare, matches, useFoldState, useListView } from '../listState'
@@ -152,17 +154,21 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
   return (
     <div className="page">
       <LibraryHeader title="Characters"
-        line={<>Each character has two cards. {L.kind('scene_read')}: hanzi → keyword and pinyin. {L.kind('scene_write')}: keyword → hanzi.</>}
-        primary={<a className="btn primary" href="#/characters/new"><Icon name="plus" />New character</a>}
-        menu={<button type="button" role="menuitem" className="menu-item" onClick={() => setBulk(true)}>Generate missing audio and GIFs…</button>} />
+        line={<>Each character has two cards. {L.kind('scene_read')}: hanzi → keyword and pinyin. {L.kind('scene_write')}: keyword → hanzi.</>} />
       {err && <p className="error">{err}</p>}
-      {rows && rows.length > 0 && (
+      {rows && (
         <ListToolbar view={view} setView={setView} fields={fields}
           groups={[{ id: 'none', label: 'None' }, { id: 'level', label: 'Level' }, { id: 'guest', label: L.t('guest') }, { id: 'place', label: L.t('place') }, { id: 'status', label: 'Status' }]}
           sorts={[{ id: 'level', label: 'Level and lesson order' }, { id: 'pinyin', label: 'Pinyin' }, { id: 'keyword', label: 'Keyword' }, { id: 'hanzi', label: 'Hanzi' }, { id: 'status', label: 'Status' }, { id: 'misses', label: 'Misses, 30 days' }]}
           columns={COLUMNS} defaultCols={DEFAULT_COLS}
           shown={shown.length} total={rows.length} noun="character" nouns="characters" placeholder="Search hanzi, keyword or pinyin…"
-          onFold={(all) => fold.setAll(all ? groups.map((g) => g.key) : [])} allFolded={groups.every((g) => !fold.isOpen(g.key))} />
+          onFold={(all) => fold.setAll(all ? groups.map((g) => g.key) : [])} allFolded={groups.every((g) => !fold.isOpen(g.key))}
+          actions={<>
+            <NewButton label="New character" href="#/characters/new" />
+            <MoreMenu label="More actions for characters">
+              <button type="button" role="menuitem" className="menu-item" onClick={() => setBulk(true)}>Generate missing audio and GIFs…</button>
+            </MoreMenu>
+          </>} />
       )}
       {!rows && !err && <ListSkeleton />}
       {rows && rows.length === 0 && <EmptyState title="No characters yet">Add one with New character, or import a file in <a href="#/import">Import and backup</a>.</EmptyState>}

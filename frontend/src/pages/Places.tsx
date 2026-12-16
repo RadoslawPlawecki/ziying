@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Field from '../components/Field'
 import { api, peek, type CharRef, type Place } from '../api'
-import { navigate, refreshCounts, setLeaveGuard } from '../App'
+import { navigate, setLeaveGuard } from '../App'
 import { toneName } from '../components/Details'
 import EditCell from '../components/EditCell'
 import EmptyState from '../components/EmptyState'
 import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
-import Icon, { BackLink } from '../components/Icon'
-import { ITEM_STATUS, itemStatus, statusLabel } from '../components/ItemFilters'
+import { BackLink } from '../components/Icon'
+import { ITEM_STATUS, itemDue, itemStatus, statusLabel } from '../components/ItemFilters'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
-import { AddField, useAddRow } from '../components/ListTools'
+import CreateDialog from '../components/CreateDialog'
+import { LEVEL_AND_NOTES } from '../components/dialogFields'
+import { NewButton } from '../components/ListTools'
 import { compare, matches, useFoldState, useListView } from '../listState'
 import PatternSurface from '../components/PatternSurface'
 import { showToast } from '../components/Toast'
@@ -25,6 +27,8 @@ import { UsedByGrid } from '../components/UsedBy'
 const FILTER_KEYS = ['level', 'status', 'used', 'spots']
 const DEFAULTS = { group: 'level', sort: 'final' }
 
+const TONES = [1, 2, 3, 4, 5]
+
 export default function PlacesPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()
   const [rows, setRows] = useState<Place[] | null>(() => peek('/api/content/places'))
@@ -34,15 +38,11 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Place[]>('/api/content/places').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
-  // the new place stays in the list (focused); its spots are named on its page, linked from the toast
-  const add = useAddRow({ final: '', name: '', level: '' }, {
-    toast: (p: Place) => `${L.t('place')} ${p.final} ${p.name ?? ''} added`.trim(),
-    link: (p: Place) => ({ label: 'Open', href: `#/places/${p.id}` }),
-    undo: (p: Place) => api.del(`/api/content/places/${p.id}`),
-    onAdded: (p: Place) => { setView({ q: '', filters: {} }); setFocusKey(`r:${p.id}`); load(); refreshCounts() },
-    onUndone: () => { load(); refreshCounts() },
-  })
-  const create = () => add.submit((v) => api.post<Place>('/api/content/places', { ...v, level: v.level ? Number(v.level) : null }))
+  const [creating, setCreating] = useState(false)
+  const created = (x: Place, closing: boolean) => {
+    load()
+    if (closing) { setView({ q: '', filters: {} }); setFocusKey(`r:${x.id}`) }
+  }
 
   const fields: FilterField[] = useMemo(() => [
     levelField(rows ?? [], (p) => p.level_effective),
@@ -67,51 +67,41 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
   const groups: ListGroup<Place>[] = useMemo(() => (view.group === 'level'
     ? groupRows(sorted, (p) => String(p.level_effective ?? 'none'), (k) => (k === 'none' ? 'No level yet' : `Level ${k}`), levelOrder('asc'))
     : [{ key: 'all', label: '', count: sorted.length, rows: sorted }]), [sorted, view.group])
-
   return (
     <div className="page">
       <LibraryHeader title={L.t('places')}
-        line={<>One {L.lc('place')} per pinyin final, with five {L.lc('spots')} inside, one per tone. A character’s {L.lc('spot')} comes from its {L.lc('place')} and tone.</>}
-        primary={<button type="button" className="btn primary" onClick={() => add.first.current?.focus()}><Icon name="plus" />New {L.lc('place')}</button>} />
+        line={<>One {L.lc('place')} per pinyin final, with five {L.lc('spots')} inside, one per tone. A character’s {L.lc('spot')} comes from its {L.lc('place')} and tone.</>} />
       {err && <p className="error">{err}</p>}
-      {rows && rows.length > 0 && (
+      {rows && (
         <ListToolbar view={view} setView={setView} fields={fields}
           groups={[{ id: 'none', label: 'None' }, { id: 'level', label: 'Level' }]}
           sorts={[{ id: 'final', label: 'Final' }, { id: 'name', label: 'Name' }, { id: 'level', label: 'Level' }, { id: 'used', label: 'Used by' }]}
           shown={shown.length} total={rows.length} noun={L.lc('place')} nouns={L.lc('places')} placeholder={`Search final, name, notes or ${L.lc('spot')} names…`}
-          onFold={(all) => fold.setAll(all ? groups.map((x) => x.key) : [])} allFolded={groups.every((x) => !fold.isOpen(x.key))} />
+          onFold={(all) => fold.setAll(all ? groups.map((x) => x.key) : [])} allFolded={groups.every((x) => !fold.isOpen(x.key))}
+          actions={<>
+            <NewButton label={`New ${L.lc('place')}`} onNew={() => setCreating(true)} />
+          </>} />
       )}
-      <form className="add-row" onSubmit={(e) => { e.preventDefault(); create() }} aria-label={`Add a ${L.lc('place')}`}>
-        <AddField name="final" error={add.errors.final}>
-          <input ref={add.first} {...add.input('final', 'Final')} placeholder="Final (-ei)" onChange={(e) => add.set('final', e.target.value)} />
-        </AddField>
-        <AddField name="name" error={add.errors.name}>
-          <input {...add.input('name', 'Name')} placeholder="Name" onChange={(e) => add.set('name', e.target.value)} />
-        </AddField>
-        <AddField name="level" error={add.errors.level} className="narrow">
-          <input {...add.input('level', 'Level')} inputMode="numeric" placeholder="Level" onChange={(e) => add.set('level', e.target.value.replace(/\D/g, ''))} />
-        </AddField>
-        <button className="btn" disabled={add.busy || !add.values.final.trim() || !add.values.name.trim()}>Add {L.lc('place')}</button>
-        {add.errors.form && <p className="error add-form-error" role="alert">{add.errors.form}</p>}
-      </form>
       {!rows && !err && <ListSkeleton />}
-      {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('places')} yet`}>Add one above, or import them in <a href="#/import">Import and backup</a>.</EmptyState>}
+      {rows && rows.length === 0 && <EmptyState title={`No ${L.lc('places')} yet`}>Add one with New {L.lc('place')}, or import them in <a href="#/import">Import and backup</a>.</EmptyState>}
       {rows && rows.length > 0 && shown.length === 0 && <NoResults noun={L.lc('places')} onClear={() => setView({ q: '', filters: {} })} />}
       {shown.length > 0 && (
         <GroupedList label={L.t('places')} groups={groups} grouped={view.group !== 'none'} fold={fold}
           columns={[
             { key: 'final', width: '3.5rem', label: 'Final' }, { key: 'name', width: 'minmax(7rem, 1fr)', label: 'Name' },
-            ...[1, 2, 3, 4, 5].map((t) => ({ key: `spot${t}`, width: '7rem', label: `${L.t('spot')} ${t}` })),
-            { key: 'status', width: 'var(--col-status)', label: 'Status' },
+            // five equal, narrower spot columns (a long name is cut short, the whole of it in the tooltip); in a
+            // narrow list spots 4 and 5 go first
+            ...[1, 2, 3, 4, 5].map((t) => ({ key: `spot${t}`, width: 'minmax(3.5rem, 1fr)', label: `${L.t('spot')} ${t}`, hideBelow: t >= 4 ? 820 : undefined })),
+            { key: 'due', width: 'var(--col-due)', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
           ]} statusLabels={ITEM_STATUS.map(([, l]) => l)} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(p) => p.id} href={(p) => `/places/${p.id}`} rowClass={(p) => (p.card_suspended ? 'is-suspended' : undefined)}
-          renderRow={(p) => {
+          renderRow={(p, show) => {
             const st = itemStatus(p)
             return (
               <>
                 <span className="cell-key k-place">{p.final}</span>
                 <span className="cell-main">{p.name ?? <span className="muted">no name yet</span>}</span>
-                {[1, 2, 3, 4, 5].map((tone) => {
+                {[1, 2, 3, 4, 5].filter((tone) => show(`spot${tone}`)).map((tone) => {
                   // five equal columns, one per tone: a long name is cut short (full name in the tooltip), an empty spot is "—"
                   const s = p.spots.find((x) => x.tone === tone)
                   const name = s?.name ?? null
@@ -123,11 +113,33 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
                     </span>
                   )
                 })}
+                <span className="cell-due">{itemDue(p)}</span>
                 <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
               </>
             )
           }} />
       )}
+      <Presence>{creating && (
+        <CreateDialog<Place> entity="places" noun={L.lc('place')} nameOf={(x) => x.final}
+          empty={{ final: '', name: '', ...Object.fromEntries(TONES.map((t) => [`spot${t}`, ''])), level: '', notes: '' }}
+          fields={[
+            { key: 'final', label: 'Final', required: true, narrow: true },
+            { key: 'name', label: 'Name', required: true },
+            { key: 'spots', label: L.t('spots'), hint: 'One per tone (5 is the neutral tone).', render: (_v, _set, { values, patch }) => (
+              <div className="spot-inputs" role="group" aria-label={L.t('spots')}>
+                {TONES.map((t) => (
+                  <span key={t}>
+                    <span className="tone-no" aria-hidden="true">{t}</span>
+                    <input aria-label={`${L.t('spot')} ${t}`} value={values[`spot${t}`]} onChange={(e) => patch({ [`spot${t}`]: e.target.value })} />
+                  </span>
+                ))}
+              </div>
+            ) },
+            ...LEVEL_AND_NOTES,
+          ]}
+          toBody={(v) => ({ spots: TONES.map((t) => ({ tone: t, name: v[`spot${t}`].trim() || null })) })}
+          onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
+      )}</Presence>
     </div>
   )
 }

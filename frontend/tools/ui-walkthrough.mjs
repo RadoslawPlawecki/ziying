@@ -568,7 +568,7 @@ async function popovers(browser) {
       const rows = await page.evaluate(() => {
         const p = document.querySelector('.display-pop')
         const sort = p.querySelector('.pop-sort')
-        const [sel, dir] = [sort.querySelector('select'), sort.querySelector('.pop-dir')].map((e) => e.getBoundingClientRect())
+        const [sel, dir] = [sort.querySelector('.select-btn'), sort.querySelector('.pop-dir')].map((e) => e.getBoundingClientRect())
         return { labels: [...p.querySelectorAll('.pop-label')].map((l) => Math.round(l.getBoundingClientRect().height)), sortLine: Math.abs(sel.top + sel.height / 2 - (dir.top + dir.height / 2)) < 0.5, dir: [dir.width, dir.height], pad: getComputedStyle(p).padding }
       })
       step('Display: 32 px rows, the sort select and its 32 × 32 direction button on one line, 12 px padding',
@@ -769,12 +769,15 @@ async function bigDashboard(browser) {
     const m = await page.evaluate(() => {
       const tile = document.querySelector('.t-wall')
       const sc = document.querySelector('.mosaic-scroll')
+      const now = document.querySelector('.mosaic-level.is-now')
+      const sr = sc.getBoundingClientRect(), nr = now?.getBoundingClientRect()
       return { tile: Math.round(tile.getBoundingClientRect().height), squares: document.querySelectorAll('.mq').length,
-        levels: document.querySelectorAll('.mosaic-level').length, scroll: sc ? [sc.clientHeight, sc.scrollHeight] : null }
+        levels: document.querySelectorAll('.mosaic-level').length, scroll: [sc.clientHeight, sc.scrollHeight, Math.round(sc.scrollTop)],
+        scrolls: sc.classList.contains('scrolls'), now: now?.dataset.level, nowInView: !!nr && nr.top >= sr.top - 1 && nr.bottom <= sr.bottom + 1 }
     })
     if (name === 'xuan-paper') {
-      step('100 levels × 40 characters: every square drawn, the Characters tile at most 700 px high, the mosaic scrolls',
-        m.tile <= 700 && m.squares >= 4000 && m.levels === 100 && m.scroll && m.scroll[1] > m.scroll[0], JSON.stringify(m))
+      step('100 levels × 40 characters: every cell drawn, the Characters tile at most 520 px high, the mosaic scrolls inside, the level in progress in view',
+        m.tile <= 520 && m.squares >= 4000 && m.levels === 100 && m.scrolls && m.scroll[1] > m.scroll[0] && m.scroll[0] <= 400 && m.nowInView, JSON.stringify(m))
       await mosaicCheck(page, 'the mosaic with 100 levels')
     }
     const f = join(out, `${name}-dashboard-100-levels.png`)
@@ -809,32 +812,114 @@ async function round5(browser) {
   await page.fill('input[aria-label="Pinyin"]', 'ta3') // tǎ: a wrong tone
   await page.keyboard.press('Enter')
   await page.waitForSelector('.typed-compare')
-  const wrong = await page.evaluate(() => [...document.querySelectorAll('.tc-row')].map((r) => ({
-    cls: r.className, missing: r.querySelector('.tc-correct .d-missing')?.textContent ?? null,
-    tone: r.querySelector('.tc-typed .d-tone')?.textContent ?? null, typed: r.querySelector('.tc-typed')?.textContent ?? null,
-  })))
-  step('Review: a wrong answer shows the correct one with the gap underlined and the typed one with the wrong tone marked',
-    wrong.length === 2 && wrong[0].missing === 'e' && wrong[0].typed === 'You typed H' && wrong[1].tone === 'ǎ', `${hanzi}: ${JSON.stringify(wrong)}`)
+  // v0.6.2: never judged: the correct answer, then what was typed, plain; nothing in the Incorrect colour
+  const incorrectFree = () => page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--rate-1)'
+    document.body.append(probe)
+    const red = getComputedStyle(probe).color
+    probe.remove()
+    const els = [...document.querySelectorAll('.typed-compare, .typed-compare *')]
+    return els.filter((e) => { const cs = getComputedStyle(e); return cs.color === red || cs.textDecorationColor === red || cs.backgroundColor === red }).length
+  })
+  const wrong = await page.evaluate(() => ({
+    head: document.querySelector('.typed-compare .tc-head')?.textContent,
+    rows: [...document.querySelectorAll('.tc-row:not(.tc-head)')].map((r) => r.textContent),
+    marks: document.querySelectorAll('.typed-compare [class^="d-"], .typed-compare svg').length,
+  }))
+  // 9. the spacing: three equal blocks over the divider's width with shared baselines; "You typed" 40 px after the
+  // column of the correct answers, which fits the longest (120 px at least)
+  const answer = await page.evaluate(() => {
+    const r1 = (n) => Math.round(n * 10) / 10
+    const text = (el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect() }
+    const baseline = (el) => {
+      const p = document.createElement('span'); p.style.cssText = 'display:inline-block;width:0;height:0'
+      el.append(p); const y = p.getBoundingClientRect().bottom; p.remove(); return r1(y)
+    }
+    const cols = [...document.querySelectorAll('.answer-col')], boxes = cols.map((c) => c.getBoundingClientRect())
+    const divider = document.querySelector('.card-answer').getBoundingClientRect()
+    const typedGap = () => {
+      const typed = text(document.querySelector('.tc-row:not(.tc-head) .tc-typed')).left
+      const widest = Math.max(...[...document.querySelectorAll('.tc-correct')].map((e) => text(e).right))
+      const column = document.querySelector('.tc-correct').getBoundingClientRect()
+      return { column: r1(typed - column.right), text: r1(typed - widest), width: r1(column.width) }
+    }
+    const rows = [...document.querySelectorAll('.tc-row:not(.tc-head)')].map((r) => r.querySelector('dt').getBoundingClientRect())
+    const out = {
+      widths: boxes.map((b) => r1(b.width)), gaps: [r1(boxes[1].left - boxes[0].right), r1(boxes[2].left - boxes[1].right)],
+      ends: [r1(boxes[0].left - divider.left), r1(divider.right - boxes[2].right)],
+      labels: cols.map((c) => baseline(c.querySelector('.answer-col-label'))),
+      values: cols.map((c) => baseline(c.querySelector('.answer-col-main .glyph') ?? c.querySelector('.answer-col-main'))),
+      objects: cols[2].querySelectorAll('.glyph').length,
+      correctLeft: r1(document.querySelector('.tc-correct').getBoundingClientRect().left - document.querySelector('.typed-compare').getBoundingClientRect().left),
+      headLeft: r1(text(document.querySelector('.tc-col')).left - text(document.querySelector('.tc-row:not(.tc-head) .tc-typed')).left), gap: typedGap(), rows: rows.length,
+    }
+    const c = document.querySelector('.tc-correct'), was = c.textContent
+    c.textContent = 'A much longer keyword than most'
+    out.longGap = typedGap(); c.textContent = was
+    return out
+  })
+  const near = (xs, d = 1) => spread(xs) <= d
+  step('Review answer (v0.6.2): guest, place and objects in three equal blocks, 32 px apart, over the divider\'s width; labels on one baseline, first values on one baseline; "You typed" 40 px after the correct answers (a column of 120 px at least, as wide as the longest), its heading on its left edge',
+    answer.widths.length === 3 && near(answer.widths) && answer.gaps.every((g) => Math.abs(g - 32) <= 0.5) && answer.ends.every((e) => Math.abs(e) <= 0.5) && answer.objects > 0 &&
+    near(answer.labels, 0.5) && near(answer.values, 0.5) && answer.correctLeft === 160 && Math.abs(answer.headLeft) <= 1 &&
+    Math.abs(answer.gap.column - 40) <= 1 && answer.gap.width === 120 && Math.abs(answer.longGap.text - 40) <= 1, JSON.stringify(answer))
+  const red1 = await incorrectFree()
+  step('Review: a wrong answer shows the correct one, then what was typed, plain under one "You typed" heading; nothing in the Incorrect colour',
+    wrong.head === 'You typed' && wrong.rows.length === 2 && wrong.rows[0].endsWith('You typed H') && wrong.rows[1].endsWith('You typed tǎ') &&
+    wrong.marks === 0 && red1 === 0, `${hanzi}: ${JSON.stringify(wrong)}; Incorrect-coloured ${red1}`)
   await page.keyboard.press('1')
   await page.waitForSelector('input[aria-label="Keyword"]')
   await page.fill('input[aria-label="Keyword"]', ` ${keyword.toLowerCase()} `)
   await page.fill('input[aria-label="Pinyin"]', pinyin)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.typed-compare')
-  const right = await page.evaluate(() => [...document.querySelectorAll('.tc-row')].map((r) => r.className.includes('tc-correct') && !!r.querySelector('.tc-ok svg')))
-  step('Review: the same card answered right shows two checks', right.length === 2 && right.every(Boolean), JSON.stringify(right))
+  const right = await page.evaluate(() => ({ rows: [...document.querySelectorAll('.tc-row:not(.tc-head) .tc-typed')].map((d) => d.textContent),
+    marks: document.querySelectorAll('.typed-compare svg, .typed-compare [class^="d-"]').length }))
+  const red2 = await incorrectFree()
+  step('Review: the same card answered right shows what was typed all the same, no checks, nothing in the Incorrect colour',
+    right.rows.length === 2 && right.rows.every((t) => t.startsWith('You typed ') && t.length > 10) && right.marks === 0 && red2 === 0, JSON.stringify(right))
+  // the disabled Too easy: its interval as on the other three (same font, same baseline within 1 px), greyed out; the
+  // reason is only in the tooltip (mouse or keyboard focus) until key 4
+  const lines = await page.evaluate(() => [...document.querySelectorAll('.rating-buttons .rate .rate-interval')].map((l) => {
+    const r = l.getBoundingClientRect(); const cs = getComputedStyle(l)
+    return { top: Math.round(r.top * 10) / 10, bottom: Math.round(r.bottom * 10) / 10, font: `${cs.fontSize} ${cs.fontWeight} ${cs.lineHeight}`, text: l.textContent }
+  }))
+  step('the rating buttons: all four show their interval, also the disabled one, on one baseline (±1 px) in one font',
+    lines.length === 4 && lines.every((l) => /^(\d+|an?) \w+$/.test(l.text)) && Math.max(...lines.map((l) => l.bottom)) - Math.min(...lines.map((l) => l.bottom)) <= 1 &&
+    Math.max(...lines.map((l) => l.top)) - Math.min(...lines.map((l) => l.top)) <= 1 && new Set(lines.map((l) => l.font)).size === 1, JSON.stringify(lines))
+  const offState = () => page.evaluate(() => {
+    const b = document.querySelector('.rate-4'); const cs = getComputedStyle(b); const tip = document.querySelector('.float-tip')
+    return { tip: tip?.textContent ?? null, tipOver: tip ? tip.getBoundingClientRect().bottom - b.getBoundingClientRect().top : null,
+      described: document.getElementById(b.getAttribute('aria-describedby'))?.textContent, opacity: cs.opacity, filter: cs.filter,
+      visible: /not (available )?after|isn't available/i.test(document.querySelector('.rating-panel').innerText.replace(tip?.textContent ?? '\0', '')) }
+  })
+  const why = 'Not available after Incorrect on this card in this session'
+  await page.mouse.move(5, 5)
+  const idle = await offState()
+  await page.hover('.rate-4')
+  const hovered = await offState()
+  await page.mouse.move(5, 5)
+  const left = await offState()
+  await page.focus('.rate-3')
+  await page.keyboard.press('Tab')
+  const focused = await offState()
+  step('Too easy after Incorrect: greyed out, no reason in sight; the tooltip says it under the mouse and on keyboard focus, above the button',
+    idle.tip === null && !idle.visible && idle.described === why && [idle, hovered].every((s) => s.opacity === '0.45' && s.filter === 'grayscale(1)') &&
+    hovered.tip === why && hovered.tipOver <= 0 && !hovered.visible && left.tip === null && focused.tip === why && !focused.visible,
+    JSON.stringify({ idle, hovered, left, focused }))
   const before = answers.length
   await page.keyboard.press('4')
   await pause(40)
   const refused = await page.evaluate(() => {
     const b = document.querySelector('.rate-4')
-    return { cls: b.className, disabled: b.getAttribute('aria-disabled'), text: b.textContent, line: document.querySelector('.rate-refusal')?.textContent,
+    return { cls: b.className, disabled: b.getAttribute('aria-disabled'), text: b.textContent, line: document.querySelector('.rate-refusal')?.textContent, tip: document.querySelectorAll('.float-tip').length,
       live: document.querySelector('.rate-refusal')?.getAttribute('aria-live'), anim: getComputedStyle(b).animationName,
       order: [...document.querySelectorAll('.rating-buttons .rate')].map((x) => x.className.match(/rate-(\d)/)[1]).join('') }
   })
   await pause(300)
-  step('Too easy after Incorrect: its reason in place of the interval; key 4 shakes it and says why; nothing is saved',
-    refused.disabled === 'true' && refused.cls.includes('is-shaking') && refused.anim.startsWith('rate-shake') && refused.text.includes('Not after Incorrect') &&
+  step('Too easy after Incorrect: key 4 shakes it and says why above the buttons, without the tooltip; nothing is saved',
+    refused.disabled === 'true' && refused.cls.includes('is-shaking') && refused.anim.startsWith('rate-shake') && /^Too easy\d+ \w+4$/.test(refused.text) && refused.tip === 0 &&
     refused.line === "Too easy isn't available after Incorrect on this card in this session. Choose 1–3." && refused.live === 'polite' &&
     refused.order === '1234' && answers.length === before, `${JSON.stringify(refused)}; answers ${answers.join(',')}`)
   await page.keyboard.press('3')
@@ -1078,7 +1163,7 @@ async function screenshots(browser) {
     await page.keyboard.press('Escape')
     await go(page, '#/library/objects?group=none')
     await page.locator('.glist-row').nth(1).click()
-    await page.waitForSelector('.dialog-two-col')
+    await page.waitForSelector('.has-visual')
     await pause(1500) // the stroke order plays
     await shot('object-dialog')
     await page.setViewportSize({ width: 700, height: 900 })
@@ -1088,7 +1173,7 @@ async function screenshots(browser) {
     await page.keyboard.press('Escape')
     await pause(200)
     await page.locator('.glist-row').nth(1).click()
-    await page.waitForSelector('.dialog-two-col')
+    await page.waitForSelector('.has-visual')
     await page.getByRole('button', { name: 'Delete…' }).click()
     await pause(300)
     await shot('delete-dialog')
@@ -1144,7 +1229,8 @@ async function screenshots(browser) {
 async function foldRealtime(browser) {
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
   await go(page, '#/')
-  const cols = () => page.evaluate(() => Number(document.querySelector('.mosaic')?.dataset.columns ?? 0))
+  // v0.6.2: the mosaic's cells have a fixed size (32 px), whatever the width
+  const cols = () => page.evaluate(() => Math.round(document.querySelector('.mosaic .mq')?.getBoundingClientRect().width ?? 0))
   const run = async () => {
     await page.evaluate(() => {
       window.__fold = []
@@ -1189,10 +1275,10 @@ async function foldRealtime(browser) {
   const fold60 = verdict(await stepped(), -1)
   const unfold60 = verdict(await stepped(), 1)
   const moves = (v) => v.oneWay && v.distinct >= 6 && v.from !== v.to
-  step('fold at full speed (real frames) and stepped at 60 fps: <main>’s left edge moves one way, at most 40 px a 60 fps frame; the mosaic keeps its columns',
+  step('fold at full speed (real frames) and stepped at 60 fps: <main>’s left edge moves one way, at most 40 px a 60 fps frame; the mosaic keeps its cell size',
     moves(folding) && moves(unfolding) && moves(fold60) && moves(unfold60) && fold60.biggest <= 40 && unfold60.biggest <= 40 &&
     before === folded && folded === after && before > 0,
-    `real frames: fold ${JSON.stringify(folding)}, unfold ${JSON.stringify(unfolding)}; 60 fps: fold ${JSON.stringify(fold60)}, unfold ${JSON.stringify(unfold60)}; mosaic columns ${before}/${folded}/${after}`)
+    `real frames: fold ${JSON.stringify(folding)}, unfold ${JSON.stringify(unfolding)}; 60 fps: fold ${JSON.stringify(fold60)}, unfold ${JSON.stringify(unfold60)}; mosaic cells ${before}/${folded}/${after} px`)
   await context.close()
 }
 
@@ -1309,14 +1395,24 @@ async function round9(browser) {
     }))
     const before = await boxes()
     const tile = await page.evaluate(() => {
-      const main = document.querySelector('.wall-split-main').getBoundingClientRect()
-      const side = document.querySelector('.wall-split-side')
-      const mosaic = document.querySelector('.mosaic')
-      return { ratio: Math.round((main.width / document.querySelector('.wall-split').getBoundingClientRect().width) * 100),
-        divider: getComputedStyle(side).borderLeftWidth, size: Number(mosaic.dataset.size),
-        progress: [...document.querySelectorAll('.mosaic-progress')].map((p) => p.textContent),
-        legendLeft: Math.round(document.querySelector('.wall-legend').getBoundingClientRect().left - main.left),
-        sideHas: !!side.querySelector('.wall-level-label') }
+      const body = document.querySelector('.t-wall .mosaic-scroll').getBoundingClientRect()
+      const tileBox = document.querySelector('.t-wall').getBoundingClientRect()
+      const q = document.querySelector('.mosaic .mq')
+      const cells = [...document.querySelectorAll('.mosaic-level')].map((l) => {
+        const num = l.querySelector('.mosaic-num').getBoundingClientRect(), pr = l.querySelector('.mosaic-progress').getBoundingClientRect()
+        return Math.round(pr.left - num.right)
+      })
+      const firstCells = [...document.querySelectorAll('.mosaic-cells')].map((c) => Math.round(c.getBoundingClientRect().left))
+      return { split: !!document.querySelector('.wall-split, .wall-level-label'), width: Math.round((body.width / (tileBox.width - 32)) * 100),
+        cell: [Math.round(q.getBoundingClientRect().width), Math.round(q.getBoundingClientRect().height), getComputedStyle(q).fontSize, getComputedStyle(q).fontWeight],
+        progress: [...document.querySelectorAll('.mosaic-progress')].map((p) => p.textContent), countGap: [...new Set(cells)],
+        aligned: new Set(firstCells).size === 1, nowText: document.querySelector('.t-wall').textContent.includes('learning now'),
+        current: document.querySelector('.mosaic-level[aria-current="true"]')?.getAttribute('aria-label'),
+        numColour: [getComputedStyle(document.querySelector('.mosaic-level.is-now .mosaic-num')).color, getComputedStyle(document.querySelector('.mosaic-level:not(.is-now) .mosaic-num')).color],
+        firstFromPadding: Math.round(firstCells[0] - (tileBox.left + parseFloat(getComputedStyle(document.querySelector('.t-wall')).paddingLeft))),
+        band: getComputedStyle(document.querySelector('.mosaic-level.is-now')).backgroundColor,
+        scrolls: document.querySelector('.mosaic-scroll').classList.contains('scrolls'),
+        legendLeft: Math.round(document.querySelector('.wall-legend').getBoundingClientRect().left - body.left) }
     })
     await page.locator('.mosaic .mq').nth(2).hover()
     await pause(250)
@@ -1331,9 +1427,11 @@ async function round9(browser) {
     await page.mouse.move(900, 20)
     await pause(200)
     const gone = await page.evaluate(() => !document.querySelector('.mq-mag'))
-    step('the Characters tile: mosaic left (about 60 %), the levels in progress right behind a hairline, squares 10 to 24 px, "n/m" per level, the legend left',
-      tile.ratio >= 55 && tile.ratio <= 65 && tile.divider === '1px' && tile.size >= 10 && tile.size <= 24 &&
-      tile.progress.length > 0 && tile.progress.every((p) => /^\d+\/\d+$/.test(p)) && tile.legendLeft <= 1 && tile.sideHas, JSON.stringify(tile))
+    step('the Characters tile (v0.6.2): the full width, 32 px cells with the hanzi (18 px, 700), "n/m" right after the level number, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box under 11 levels, the legend left',
+      !tile.split && tile.width >= 98 && tile.cell.join() === '32,32,18px,700' && tile.progress.length > 0 && tile.progress.every((p) => /^\d+\/\d+$/.test(p)) &&
+      tile.countGap.length === 1 && tile.countGap[0] <= 10 && tile.aligned && !tile.nowText && /^Level \d+, in progress$/.test(tile.current ?? '') &&
+      tile.numColour[0] !== tile.numColour[1] && tile.firstFromPadding <= 100 && tile.band !== 'rgba(0, 0, 0, 0)' &&
+      !tile.scrolls && tile.legendLeft <= 1, JSON.stringify(tile))
     step('hovering a square magnifies it into a 48 px tile with the hanzi (700) and keyword and pinyin; no other square moves; it goes on leave',
       mag && mag.w === 48 && mag.h === 48 && mag.hanzi && mag.font === '700' && mag.label && moved === 0 && gone,
       `${JSON.stringify(mag)}; moved ${moved} of ${before.length}; gone ${gone}`)
@@ -1351,13 +1449,47 @@ async function round9(browser) {
       const m = document.querySelector('.peek-main').getBoundingClientRect()
       const btns = [...document.querySelectorAll('.peek-actions .btn')].map((b) => Math.round(b.getBoundingClientRect().height))
       return { box: [Math.round(v.width), Math.round(v.height)], bottom: Math.round((a.bottom - v.bottom) * 10) / 10, top: Math.round(m.top - v.top),
-        btns, chip: document.querySelector('.peek-bar .level-chip')?.textContent,
-        bar: [...document.querySelectorAll('.peek-bar .peek-edit, .peek-bar .peek-close')].map((b) => Math.round(b.getBoundingClientRect().height)),
-        level: !!document.querySelector('.peek-level') }
+        btns, bar: [...document.querySelectorAll('.peek-bar .peek-edit, .peek-bar .peek-close')].map((b) => Math.round(b.getBoundingClientRect().height)) }
     })
-    step('the peek card: a 160 px stroke box, the keyword level with its top, the button row\'s bottom on its bottom (±1 px); Level as a chip in the bar, Edit and Close 32 px',
-      pk.box.join() === '160,160' && Math.abs(pk.bottom) <= 1 && pk.top <= 1 && pk.btns.every((h) => h === pk.btns[0]) && /^Level \d+$/.test(pk.chip ?? '') &&
-      pk.bar.join() === '32,32' && !pk.level, JSON.stringify(pk))
+    const header = () => page.evaluate(() => {
+      const bar = document.querySelector('.peek-bar').getBoundingClientRect()
+      const edit = document.querySelector('.peek-bar .peek-edit').getBoundingClientRect()
+      const close = document.querySelector('.peek-bar .peek-close').getBoundingClientRect()
+      const lab = document.querySelector('.peek-level-label')
+      const lr = lab?.getBoundingClientRect(), card = document.querySelector('.peek-card').getBoundingClientRect()
+      const cs = lab && getComputedStyle(lab)
+      return { editLeft: Math.round(edit.left - bar.left), closeRight: Math.round(bar.right - close.right), editFirst: edit.right < close.left,
+        divider: getComputedStyle(document.querySelector('.peek-bar')).borderBottomWidth, chip: !!document.querySelector('.peek-bar .level-chip'),
+        label: lab?.textContent, font: cs && `${cs.fontSize} ${cs.fontWeight}`, below: lr && Math.round(lr.top - bar.bottom), above: lr && Math.round(card.top - lr.bottom) }
+    })
+    const hc = await header()
+    const headerOk = (h) => h.editFirst && h.editLeft <= 20 && h.closeRight <= 16 && h.divider === '1px' && !h.chip && /^Level \d+$/.test(h.label ?? '') &&
+      h.font === '13px 600' && h.below > 0 && h.above === 12
+    step('the peek card: a 160 px stroke box, the keyword level with its top, the button row\'s bottom on its bottom (±1 px); Edit and Close 32 px',
+      pk.box.join() === '160,160' && Math.abs(pk.bottom) <= 1 && pk.top <= 1 && pk.btns.every((h) => h === pk.btns[0]) && pk.bar.join() === '32,32', JSON.stringify(pk))
+    step('the character panel (v0.6.2): Edit on the left, Close on the right, a hairline; "Level n" (13 px, 600) between it and the card, 12 px above the card',
+      headerOk(hc), JSON.stringify(hc))
+    await page.keyboard.press('Escape')
+    // the word panel: the same header, and a 160 px box like the stroke box with the hanzi centred
+    await go(page, '#/library/words?group=none')
+    await page.locator('h1').click()
+    await page.keyboard.press('j')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('aside.peek .peek-word-box')
+    await pause(300)
+    const hw = await header()
+    const wb = await page.evaluate(() => {
+      const b = document.querySelector('.peek-word-box'), h = document.querySelector('.peek-word-big'), t = document.querySelector('.peek-text')
+      const br = b.getBoundingClientRect(), hr = h.getBoundingClientRect(), cs = getComputedStyle(b)
+      const stroke = getComputedStyle(document.documentElement)
+      return { box: [Math.round(br.width), Math.round(br.height)], border: cs.borderTopWidth, radius: cs.borderTopLeftRadius,
+        centred: Math.abs((hr.left + hr.right) / 2 - (br.left + br.right) / 2) <= 1 && Math.abs((hr.top + hr.bottom) / 2 - (br.top + br.bottom) / 2) <= 2,
+        font: `${getComputedStyle(h).fontWeight}`, top: Math.round(document.querySelector('.peek-main').getBoundingClientRect().top - br.top),
+        text: t.textContent, audio: !!t.querySelector('.peek-actions'), tile: stroke.getPropertyValue('--r-tile').trim() }
+    })
+    step('the word panel (v0.6.2): the same header; a 160 px box with the hanzi centred (700); meaning level with its top; no Audio without a recording',
+      headerOk(hw) && wb.box.join() === '160,160' && wb.border === '1px' && wb.centred && wb.font === '700' && wb.top <= 1 && !wb.audio,
+      `${JSON.stringify(hw)} ${JSON.stringify(wb)}`)
     await page.keyboard.press('Escape')
 
     // the Audio card of 好 (two readings and the recording): rows of 44 px, the buttons under the list
@@ -1366,16 +1498,34 @@ async function round9(browser) {
     await page.waitForSelector('.audio-card .reading')
     await pause(300)
     const au = await page.evaluate(() => {
-      const rows = [...document.querySelectorAll('.audio-card .reading')].map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10)
+      const all = [...document.querySelectorAll('.audio-card .reading')]
+      const rows = all.map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10)
+      const pads = [...new Set(all.map((r) => { const cs = getComputedStyle(r); return `${cs.paddingTop} ${cs.paddingLeft} ${cs.borderTopLeftRadius}` }))]
+      const list = [...document.querySelectorAll('.readings .reading')]
+      const gaps = list.slice(1).map((r, i) => Math.round(r.getBoundingClientRect().top - list[i].getBoundingClientRect().bottom))
+      const chosen = document.querySelector('.reading.chosen')
+      const probe = document.createElement('span'); probe.style.background = 'var(--surface-2)'; document.body.append(probe)
+      const s2 = getComputedStyle(probe).backgroundColor; probe.remove()
+      const plays = all.filter((r) => r.querySelector('.play')).map((r) => Math.round(r.querySelector('.play').getBoundingClientRect().left - r.getBoundingClientRect().left))
+      const boxes = [...document.querySelectorAll('.readings .reading-box')].map((b) => { const x = b.getBoundingClientRect(); return [Math.round(x.width), Math.round(x.height), Math.round((x.left + x.right) / 2), Math.round((x.top + x.bottom) / 2 - b.closest('.reading').getBoundingClientRect().top)] })
+      const rec = document.querySelector('.reading.recording')
       const last = [...document.querySelectorAll('.audio-card .reading')].at(-1).getBoundingClientRect()
       const btn = document.querySelector('.audio-card .file-btn').getBoundingClientRect()
       const use = [...document.querySelectorAll('.audio-card .reading-action .btn')].map((b) => Math.round(b.getBoundingClientRect().height))
-      return { rows, gap: Math.round(btn.top - last.bottom), use, chosen: document.querySelector('.reading.chosen .reading-chosen')?.textContent.trim(),
-        recording: document.querySelector('.reading.recording .reading-action')?.textContent }
+      return { rows, pads, gaps, plays: [...new Set(plays)], gap: Math.round(btn.top - last.bottom), use, boxes,
+        chosen: document.querySelector('.reading.chosen .reading-chosen')?.textContent.trim(), check: !!chosen?.querySelector('.reading-chosen svg'),
+        chosenButton: !!document.querySelector('.reading.chosen button.reading-box'),
+        rowBgs: [...new Set(all.map((r) => getComputedStyle(r).backgroundColor))],
+        chosenBox: (() => { const c = document.querySelector('.reading-chosen'); if (!c) return null; const cs = getComputedStyle(c), u = document.querySelector('.readings button.reading-box'); return { border: cs.borderTopWidth + ' ' + cs.borderTopColor, radius: [cs.borderTopLeftRadius, u && getComputedStyle(u).borderTopLeftRadius], bg: cs.backgroundColor, sr: c.querySelector('.sr-only')?.textContent } })(),
+        recording: [...(rec?.querySelectorAll('.reading-rec > span') ?? [])].map((x) => [x.textContent, x.scrollWidth <= x.clientWidth + 1]),
+        recordingAction: rec?.querySelector('.reading-action')?.textContent }
     })
-    step('the Audio card: every reading row 44 px, "Use" 32 px, "Chosen" as text, the recording "Attached", the file buttons 16 px under the list',
-      au.rows.length >= 2 && au.rows.every((h) => h === 44) && au.use.every((h) => h === 32) && au.chosen === 'Chosen' &&
-      au.recording === 'Attached' && au.gap === 16, JSON.stringify(au))
+    const centres = [...new Set(au.boxes.map((b) => b[2]))], sizes = [...new Set(au.boxes.map((b) => `${b[0]}x${b[1]}`))]
+    step('the Audio card (v0.6.2 round 2, 4b): every row 56 px, 4 px apart, one padding, no row highlight; Use and Chosen boxes of one size, radius and centre x; Chosen a selected box (accent border, a tint, "Chosen reading" for screen readers), not a button; the recording "Recording" over a muted "Attached", nothing cut off, no action; the file buttons 16 px under the list',
+      au.rows.length >= 2 && au.rows.every((h) => h === 56) && au.pads.length === 1 && au.gaps.every((g) => g === 4) && au.plays.length === 1 && au.rowBgs.length === 1 &&
+      au.boxes.length >= 2 && centres.length === 1 && sizes.length === 1 && sizes[0].endsWith('x32') && au.chosen?.startsWith('Chosen') && au.check && !au.chosenButton &&
+      au.chosenBox?.border.startsWith('1px') && au.chosenBox.radius[0] === au.chosenBox.radius[1] && au.chosenBox.bg !== 'rgba(0, 0, 0, 0)' && au.chosenBox.sr === 'Chosen reading' &&
+      JSON.stringify(au.recording) === JSON.stringify([['Recording', true], ['Attached', true]]) && au.recordingAction === '' && au.gap === 16, JSON.stringify(au))
 
     // every form: 6 px from a field to its helper text
     const gaps = []
@@ -1407,27 +1557,472 @@ async function round9(browser) {
   }
 }
 
+// ------------------------------------------------------------------ v0.6.2: page headers and the lists
+/** Every Due cell: the full date with its year (format.ts formatDue), or a dash for a new card. */
+const DUE = /^(—|\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) \d{4})$/
+async function v062(browser) {
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+  const shot = (name) => page.screenshot({ path: join(out, `v062-${name}.png`) })
+  try {
+    // New character: 32 px to the back link, 8 px to the title, 24 px to the first card
+    const head = () => page.evaluate(() => {
+      const main = document.querySelector('main .page').getBoundingClientRect()
+      const back = document.querySelector('.edit-head .back, .page-band .back').getBoundingClientRect()
+      const h1 = document.querySelector('.edit-head h1, .page-band h1').getBoundingClientRect()
+      const hd = document.querySelector('.edit-head, .page-band')
+      const next = hd.nextElementSibling.getBoundingClientRect()
+      return { top: Math.round(back.top - main.top), backToTitle: Math.round(h1.top - back.bottom), toCard: Math.round(next.top - hd.getBoundingClientRect().bottom),
+        bottomPad: getComputedStyle(document.querySelector('main .page')).paddingBottom }
+    })
+    await go(page, '#/characters/new')
+    await page.waitForSelector('.editor-grid')
+    const nc = await head()
+    step('New character: the back link 32 px down, the title 8 px under it, the first card 24 px under the title, at least 48 px under the last section',
+      nc.top === 32 && nc.backToTitle === 8 && nc.toCard === 24 && parseFloat(nc.bottomPad) >= 48, JSON.stringify(nc))
+    // the auto-filled note in plain words, not italic
+    await page.fill('input.hanzi-input', '湖') // not in the demo content: the dictionary fills it in
+    await page.waitForSelector('.auto-hint')
+    await pause(300)
+    const note = await page.evaluate(() => { const n = document.querySelector('.auto-hint'); return { text: n.textContent, style: getComputedStyle(n).fontStyle } })
+    const nw = await (async () => { await go(page, '#/words/new'); await page.waitForSelector('.edit-head'); return head() })()
+    const wordForm = await page.evaluate(() => ({ order: [...document.querySelectorAll('.field-label')].some((l) => /order/i.test(l.textContent)),
+      level: Math.round(document.querySelector('input.level-input').getBoundingClientRect().width) }))
+    step('the auto-filled note names the fields in plain words, not italic; New word has the same header, no "Order in level", an 80 px Level',
+      /^(\w[\w ,]*) (was|were) filled in automatically\. Check (it|them) before saving\.$/.test(note.text) && note.style === 'normal' &&
+      nw.top === 32 && nw.backToTitle === 8 && nw.toCard === 24 && !wordForm.order && wordForm.level === 80, `${JSON.stringify(note)} ${JSON.stringify(nw)} ${JSON.stringify(wordForm)}`)
+
+    // Objects and Guests: a Due column before Status
+    const due = {}
+    for (const [name, path] of [['objects', '#/library/objects?group=none'], ['guests', '#/library/guests?group=none']]) {
+      await go(page, path)
+      await page.waitForSelector('.glist-row')
+      due[name] = await page.evaluate((re) => {
+        const DUE = new RegExp(re)
+        const heads = [...document.querySelectorAll('.glist-colhead > span')].map((h) => h.textContent)
+        const cells = [...document.querySelectorAll('.glist-row .cell-due')].map((c) => c.textContent)
+        return { heads, before: heads.indexOf('Due') === heads.indexOf('Status') - 1, cells: [...new Set(cells)].slice(0, 6),
+          ok: cells.length > 0 && cells.every((c) => DUE.test(c)) }
+      }, DUE.source)
+    }
+    step('Objects and Guests: a Due column right before Status',
+      due.objects.before && due.guests.before && due.objects.ok && due.guests.ok, JSON.stringify(due))
+
+    // Places (round 2): Status and Due back as columns; every Due cell of every list in one format, with the year
+    const lists = {}
+    for (const lib of ['words', 'guests', 'places', 'objects']) {
+      await go(page, `#/library/${lib}?group=none`)
+      await page.waitForSelector('.glist-row')
+      lists[lib] = await page.evaluate(() => {
+        const heads = [...document.querySelectorAll('.glist-colhead > span')].map((h) => h.textContent)
+        const cells = [...document.querySelectorAll('.glist-row .cell-due')]
+        return { heads: heads.slice(-3), cells: [...new Set(cells.map((c) => c.textContent))].slice(0, 4), all: cells.map((c) => c.textContent),
+          wraps: cells.filter((c) => c.scrollWidth > c.clientWidth + 1 || c.getBoundingClientRect().height > 24).length,
+          chips: document.querySelectorAll('.glist-row .cell-status .st-chip').length, pop: !!document.querySelector('.row-anchor, .row-status') }
+      })
+    }
+    // the widest date fits its column on one line
+    const fits = await page.evaluate(() => {
+      const cell = document.querySelector('.glist-row .cell-due'), was = cell.textContent
+      cell.textContent = '30 September 2026'
+      const ok = cell.scrollWidth <= cell.clientWidth + 1 && cell.getBoundingClientRect().right <= cell.nextElementSibling.getBoundingClientRect().left
+      cell.textContent = was; return ok
+    })
+    step('Places shows Status and Due columns (no popover); every Due cell in Words, Guests, Places and Objects is "27 December 2026" or "—", on one line; "30 September 2026" fits',
+      lists.places.heads.join() === 'Spot 5,Due,Status' && lists.places.chips > 2 && !lists.places.pop &&
+      Object.values(lists).every((l) => l.all.length > 0 && l.all.every((c) => DUE.test(c)) && l.wraps === 0) && fits,
+      `${JSON.stringify(Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, { heads: v.heads, cells: v.cells, wraps: v.wraps, chips: v.chips }])))}; fits ${fits}`)
+
+    // the toolbar count: none without a search or filter, "n of total" with one
+    await go(page, '#/library/characters')
+    await page.waitForSelector('.glist-row')
+    const noCount = await page.evaluate(() => !document.querySelector('.toolbar-count'))
+    await page.locator('.toolbar-search input').fill('好')
+    await pause(250)
+    const count = await page.evaluate(() => { const c = document.querySelector('.toolbar-count'); return c && { text: c.textContent, live: c.closest('[aria-live]')?.getAttribute('aria-live'), nums: getComputedStyle(c).fontVariantNumeric } })
+    step('the toolbar count: absent with no search and no filter; "n of total" (muted, tabular, polite) while searching',
+      noCount && /^\d+ of \d+ characters?$/.test(count?.text ?? '') && count.live === 'polite' && count.nums.includes('tabular-nums'), `${noCount} ${JSON.stringify(count)}`)
+
+    // Hardest characters: no item has a bottom border
+    await go(page, '#/')
+    const hardest = await page.evaluate(() => [...document.querySelectorAll('.t-hardest li')].map((li) => getComputedStyle(li).borderBottomWidth))
+    step('Hardest characters: no item has a bottom border (the grid gap only)', hardest.length > 0 && hardest.every((w) => w === '0px'), JSON.stringify(hardest))
+
+    // 7. the panels' Status table: State, Due, Interval; nothing wraps at 420 px
+    const table = async () => page.evaluate(() => {
+      const t = document.querySelector('aside.peek .peek-table')
+      if (!t) return null
+      const cells = [...t.querySelectorAll('th, td')]
+      return { width: Math.round(document.querySelector('aside.peek').getBoundingClientRect().width),
+        heads: [...t.querySelectorAll('thead th')].map((h) => h.textContent),
+        cut: cells.filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.textContent),
+        lines: [...new Set([...t.querySelectorAll('tbody tr')].map((r) => Math.round(r.getBoundingClientRect().height)))],
+        due: [...t.querySelectorAll('tbody td:nth-child(3)')].map((c) => c.textContent).filter(Boolean),
+        interval: [...t.querySelectorAll('tbody td:nth-child(4)')].map((c) => getComputedStyle(c).textAlign) }
+    })
+    const panels = {}
+    for (const [lib, sel] of [['characters', 'aside.peek .peek-table'], ['words', 'aside.peek .peek-table']]) {
+      await go(page, `#/library/${lib}?group=none&sort=${lib === 'words' ? 'due' : 'status'}&dir=desc`)
+      await page.locator('h1').click()
+      await page.keyboard.press('j')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector(sel)
+      await pause(300)
+      panels[lib] = await table()
+      // the widest date still fits
+      panels[lib].fits = await page.evaluate(() => {
+        const c = document.querySelector('aside.peek .peek-table tbody td:nth-child(3)'); const was = c.textContent
+        c.textContent = '30 September 2026'; const ok = c.scrollWidth <= c.clientWidth + 1; c.textContent = was; return ok
+      })
+      await page.keyboard.press('Escape')
+    }
+    step('the panels\' Status table (v0.6.2): no Ease; State, Due, Interval (right-aligned) at 420 px with nothing cut or wrapped, "30 September 2026" fits; Due with the year',
+      Object.values(panels).every((t) => t && t.width === 420 && t.heads.join() === 'Card,State,Due,Interval' && t.cut.length === 0 && t.lines.every((h) => h <= 42) &&
+        t.fits && t.interval.every((a) => a === 'right') && t.due.every((d) => DUE.test(d))), JSON.stringify(panels))
+
+    // 6 and 8. New at the right end of the toolbar with its key cap; N opens the create dialog
+    const news = {}
+    const NEW = {
+      words: { first: 'Word', items: [{ Word: '飞鱼', Pinyin: 'fēiyú', Meaning: 'Flying fish', Level: '1' }, { Word: '鱼飞', Pinyin: 'yúfēi', Meaning: 'Fish fly', Level: '1' }], sticky: ['Level'] },
+      guests: { first: 'Initial', items: [{ Initial: 'q1-', Name: 'Guest one', Category: 'male', Level: '1' }, { Initial: 'q2-', Name: 'Guest two', Category: 'male', Level: '1' }], sticky: ['Category', 'Level'] },
+      places: { first: 'Final', items: [{ Final: '-q1', Name: 'Place one', 'Spot 1': 'Gate', 'Spot 5': 'Roof', Level: '1' }, { Final: '-q2', Name: 'Place two', 'Spot 1': 'Door', 'Spot 5': 'Attic', Level: '1' }], sticky: ['Level'] },
+      objects: { first: 'Glyph', items: [{ Glyph: '飞', Meaning: 'Fly', Level: '1' }, { Glyph: '鱼', Meaning: 'Fish', Level: '1' }], sticky: ['Level'] },
+    }
+    for (const lib of ['characters', 'words', 'guests', 'places', 'objects']) {
+      await go(page, `#/library/${lib}`)
+      await page.waitForSelector('.glist-row')
+      const ids = new Set((await get(`/api/content/${lib}`)).map((x) => x.id))
+      news[lib] = await page.evaluate(() => {
+        const mid = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2 }
+        const search = document.querySelector('.toolbar-search input'), btn = document.querySelector('.toolbar-actions .toolbar-new')
+        const row = document.querySelector('.toolbar-row').getBoundingClientRect()
+        return { dy: Math.round((mid(btn) - mid(search)) * 10) / 10, h: Math.round(btn.getBoundingClientRect().height), kbd: btn.lastElementChild?.matches('kbd') && btn.lastElementChild.textContent,
+          right: Math.round(row.right - document.querySelector('.toolbar-actions').getBoundingClientRect().right), inHead: !!document.querySelector('.lib-head .btn'),
+          inputs: document.querySelectorAll('.page form, .page input:not([type=search]):not([type=checkbox]):not([type=file]), .page .select-btn').length }
+      })
+      await page.locator('.toolbar-new').hover()
+      await pause(150)
+      news[lib].tip = await page.locator('.float-tip').count()
+      if (lib === 'characters') continue
+      const want = NEW[lib]
+      const n = news[lib]
+      const control = (label) => page.locator('.modal').getByLabel(new RegExp(`^${label}( optional)?$`))
+      const fill = async (values) => { for (const [label, v] of Object.entries(values)) { if (label === 'Category') { await control(label).click(); await page.locator(`.select-option[data-value="${v}"]`).click() } else await control(label).fill(v) } }
+      await page.locator('h1').click()
+      await page.keyboard.press('n')
+      await page.waitForSelector('.modal')
+      const focused = () => control(want.first).evaluate((e) => document.activeElement === e)
+      n.title = await page.locator('.modal h2').textContent()
+      n.focus = await focused()
+      n.inlineRow = await page.locator('.glist form, .glist input').count()
+      // nothing typed: Create says what is missing, under the fields
+      await page.keyboard.press('Control+Enter')
+      n.errors = await page.locator('.modal .field-error').allTextContents()
+      await fill(want.items[0])
+      await page.keyboard.press('Control+Shift+Enter')
+      // its own toast: the previous page's may still be up
+      const toast = `${want.items[0][want.first]} added`
+      n.toast = await page.waitForFunction((t) => [...document.querySelectorAll('.toast-title')].map((e) => e.textContent).find((x) => x === t), toast, { timeout: 5000 })
+        .then((h) => h.jsonValue(), () => 'none')
+      n.after = {}
+      for (const label of Object.keys(want.items[0])) n.after[label] = await control(label).evaluate((e) => e.value)
+      n.again = await focused()
+      await fill(want.items[1])
+      await page.keyboard.press('Control+Enter')
+      await page.waitForSelector('.glist-row.is-new')
+      n.row = await page.evaluate(() => {
+        const r = document.querySelector('.glist-row.is-new'), b = r.getBoundingClientRect()
+        return { text: r.textContent, inView: b.top >= 0 && b.bottom <= innerHeight, anim: getComputedStyle(r).animationName + ' ' + getComputedStyle(r).animationDuration }
+      })
+      await page.waitForSelector('.modal', { state: 'detached' })
+      const added = (await get(`/api/content/${lib}`)).filter((x) => !ids.has(x.id))
+      n.added = added.length
+      if (lib === 'places') n.spots = added.map((x) => x.spots.map((sp) => sp.name))
+      if (lib === 'objects') await page.waitForFunction(() => [...document.querySelectorAll('.glist-row')].filter((r) => /Fly|Fish/.test(r.textContent) && r.querySelector('.media-on')).length === 2, null, { timeout: 30000 })
+      for (const x of added) await call('DELETE', `/api/content/${lib}/${x.id}`)
+      n.ok = /^New (word|guest|place|object)$/.test(n.title) && n.focus && n.inlineRow === 0 && n.errors.length > 0 && n.errors.every((e) => e.endsWith(' is required')) &&
+        n.toast === `${want.items[0][want.first]} added` && n.again && Object.entries(n.after).every(([k, v]) => v === (want.sticky.includes(k) ? want.items[0][k] : '')) &&
+        n.row.text.includes(want.items[1][want.first]) && n.row.inView && n.row.anim === 'row-new 1.5s' && n.added === 2 &&
+        (lib !== 'places' || JSON.stringify(n.spots.map((x) => [x[0], x[4]]).sort()) === JSON.stringify([['Door', 'Attic'], ['Gate', 'Roof']]))
+    }
+    // 12 and 13. the dialogs' layout, the themed select and the keyboard
+    const layout = () => page.evaluate(() => {
+      const r1 = (n) => Math.round(n * 10) / 10
+      const baseline = (el) => {
+        const p = document.createElement('span'); p.style.cssText = 'display:inline-block;width:0;height:0'
+        el.append(p); const y = p.getBoundingClientRect().bottom; p.remove(); return r1(y)
+      }
+      const box = (sel) => { const e = document.querySelector(`.modal ${sel}`)?.getBoundingClientRect(); return e && { left: r1(e.left), right: r1(e.right), top: r1(e.top), bottom: r1(e.bottom), w: r1(e.width) } }
+      const label = (k) => baseline(document.querySelector(`.modal .field-${k} > .field-label`))
+      return { level: box('.field-level input'), notes: box('.field-notes textarea'), labels: [label('level'), label('notes')],
+        visual: box('.dialog-visual-box'), fields: box('.item-dialog-fields'), first: box('.item-dialog-fields > :first-child input'), second: box('.item-dialog-fields > :nth-child(2) input'),
+        category: box('.field-category .select-btn'), levelHints: document.querySelector('.modal .field-level .field-help') !== null, auto: document.querySelector('.modal .field-level input').placeholder }
+    })
+    const sameRow = (l) => Math.abs(l.level.bottom - l.notes.bottom) <= 1 && Math.abs(l.level.top - l.notes.top) <= 1 && Math.abs(l.labels[0] - l.labels[1]) <= 1 && l.level.w === 80 &&
+      l.notes.left === l.level.right + 16 && !l.levelHints && l.auto === 'Auto'
+    const rows = {}
+    for (const lib of ['guests', 'places', 'objects']) {
+      await go(page, `#/library/${lib}`)
+      await page.waitForSelector('.glist-row')
+      await page.locator('h1').click()
+      await page.keyboard.press('n')
+      await page.waitForSelector('.modal')
+      await pause(250)
+      rows[lib] = { create: await layout() }
+      await shot(`new-${lib}`)
+      const notes = page.locator('.modal .field-notes textarea')
+      await notes.fill(Array(4).fill('line').join('\n'))
+      const four = await notes.evaluate((e) => e.offsetHeight)
+      await notes.fill(Array(20).fill('line').join('\n'))
+      rows[lib].grows = await notes.evaluate((e, h) => [h, e.offsetHeight, Math.round((e.clientHeight - 19) / parseFloat(getComputedStyle(e).lineHeight) * 10) / 10], four)
+      await page.keyboard.press('Escape')
+      await page.getByRole('button', { name: 'Discard' }).click()
+      await page.waitForSelector('.modal', { state: 'detached' })
+      if (lib === 'places') continue // a place is edited on its own page
+      // editing: one with no notes
+      await page.locator('.glist-row').first().click()
+      await page.waitForSelector('.modal .used-section, .modal .item-dialog')
+      await pause(300)
+      await page.locator('.modal .field-notes textarea').fill('')
+      rows[lib].edit = await layout()
+      await shot(`edit-${lib}`)
+      await page.keyboard.press('Escape')
+      await page.waitForSelector('.modal', { state: 'detached' })
+    }
+    const o = rows.objects.create
+    step('the dialogs (v0.6.2): Level (80 px, "Auto" when empty, no helper text) and Notes share a row in guests, places and objects, new and edited: labels on one baseline, bottoms equal with empty notes; Notes grows to 6 lines; an object has its strokes in a 200 px column beside both rows; Category spans the guest\'s columns',
+      Object.values(rows).every((r) => sameRow(r.create) && (!r.edit || sameRow(r.edit)) && r.grows[0] > 80 && r.grows[1] > r.grows[0] && Math.abs(r.grows[2] - 6) <= 0.2) &&
+      [rows.objects.create, rows.objects.edit].every((l) => l.visual.w === 200 && l.visual.right === l.fields.right && l.visual.top <= l.first.top && Math.abs(l.visual.bottom - l.notes.bottom) <= 4) &&
+      o.first.w === 80 && o.second.left === o.notes.left && rows.guests.create.category.w === rows.guests.create.fields.w, JSON.stringify(rows))
+
+    // New guest by keyboard only; the focus ring on every footer button; Esc closes the list first
+    await go(page, '#/library/guests')
+    await page.waitForSelector('.glist-row')
+    await page.locator('h1').click()
+    await page.keyboard.press('n')
+    await page.waitForSelector('.modal')
+    const at = () => page.evaluate(() => {
+      const e = document.activeElement, cs = getComputedStyle(e)
+      return { name: e.labels?.[0]?.textContent ?? e.firstChild?.textContent?.trim() ?? e.ariaLabel, ring: `${cs.outlineStyle} ${cs.outlineWidth}` }
+    })
+    const kb = { order: [], rings: [] }
+    await page.keyboard.type('kb-'); await page.keyboard.press('Tab'); await page.keyboard.type('Keyboard guest'); await page.keyboard.press('Tab')
+    kb.category = (await at()).name
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.select-pop')
+    await pause(200)
+    await shot('category-open')
+    kb.pop = await page.evaluate(() => {
+      const p = document.querySelector('.select-pop'), btn = document.querySelector('.field-category .select-btn'), b = btn.getBoundingClientRect(), r = p.getBoundingClientRect()
+      return { width: p.offsetWidth - btn.offsetWidth, under: Math.round(r.top - b.bottom), anim: getComputedStyle(p).animationName, options: [...p.querySelectorAll('[role=option]')].map((x) => x.textContent) }
+    })
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.select-pop', { state: 'detached' })
+    kb.stillOpen = await page.locator('.modal').count() === 1 && await page.locator('.modal-foot [role=alert]').count() === 0
+    await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter')
+    kb.chosen = await page.locator('.field-category .select-text').textContent()
+    for (let i = 0; i < 5; i++) { await page.keyboard.press('Tab'); const x = await at(); kb.order.push(x.name); kb.rings.push(x.ring) }
+    kb.caps = await page.locator('.modal-foot kbd').allTextContents()
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.glist-row.is-new')
+    kb.row = await page.locator('.glist-row.is-new').textContent()
+    for (const x of (await get('/api/content/guests')).filter((g) => g.initial === 'kb-')) await call('DELETE', `/api/content/guests/${x.id}`)
+    step('New guest by keyboard alone (v0.6.2): the themed category list opens with Enter under its field, Esc closes only the list, arrows and Enter pick; Tab goes through Level, Notes, Cancel, Create and add another, Create, each with the 2 px ring; the key caps; Enter on Create creates it',
+      kb.category === 'Category' && kb.pop.width === 0 && kb.pop.under === 4 && kb.pop.anim === 'pop-in' && kb.pop.options.join() === 'Male,Female,Fictional,Custom' && kb.stillOpen && kb.chosen === 'Female' &&
+      kb.order.join() === 'Level optional,Notes optional,Cancel,Create and add another,Create' && kb.rings.every((r) => r === 'solid 2px') &&
+      kb.caps.join() === 'Ctrl+Shift+Enter,Ctrl+Enter' && kb.row.includes('kb-') && kb.row.includes('Female'), JSON.stringify(kb))
+
+    // the strokes while a new object is typed
+    await go(page, '#/library/objects')
+    await page.waitForSelector('.glist-row')
+    await page.locator('h1').click()
+    await page.keyboard.press('n')
+    await page.waitForSelector('.modal')
+    const none = await page.locator('.dialog-visual-none').textContent()
+    const t0 = Date.now()
+    await page.keyboard.type('丨')
+    await page.waitForSelector('.dialog-visual-box .slot-writer svg path', { state: 'attached' })
+    const took = Date.now() - t0
+    const replay = await page.getByRole('button', { name: 'Replay the stroke order' }).count()
+    await pause(500)
+    await shot('new-object-strokes')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await page.waitForSelector('.modal', { state: 'detached' })
+    step('New object (v0.6.2): "Type a glyph to see its strokes" before there is one; typing 丨 shows its strokes, with Replay, within 500 ms', none === 'Type a glyph to see its strokes' && took <= 500 && replay === 1, `${none}; ${took} ms`)
+
+    // Esc asks only once something was typed
+    await go(page, '#/library/guests')
+    await page.waitForSelector('.glist-row')
+    await page.locator('.toolbar-new').click()
+    await page.waitForSelector('.modal')
+    await page.keyboard.type('x-')
+    await page.keyboard.press('Escape')
+    const asks = await page.locator('.modal-foot [role=alert]').textContent()
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await page.waitForSelector('.modal', { state: 'detached' })
+    await page.keyboard.press('n')
+    await page.waitForSelector('.modal')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.modal', { state: 'detached' })
+    // N on Characters opens the full page
+    await go(page, '#/library/characters')
+    await page.waitForSelector('.glist-row')
+    await page.locator('h1').click()
+    await page.keyboard.press('n')
+    await page.waitForFunction(() => location.hash.startsWith('#/characters/new'))
+    step('New … (v0.6.2): at the right end of the toolbar on every Library page, its centre on the search field\'s, 32 px, the N key cap inside it, no tooltip, no add row in any list',
+      Object.values(news).every((n) => n.dy === 0 && n.h === 32 && n.right <= 1 && !n.inHead && n.inputs === 0 && n.kbd === 'N' && n.tip === 0), JSON.stringify(news))
+    step('the create dialog (words, guests, places with their spots, objects): N opens it with the focus in the first field; missing fields are named under them; Ctrl+Shift+Enter creates and leaves it empty (Level, and a guest\'s Category, kept); Ctrl+Enter creates, closes and highlights the new row in view; Esc asks only after a change; N on Characters opens its page',
+      ['words', 'guests', 'places', 'objects'].every((k) => news[k].ok) && asks === 'Discard this new guest?', JSON.stringify(news))
+    // 10. no usage count on the review cards of guests, places and objects
+    const usage = {}
+    for (const kind of ['guest', 'place', 'object']) {
+      await go(page, '#/') // leave the previous review first
+      await page.waitForSelector('.review', { state: 'detached' })
+      await go(page, `#/review?kinds=${kind}&mode=new`)
+      await page.waitForSelector('.card-layout')
+      await page.getByRole('button', { name: /Show answer/ }).click()
+      await page.waitForSelector('.used-in')
+      usage[kind] = await page.evaluate(() => ({ meta: document.querySelector('.ch-meta')?.textContent, used: document.querySelector('.used-in-title').textContent,
+        counts: document.querySelectorAll('.card-layout .count-chip').length, says: /\d+ characters?/.test(document.querySelector('.card-layout').textContent) }))
+    }
+    step('Review (v0.6.2): guest, place and object cards show no usage count; the object\'s subtitle is just "Object"',
+      usage.object.meta === 'Object' && Object.values(usage).every((u) => u.used === 'Used in' && u.counts === 0 && !u.says), JSON.stringify(usage))
+  } finally {
+    await context.close()
+  }
+}
+
+// ------------------------------------------------------------------ v0.6.2 round 2: filters on every Library page
+/** Every filter field of every Library page, applied once with the keyboard and once with the mouse: a chip
+ *  appears, the rows are those of the same filter opened from the address (a second page), the chip's × brings
+ *  the whole list back, and Backspace in the empty search removes the last chip. */
+async function filters(browser) {
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+  const check = await newPage(browser, { width: 1440, height: 900 })
+  const rows = (pg) => pg.evaluate(() => document.querySelectorAll('.glist-row').length)
+  const chips = () => page.evaluate(() => [...document.querySelectorAll('.filter-chip')].map((c) => c.textContent))
+  const openFilter = async () => {
+    await page.locator('.list-toolbar .pop-trigger', { hasText: 'Filter' }).click()
+    await page.waitForSelector('.filter-pop [role=option]', { timeout: 2000 })
+  }
+  const options = () => page.evaluate(() => [...document.querySelectorAll('.filter-pop [role=option]')].map((o) => o.textContent))
+  const close = async () => { if (await page.locator('.filter-pop').count()) { await page.keyboard.press('Escape'); await pause(200) } }
+  const pick = async (how, label) => {
+    if (how === 'keyboard') {
+      const i = (await options()).indexOf(label)
+      for (let k = 0; k < i; k++) await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('Enter')
+    } else {
+      await page.locator('.filter-pop [role=option]').filter({ hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).first().click()
+    }
+    await pause(200)
+  }
+  const apply = async (how, field, value) => {
+    await openFilter()
+    await pick(how, field)
+    await page.waitForSelector(`.filter-pop[aria-label="Filter by ${field}"] [role=option]`, { timeout: 2000 })
+    await pick(how, value)
+    await pause(250)
+  }
+  const fromAddress = async () => {
+    await check.page.goto('about:blank')
+    await check.page.goto(page.url())
+    await check.page.waitForSelector('.glist-row, .no-results', { timeout: 5000 })
+    await pause(200)
+    return rows(check.page)
+  }
+  // a full load of the unfiltered list (a hash change alone would keep the page's state)
+  const fresh = async (lib) => { await page.goto('about:blank'); await go(page, `#/library/${lib}?group=none`); await page.waitForSelector('.glist-row') }
+  for (const lib of ['characters', 'words', 'guests', 'places', 'objects']) {
+    await fresh(lib)
+    const total = await rows(page)
+    await openFilter()
+    const fields = await options()
+    await close()
+    const report = []
+    let ok = fields.length > 0
+    for (const field of fields) {
+      let values = []
+      try {
+        await openFilter(); await pick('keyboard', field)
+        await page.waitForSelector(`.filter-pop[aria-label="Filter by ${field}"] [role=option]`, { timeout: 2000 })
+        values = await options()
+      } catch { /* the value list never opened */ }
+      await close()
+      // a value that changes the list, if any (the first of them), else the first value
+      let chosen = values[0], best = null
+      for (const v of values.slice(0, 5)) {
+        try { await apply('keyboard', field, v) } catch { break }
+        const n = await rows(page)
+        await fresh(lib)
+        if (n !== total) { chosen = v; best = n; break }
+      }
+      const res = { field, value: chosen }
+      for (const how of ['keyboard', 'mouse']) {
+        let r
+        try {
+          await apply(how, field, chosen)
+          const c = await chips()
+          const n = await rows(page)
+          const expected = await fromAddress()
+          r = { chip: c.length === 1 && c[0].includes(chosen), n, expected, closed: !(await page.locator('.filter-pop').count()) }
+          await page.locator('.filter-chip-x').first().click()
+          await pause(200)
+          r.back = (await rows(page)) === total && (await chips()).length === 0
+        } catch (e) {
+          r = { error: String(e.message ?? e).split('\n')[0] }
+          await close()
+          await fresh(lib)
+        }
+        res[how] = r
+        ok = ok && !r.error && r.chip && r.n === r.expected && r.closed && r.back && (best == null || r.n === best)
+      }
+      report.push(res)
+    }
+    // Backspace in the empty search removes the last chip
+    let bs = false
+    try {
+      await apply('keyboard', fields[0], (await (async () => { await openFilter(); await pick('keyboard', fields[0]); const v = await options(); await close(); return v })())[0])
+      await page.locator('.toolbar-search input').click()
+      await page.keyboard.press('Backspace')
+      await pause(200)
+      bs = (await chips()).length === 0 && (await rows(page)) === total
+    } catch { bs = false }
+    step(`${lib}: every filter field (${fields.length}) applies with the keyboard and with the mouse: a chip, the rows of the same filter from the address, the popover closed; × brings the list back; Backspace in the empty search removes the last chip`,
+      ok && bs, `${total} rows; ${JSON.stringify(report).slice(0, 1500)}; backspace ${bs}`)
+    await close()
+  }
+  await check.context.close()
+  await context.close()
+}
+
 const browser = await chromium.launch()
 let files = []
 try {
   await setup(browser)
-  await sidebarFold(browser)
-  await round6(browser)
-  await foldRealtime(browser)
-  await round8(browser)
-  await round9(browser)
-  await navigation(browser)
-  await levels(browser)
-  await characters(browser)
-  await columns(browser)
-  await review(browser)
-  await sidebarChrome(browser)
-  await popovers(browser)
-  await round3(browser)
-  await round4(browser)
-  await round5(browser)
-  files = await screenshots(browser)
-  files.push(...(await bigDashboard(browser)))
+  const only = process.env.WALK_ONLY // filters or v062 (with the review answer): setup and those checks only
+  if (only === 'v062') { await v062(browser); await round5(browser) } else await filters(browser)
+  if (!only) {
+    await sidebarFold(browser)
+    await round6(browser)
+    await foldRealtime(browser)
+    await round8(browser)
+    await round9(browser)
+    await v062(browser)
+    await navigation(browser)
+    await levels(browser)
+    await characters(browser)
+    await columns(browser)
+    await review(browser)
+    await sidebarChrome(browser)
+    await popovers(browser)
+    await round3(browser)
+    await round4(browser)
+    await round5(browser)
+    files = await screenshots(browser)
+    files.push(...(await bigDashboard(browser)))
+  }
 } finally {
   await browser.close()
 }

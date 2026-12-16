@@ -1,21 +1,14 @@
-/* The head of a library page: the title in the display font, one muted line, one primary button and a ⋯ menu
-   for the rare actions. Shared helpers for the five lists sit here too. */
+/* The head of a library page: the title in the display font and one muted line. The New button and the ⋯ menu
+   are at the right end of the toolbar (ListTools NewButton). Shared helpers for the five lists sit here too. */
 import type { ReactNode } from 'react'
 import type { FilterField } from './ListToolbar'
-import { MoreMenu } from './ItemActions'
 
-export default function LibraryHeader({ title, line, primary, menu, menuLabel }: {
-  title: string; line: ReactNode; primary?: ReactNode; menu?: ReactNode; menuLabel?: string
-}) {
+export default function LibraryHeader({ title, line }: { title: string; line: ReactNode }) {
   return (
     <header className="lib-head">
       <div className="lib-title">
         <h1>{title}</h1>
         <p className="muted lib-line">{line}</p>
-      </div>
-      <div className="lib-actions">
-        {primary}
-        {menu && <MoreMenu label={menuLabel ?? `More actions for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
       </div>
     </header>
   )

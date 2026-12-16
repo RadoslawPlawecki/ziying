@@ -8,7 +8,7 @@
    Also the play button of a row: the character's recording, stopped by a second click. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, peek, type Character, type Word } from '../api'
-import { formatDayMonth, formatDate, formatNumber, plural } from '../format'
+import { formatDue, formatNumber, plural } from '../format'
 import { typing } from '../keyboard'
 import { useLabels } from '../settings'
 import { GlyphSlot } from './CardLayout'
@@ -76,12 +76,6 @@ export interface PeekItem { kind: PeekKind; id: number }
 const urlOf = (it: PeekItem) => (it.kind === 'character' ? `/api/content/characters/${it.id}` : `/api/content/words/${it.id}`)
 const editOf = (it: PeekItem) => (it.kind === 'character' ? `/characters/${it.id}` : `/words/${it.id}`)
 
-/** "16 December", with the year only when it is not this year. */
-export function shortDate(iso: string, now = new Date()): string {
-  const d = new Date(iso)
-  return d.getFullYear() === now.getFullYear() ? formatDayMonth(d) : formatDate(d)
-}
-
 /** The rows before and after `id` in the list on the page (the order the user sees), loaded ahead. */
 function prefetchNeighbours(item: PeekItem, listKind: PeekKind | undefined) {
   if (listKind !== item.kind) return
@@ -143,8 +137,8 @@ export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
   )
 }
 
-/** The panel's frame: the level as a chip on the left, Edit and Close on the right (the card below names the
- *  item); Esc closes, E edits. */
+/** The panel's frame: Edit on the left, Close on the right, a hairline under them; then the level as a muted
+ *  label 12 px above the card (which names the item). Esc closes, E edits. */
 function PeekFrame({ title, onClose, editHref, children, bodyRef, level }: {
   title: string; onClose: () => void; editHref: string; children: ReactNode; bodyRef: React.Ref<HTMLDivElement>
   level: number | null
@@ -165,14 +159,16 @@ function PeekFrame({ title, onClose, editHref, children, bodyRef, level }: {
   return (
     <aside className="peek" aria-label={title} style={{ width: PEEK_WIDTH }}>
       <div className="peek-bar">
-        {level != null && <span className="level-chip">Level {formatNumber(level)}</span>}
-        <span className="spacer" />
         <a className="btn peek-edit" href={`#${editHref}`} title="Edit (E)"><Icon name="edit" size={14} />Edit</a>
+        <span className="spacer" />
         <button type="button" className="btn ghost icon-btn peek-close" aria-label="Close the preview (Esc)" title="Close (Esc)" onClick={onClose}>
           <Icon name="close" />
         </button>
       </div>
-      <div className="peek-body" ref={bodyRef}>{children}</div>
+      <div className="peek-body" ref={bodyRef}>
+        {level != null && <p className="peek-level-label">Level {formatNumber(level)}</p>}
+        {children}
+      </div>
     </aside>
   )
 }
@@ -183,13 +179,15 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return <section className="peek-section" aria-label={title}><h3>{title}</h3>{children}</section>
 }
 
-/** Status as a compact table: one row per card. */
-function CardTable({ cards }: { cards: { kind: string; state: string; suspended: number; due_at: string | null; interval_days: number | null; ease?: number | null }[] }) {
+/** Status as a compact table: one row per card; State, Due (format.ts formatDue) and Interval. No Ease: it is
+ *  on the edit page and in the exports. */
+function CardTable({ cards }: { cards: { kind: string; state: string; suspended: number; due_at: string | null; interval_days: number | null }[] }) {
   const L = useLabels()
   if (!cards.length) return <p className="muted tiny">No cards.</p>
   return (
     <table className="peek-table">
-      <thead><tr><th scope="col"><span className="sr-only">Card</span></th><th scope="col">State</th><th scope="col">Due</th><th scope="col">Interval</th><th scope="col">Ease</th></tr></thead>
+      <colgroup><col className="pc-kind" /><col className="pc-state" /><col /><col className="pc-interval" /></colgroup>
+      <thead><tr><th scope="col"><span className="sr-only">Card</span></th><th scope="col">State</th><th scope="col">Due</th><th scope="col" className="num">Interval</th></tr></thead>
       <tbody>
         {cards.map((c) => {
           const seen = c.state !== 'new' && !c.suspended
@@ -197,9 +195,8 @@ function CardTable({ cards }: { cards: { kind: string; state: string; suspended:
             <tr key={c.kind}>
               <th scope="row">{L.kind(c.kind as never)}</th>
               <td>{c.suspended ? 'Suspended' : STATE[c.state] ?? c.state}</td>
-              <td>{seen && c.due_at ? shortDate(c.due_at) : ''}</td>
-              <td>{seen && c.interval_days != null ? plural(Math.round(c.interval_days), 'day') : ''}</td>
-              <td>{seen && c.ease != null ? c.ease.toFixed(2) : ''}</td>
+              <td>{seen && c.due_at ? formatDue(c.due_at) : ''}</td>
+              <td className="num">{seen && c.interval_days != null ? plural(Math.round(c.interval_days), 'day') : ''}</td>
             </tr>
           )
         })}
@@ -256,14 +253,25 @@ function CharacterContent({ ch, onOpen, sound }: { ch: Character; onOpen: (it: P
   )
 }
 
+/** The word's hanzi in the 160 px box: 56 px up to 2 characters, smaller for 3 and 4, so they fit on one line. */
+export function wordSize(chars: number): number {
+  if (chars <= 2) return 56
+  if (chars === 3) return 44
+  if (chars === 4) return 34
+  return 28
+}
+
 function WordContent({ w, onOpen }: { w: Word; onOpen: (it: PeekItem) => void }) {
   return (
     <>
       <div className="peek-card">
-        <div className="peek-visual peek-word-box"><span className="peek-word-big" lang="zh-CN">{w.text}</span></div>
+        <div className="peek-visual peek-word-box">
+          <span className="peek-word-big" lang="zh-CN" style={{ fontSize: wordSize([...w.text].length) }}>{w.text}</span>
+        </div>
         <div className="peek-text">
           <div className="peek-main peek-meaning" title={w.meaning}>{w.meaning}</div>
           <div className="peek-sub">{w.pinyin}</div>
+          {/* words have no recordings (yet): the Audio button would go here, its bottom on the box's bottom */}
         </div>
       </div>
       <Section title="Characters">

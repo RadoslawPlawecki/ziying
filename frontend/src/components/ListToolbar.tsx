@@ -1,12 +1,14 @@
 /* The toolbar of a library list: search, the Filter popover (field → value → a removable chip), the Display
-   popover (group by, sort, visible columns, fold/unfold all), the result count and the empty-result line.
-   Both popovers share one layout: a grid of 32 px rows, labels in an 80 px column and controls in a 220 px one,
-   12 px padding and the same width every time; they open and close with the animation of components/Presence. */
+   popover (group by, sort, visible columns, fold/unfold all), the result count while a search or filter is on,
+   and the empty-result line. The Filter popover is a command list (a search field over the choices, as in
+   Linear); Display is a grid of 32 px rows, labels in an 80 px column and controls in a 220 px one. Both are
+   the same width every time and open and close with the animation of components/Presence. */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ListView } from '../listState'
 import { formatNumber } from '../format'
 import Icon from './Icon'
 import { PopPanel, Presence } from './Presence'
+import Select, { selectOpen } from './Select'
 
 /** A filter: its values as [id, label]. With `chipOnly`, the chip shows the value's label alone ("2+ misses,
  *  30 days"), when the label would only repeat it. */
@@ -18,32 +20,49 @@ function usePopover() {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
-    const click = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); (box.current?.querySelector('.pop-trigger') as HTMLElement | null)?.focus() }
+    // a press outside closes it. Checked in the capture phase and on the event's path: a choice inside it may
+    // re-render the popover while the press is handled (the field list gives way to the values), and the
+    // pressed option is then no longer in the document by the time the press bubbles up here
+    const click = (e: MouseEvent) => {
+      const el = box.current
+      // (the list of a select inside it is drawn over the page, outside its box)
+      const path = e.composedPath()
+      if (el && !path.includes(el) && !path.some((n) => n instanceof Element && n.classList.contains('select-pop'))) setOpen(false)
     }
-    document.addEventListener('mousedown', click)
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !selectOpen()) { e.stopPropagation(); setOpen(false); (box.current?.querySelector('.pop-trigger') as HTMLElement | null)?.focus() }
+    }
+    document.addEventListener('mousedown', click, true)
     document.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('mousedown', click); document.removeEventListener('keydown', key, true) }
+    return () => { document.removeEventListener('mousedown', click, true); document.removeEventListener('keydown', key, true) }
   }, [open])
   return { open, setOpen, box }
 }
 
-/** A list of choices with a narrowing field: ↑/↓ move, Enter picks, Backspace in an empty field goes back. */
-function PickList({ items, onPick, onBack, placeholder, label, caption }: {
-  items: [string, string][]; onPick: (v: string) => void; onBack?: () => void; placeholder: string; label: string; caption: string
+/** A command list: a field that narrows the choices under it; ↑/↓ move, Enter or a click picks. In a value list
+ *  a back arrow (or Backspace in the empty field) returns to the fields. */
+function PickList({ items, onPick, onBack, placeholder, label, title }: {
+  items: [string, string][]; onPick: (v: string) => void; onBack?: () => void; placeholder: string; label: string; title?: string
 }) {
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const input = useRef<HTMLInputElement>(null)
+  const id = useId()
   useEffect(() => { input.current?.focus() }, [])
   const shown = items.filter(([, l]) => l.toLowerCase().includes(q.trim().toLowerCase()))
   useEffect(() => { setAt(0) }, [q])
   return (
-    <div className="pop-grid pick">
-      <span className="pop-label" aria-hidden="true">{caption}</span>
-      <input ref={input} className="pick-input pop-control" value={q} placeholder={placeholder} aria-label={label}
-             role="combobox" aria-expanded="true" aria-controls={`pick-${label}`} aria-activedescendant={shown[at] ? `pick-${label}-${at}` : undefined}
+    <div className="cmd">
+      {onBack && (
+        <div className="cmd-head">
+          <button type="button" className="cmd-back" aria-label="Back to the filter fields" title="Back (Backspace)" onClick={onBack}>
+            <Icon name="arrow-left" size={14} />
+          </button>
+          <span className="cmd-title">{title}</span>
+        </div>
+      )}
+      <input ref={input} className="cmd-input" value={q} placeholder={placeholder} aria-label={label}
+             role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={shown[at] ? `${id}-${at}` : undefined}
              onChange={(e) => setQ(e.target.value)}
              onKeyDown={(e) => {
                if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(shown.length - 1, a + 1)) }
@@ -51,11 +70,12 @@ function PickList({ items, onPick, onBack, placeholder, label, caption }: {
                else if (e.key === 'Enter') { e.preventDefault(); if (shown[at]) onPick(shown[at][0]) }
                else if (e.key === 'Backspace' && !q && onBack) { e.preventDefault(); onBack() }
              }} />
-      <div className="pick-list pop-control-col" role="listbox" id={`pick-${label}`} aria-label={label}>
+      <div className="cmd-list" role="listbox" id={`${id}-list`} aria-label={label}>
         {shown.length === 0 && <div className="pick-empty muted">No match</div>}
         {shown.map(([v, l], i) => (
-          <div key={v} id={`pick-${label}-${i}`} role="option" aria-selected={i === at} className="pick-option"
-               onMouseMove={() => setAt(i)} onMouseDown={(e) => { e.preventDefault(); onPick(v) }}>{l}</div>
+          <div key={v} id={`${id}-${i}`} role="option" aria-selected={i === at} className="pick-option" data-value={v}
+               onMouseMove={() => setAt(i)} onMouseDown={(e) => e.preventDefault() /* keep the focus in the field */}
+               onClick={() => onPick(v)}>{l}</div>
         ))}
       </div>
     </div>
@@ -80,8 +100,8 @@ function FilterButton({ fields, view, setView, editing, setEditing }: {
         {pop.open && (
           <PopPanel className="popover filter-pop" role="dialog" aria-label={f ? `Filter by ${f.label}` : 'Filter'}>
             {!f
-              ? <PickList key="fields" label="Filter field" caption="Field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} />
-              : <PickList key={f.key} label={f.label} caption={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)}
+              ? <PickList key="fields" label="Filter field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} />
+              : <PickList key={f.key} label={f.label} title={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)}
                           onPick={(v) => { setView({ filters: { ...view.filters, [f.key]: v } }); pop.setOpen(false) }} />}
           </PopPanel>
         )}
@@ -111,16 +131,13 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
               {groups.length > 1 && (
                 <>
                   <label className="pop-label" htmlFor={`${id}-group`}>Group by</label>
-                  <select id={`${id}-group`} className="pop-control" value={view.group} onChange={(e) => setView({ group: e.target.value })}>
-                    {groups.map((g) => <option key={g.id} value={g.id}>{g.label}</option>)}
-                  </select>
+                  <Select id={`${id}-group`} className="pop-control" value={view.group} onChange={(group) => setView({ group })}
+                          options={groups.map((g) => [g.id, g.label])} />
                 </>
               )}
               <label className="pop-label" htmlFor={`${id}-sort`}>Sort</label>
               <div className="pop-control pop-sort">
-                <select id={`${id}-sort`} value={view.sort} onChange={(e) => setView({ sort: e.target.value })}>
-                  {sorts.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                </select>
+                <Select id={`${id}-sort`} value={view.sort} onChange={(sort) => setView({ sort })} options={sorts.map((s) => [s.id, s.label])} />
                 <button type="button" className="btn pop-dir" title={asc ? 'Ascending' : 'Descending'}
                         aria-label={asc ? 'Ascending, click for descending' : 'Descending, click for ascending'}
                         onClick={() => setView({ dir: asc ? 'desc' : 'asc' })}>
@@ -155,11 +172,13 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
 }
 
 export default function ListToolbar({
-  view, setView, fields, groups, sorts, columns = [], defaultCols = [], shown, total, noun, nouns, placeholder, onFold, allFolded, children,
+  view, setView, fields, groups, sorts, columns = [], defaultCols = [], shown, total, noun, nouns, placeholder, onFold, allFolded, children, actions,
 }: {
   view: ListView; setView: (p: Partial<ListView>) => void; fields: FilterField[]; groups: Choice[]; sorts: Choice[]
   columns?: Choice[]; defaultCols?: string[]; shown: number; total: number; noun: string; nouns: string; placeholder: string
   onFold?: (fold: boolean) => void; allFolded?: boolean; children?: ReactNode
+  /** the page's New button and its ⋯ menu, at the right end of the row (alone while the list is empty) */
+  actions?: ReactNode
 }) {
   const [editing, setEditing] = useState<string | null>(null)
   const chips = useMemo(() => Object.entries(view.filters).filter(([, v]) => v).map(([k, v]) => {
@@ -167,21 +186,34 @@ export default function ListToolbar({
     return { key: k, label: f?.label ?? k, value: f?.values.find(([id]) => id === v)?.[1] ?? v, bare: !!f?.chipOnly }
   }), [view.filters, fields])
   const search = useRef<HTMLInputElement>(null)
+  const filtering = view.q.trim() !== '' || chips.length > 0
   return (
     <div className="list-toolbar">
-      <div className="toolbar-row" role="search" aria-label={`Filter ${nouns}`}>
+      <div className="toolbar-row">
+        {total > 0 && <div className="toolbar-tools" role="search" aria-label={`Filter ${nouns}`}>
         <span className="toolbar-search">
           <Icon name="search" />
           <input ref={search} type="search" aria-label={`Search ${nouns}`} placeholder={placeholder} value={view.q}
                  onChange={(e) => setView({ q: e.target.value })}
-                 onKeyDown={(e) => { if (e.key === 'Escape' && view.q) { e.preventDefault(); setView({ q: '' }) } }} />
+                 onKeyDown={(e) => {
+                   if (e.key === 'Escape' && view.q) { e.preventDefault(); setView({ q: '' }) }
+                   else if (e.key === 'Backspace' && !view.q && chips.length) { // the last chip goes
+                     e.preventDefault()
+                     const { [chips[chips.length - 1].key]: _, ...rest } = view.filters
+                     setView({ filters: rest })
+                   }
+                 }} />
         </span>
         <FilterButton fields={fields} view={view} setView={setView} editing={editing} setEditing={setEditing} />
         <DisplayButton view={view} setView={setView} groups={groups} sorts={sorts} columns={columns} defaultCols={defaultCols} onFold={onFold} allFolded={allFolded} />
         {children}
-        <span className="toolbar-count muted" aria-live="polite">
-          {shown === total ? `${formatNumber(total)} ${total === 1 ? noun : nouns}` : `${formatNumber(shown)} of ${formatNumber(total)} ${total === 1 ? noun : nouns}`}
+        {/* the sidebar already gives the total: a count only while a search or filter narrows the list */}
+        {/* (the live region stays, so the count is announced when it appears) */}
+        <span className="toolbar-live" aria-live="polite">
+          {filtering && <span className="toolbar-count muted">{`${formatNumber(shown)} of ${formatNumber(total)} ${total === 1 ? noun : nouns}`}</span>}
         </span>
+        </div>}
+        {actions && <div className="toolbar-actions">{actions}</div>}
       </div>
       {chips.length > 0 && (
         <div className="chip-row" aria-label="Active filters">

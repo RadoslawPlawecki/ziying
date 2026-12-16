@@ -9,8 +9,8 @@ export const KIND_DOT: Record<Kind, string> = {
 }
 
 export type Rating = 1 | 2 | 3 | 4
-/** A rating button; `disabled` + `reason` when the session rules switch it off (Too easy after Incorrect). */
-export interface Button { rating: Rating; label: string; interval: string; days: number | null; disabled?: boolean; reason?: string }
+/** A rating button; `disabled` when the session rules switch it off (Too easy after Incorrect). */
+export interface Button { rating: Rating; label: string; interval: string; days: number | null; disabled?: boolean }
 
 export interface CharRef { id: number; hanzi: string; keyword: string | null; pinyin: string | null; level: number }
 
@@ -19,6 +19,8 @@ export const CATEGORIES: Category[] = ['male', 'female', 'fictional', 'custom']
 
 interface CardCols {
   card_id?: number | null; card_state?: string | null; card_suspended?: number | null; used_by?: number
+  /** when its own card is due (null while it is new) */
+  card_due_at?: string | null
   /** the level its card is reviewed with (own, or the lowest of its characters) */
   level_effective?: number | null
   level_from_characters?: number | null

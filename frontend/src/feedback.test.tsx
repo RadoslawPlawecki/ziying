@@ -132,7 +132,7 @@ describe('typing a hanzi fills in what it can', () => {
     expect(document.body.textContent).toContain('Tom')
     expect(document.body.textContent).toContain('Bakery')
     const hint = document.querySelector('.auto-hint')?.textContent ?? ''
-    for (const w of ['keyword', 'pinyin', 'tone', 'level', 'guest', 'place']) expect(hint).toContain(w)
+    for (const w of ['keyword', 'pinyin', 'tone', 'level', 'guest', 'place']) expect(hint.toLowerCase()).toContain(w)
     // editing a field takes it off the list
     fireEvent.change(screen.getByLabelText(/^Keyword/), { target: { value: 'soil' } })
     expect(document.querySelector('.auto-hint')?.textContent).not.toContain('keyword')

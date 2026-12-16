@@ -9,7 +9,7 @@
      the same place (Hanzi Writer, local stroke data, theme colours), holding the full character at
      the end. Without stroke data it shows the stored GIF in the same frame, else the character.
    - LabelHeader: guest and place cards ("zh-" big + category, then the question or the name).
-   - UsedIn: "Used in (3 characters)" as a grid of chips, 12 shown before "Show all". */
+   - UsedIn: "Used in" as a grid of chips, 12 shown before "Show all". */
 import HanziWriter from 'hanzi-writer'
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react'
 import { plural } from '../format'
@@ -218,16 +218,17 @@ export interface UseChip { key: string | number; href: string; hanzi: string; te
 
 const SHOWN = 12
 
-/** "Used in, 3 characters" with a grid of chips; more than 12 collapse behind "Show all (N)". */
+/** "Used in words, 3 words" with a grid of chips; more than 12 collapse behind "Show all (N)". `noCount` (guest,
+ *  place and object cards): the chips only, how many there are is in the item's edit dialog. */
 export function UsedIn({
-  title, count, noun, nouns, chips, empty, bareCount,
-}: { title: string; count?: number; noun: string; nouns: string; chips: UseChip[]; empty: string; bareCount?: boolean }) {
+  title, count, noun, nouns, chips, empty, bareCount, noCount,
+}: { title: string; count?: number; noun: string; nouns: string; chips: UseChip[]; empty: string; bareCount?: boolean; noCount?: boolean }) {
   const [all, setAll] = useState(false)
   const total = count ?? chips.length
   const shown = all ? chips : chips.slice(0, SHOWN)
   return (
     <section className="used-in" aria-label={title}>
-      <h3 className="used-in-title">{title} <span className="count-chip">{bareCount ? total : plural(total, noun, nouns)}</span></h3>
+      <h3 className="used-in-title">{title}{!noCount && <> <span className="count-chip">{bareCount ? total : plural(total, noun, nouns)}</span></>}</h3>
       {total === 0 ? <p className="muted used-in-empty">{empty}</p> : (
         <>
           <div className="used-in-grid">
@@ -239,7 +240,7 @@ export function UsedIn({
             ))}
           </div>
           {!all && chips.length > SHOWN && (
-            <button type="button" className="btn small ghost used-in-more" onClick={() => setAll(true)}>Show all ({chips.length})</button>
+            <button type="button" className="btn small ghost used-in-more" onClick={() => setAll(true)}>Show all{!noCount && ` (${chips.length})`}</button>
           )}
           {total > chips.length && <p className="tiny muted used-in-more">and {total - chips.length} more</p>}
         </>

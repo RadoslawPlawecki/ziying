@@ -6,6 +6,7 @@ import { api, CATEGORIES, isHanzi, type Category, type Match } from '../api'
 import { useLabels, useSettings } from '../settings'
 import Icon from './Icon'
 import { Presence, usePopMotion } from './Presence'
+import Select, { selectOpen } from './Select'
 
 export type LookupType = 'guest' | 'place' | 'object'
 
@@ -31,7 +32,7 @@ function withGlyphs(text: string): ReactNode {
   return parts.length === 1 ? text : parts.map((p, i) => (i % 2 ? <span key={i} className="title-glyph" lang="zh-CN">{p}</span> : p))
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /** Every dialog of the app. Show it inside <Presence> ({open && <Modal …/>}) so it closes with its animation.
  *  - a header (the title, a close button), a body that scrolls on its own (at most 85vh in all), a footer
@@ -40,13 +41,15 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  *  - `onSubmit`: the body and footer are one form (Enter in a field, the primary button);
  *  - Esc closes, Ctrl/Cmd+Enter presses the footer's primary button (the last .primary or [data-primary]); Tab stays inside; on close the focus goes
  *    back to the control that opened it. */
-export function Modal({ title, heading, onClose, children, size = 'edit', className, footer, onSubmit }: {
+export function Modal({ title, heading, onClose, children, size = 'edit', className, footer, onSubmit, noValidate = false }: {
   title: string; onClose: () => void; children: ReactNode; className?: string
   /** shown instead of the title (which stays the dialog's accessible name) */
   heading?: ReactNode
   size?: 'confirm' | 'edit'
   footer?: ReactNode
   onSubmit?: (e: FormEvent<HTMLFormElement>) => void
+  /** the dialog says what is wrong under its fields itself, instead of the browser's bubbles */
+  noValidate?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -71,10 +74,17 @@ export function Modal({ title, heading, onClose, children, size = 'edit', classN
     const on = (e: KeyboardEvent) => {
       const el = panel.current
       if (!el) return
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); return }
+      if (e.key === 'Escape') {
+        if (selectOpen()) return // closes its own list first
+        e.stopPropagation()
+        onClose()
+        return
+      }
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         // the primary action: the last primary button of the footer (or one marked data-primary, as Delete for good)
-        const primary = [...el.querySelectorAll<HTMLButtonElement>('.modal-foot .btn.primary, .modal-foot [data-primary]')].at(-1)
+        // (with Shift: Create and add another, where a dialog has it)
+        const another = e.shiftKey ? el.querySelector<HTMLButtonElement>('.modal-foot [data-another]') : null
+        const primary = another ?? [...el.querySelectorAll<HTMLButtonElement>('.modal-foot .btn.primary, .modal-foot [data-primary]')].at(-1)
         if (primary?.disabled) { e.preventDefault(); return }
         if (primary) { e.preventDefault(); e.stopPropagation(); primary.click() }
         return
@@ -106,7 +116,7 @@ export function Modal({ title, heading, onClose, children, size = 'edit', classN
             <Icon name="close" size={16} />
           </button>
         </div>
-        {onSubmit ? <form className="modal-form" onSubmit={onSubmit} noValidate={false}>{inner}</form> : inner}
+        {onSubmit ? <form className="modal-form" onSubmit={onSubmit} noValidate={noValidate}>{inner}</form> : inner}
       </div>
     </div>
   )
@@ -315,10 +325,11 @@ function toMatch(type: LookupType, row: Record<string, any>, categoryLabel?: str
 function useCreate(type: LookupType, onCreated: Created) {
   const [err, setErr] = useState('')
   const { categoryLabel } = useSettings()
-  const create = async (body: Record<string, unknown>) => {
+  const create = async (body: Record<string, unknown>, after?: () => Promise<void>) => {
     setErr('')
     try {
       const row = await api.post<Record<string, any>>(`/api/content/${ENDPOINT[type]}`, body)
+      await after?.().catch(() => {}) // the guest is saved even if the category's new name is not
       onCreated(toMatch(type, row, type === 'guest' ? categoryLabel(row.category) : null))
     } catch (e) { setErr((e as Error).message) }
   }
@@ -327,36 +338,40 @@ function useCreate(type: LookupType, onCreated: Created) {
 
 const looksLikeKey = (s: string) => /^[a-zü]{1,3}-$|^-[a-zü]{1,5}$/i.test(s)
 
-/** The four guest categories as choice chips (one radio group): the selected one is marked with the theme's
- *  accent-soft background and accent border. Arrow keys move between them, as in any radio group. */
-export function CategoryChips({ value, onChange, label = 'Category', invalid }: {
-  value: Category | ''; onChange: (c: Category) => void; label?: string; invalid?: boolean
+/** A guest's category. For Custom, a text field under it holds the category's name: one name for every guest in it
+ *  (the same as in Settings), saved together with the guest (useCustomLabel). */
+export function CategorySelect({ value, onChange, customLabel, onCustomLabel, ...control }: {
+  value: Category | ''; onChange: (c: Category) => void; customLabel: string; onCustomLabel: (v: string) => void
+  id?: string; invalid?: boolean; 'aria-describedby'?: string
 }) {
+  const L = useLabels()
   const { categoryLabel } = useSettings()
-  const name = useId()
   return (
-    <div className={`chip-choice${invalid ? ' invalid' : ''}`} role="radiogroup" aria-label={label}>
-      {CATEGORIES.map((c) => (
-        <label key={c} className={value === c ? 'chip-opt on' : 'chip-opt'}>
-          <input type="radio" name={name} value={c} checked={value === c} onChange={() => onChange(c)} />
-          <span>{categoryLabel(c)}</span>
-        </label>
-      ))}
-    </div>
+    <>
+      <Select {...control} value={value} onChange={(c) => onChange(c as Category)} options={CATEGORIES.map((c) => [c, categoryLabel(c) ?? c])} />
+      {value === 'custom' && (
+        <Field label="Custom label" className="custom-label" hint={`The name of this category, for every ${L.lc('guest')} in it.`}>
+          <input value={customLabel} onChange={(e) => onCustomLabel(e.target.value)} />
+        </Field>
+      )}
+    </>
   )
 }
+CategorySelect.isControl = true
 
-export function CategorySelect({ value, onChange, id, className, label, invalid }: {
-  value: Category | ''; onChange: (c: Category | '') => void; id?: string; className?: string; label?: string; invalid?: boolean
-}) {
-  const { categoryLabel } = useSettings()
-  return (
-    <select id={id} className={className} aria-label={label} value={value} onChange={(e) => onChange(e.target.value as Category | '')} required
-            aria-invalid={invalid || undefined}>
-      <option value="" disabled>Choose…</option>
-      {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
-    </select>
-  )
+/** The name of the custom category while it is edited, and what saves it: only with a guest in that category,
+ *  and only when it changed (left empty, the name stays as it was). */
+export function useCustomLabel() {
+  const { settings, save: saveSettings } = useSettings()
+  const current = settings?.guest_custom_category_label ?? ''
+  const [draft, setText] = useState<string | null>(null)
+  const text = draft ?? current
+  return {
+    current, text, setText,
+    save: async (category: string, label = text) => {
+      if (category === 'custom' && label.trim() && label.trim() !== current) await saveSettings({ guest_custom_category_label: label.trim() })
+    },
+  }
 }
 
 /** Level of a new guest, place or object: the character's level when created from its editor.
@@ -364,7 +379,7 @@ export function CategorySelect({ value, onChange, id, className, label, invalid 
 function LevelField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <Field label="Level" optional hint="Its own card is reviewed with this level.">
-      <input inputMode="numeric" className="narrow-input" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} />
+      <input inputMode="numeric" className="level-input" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} />
     </Field>
   )
 }
@@ -377,18 +392,19 @@ export function CreateGuestDialog({ text, level: startLevel, onClose, onCreated 
   const [initial, setInitial] = useState(looksLikeKey(text) ? text : '')
   const [name, setName] = useState(looksLikeKey(text) ? '' : text)
   const [category, setCategory] = useState<Category | ''>('')
+  const custom = useCustomLabel()
   const [level, setLevel] = useState(startLevel ?? '')
   const { err, create } = useCreate('guest', onCreated)
   return (
     <Modal title={`Create ${L.lc('guest')}`} onClose={onClose}
-      onSubmit={(e) => { e.preventDefault(); create({ initial, name, category, level: levelValue(level) }) }}
+      onSubmit={(e) => { e.preventDefault(); create({ initial, name, category, level: levelValue(level) }, () => custom.save(category)) }}
       footer={<><span className="spacer" />
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         <button className="btn primary" disabled={!initial.trim() || !name.trim() || !category}>Create {L.lc('guest')}</button></>}>
       <div className="mini-form">
         <Field label="Initial"><input autoFocus value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="f-" required /></Field>
         <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} required /></Field>
-        <Field as="div" label="Category"><CategoryChips value={category} onChange={setCategory} /></Field>
+        <Field label="Category"><CategorySelect value={category} onChange={setCategory} customLabel={custom.text} onCustomLabel={custom.setText} /></Field>
         <LevelField value={level} onChange={setLevel} />
         {err && <p className="error">{err}</p>}
       </div>

@@ -64,7 +64,7 @@ describe('the characters list', () => {
   const rows = [char(1, '一', { tone: 1 }), char(2, '二', { tone: 4 }), char(3, '三', { tone: 1, level: 2, status: 'mastered' })]
   const fetchRows = () => mockFetch((url) => (url === '/api/content/characters' ? rows : url.startsWith('/api/content/') ? [] : {}))
 
-  it('filters from the address become chips; the count says how many are shown', async () => {
+  it('filters from the address become chips; the count says how many are shown (only while filtering)', async () => {
     fetchRows()
     const { default: CharactersPage } = await import('./pages/Characters')
     await show(<CharactersPage params={new URLSearchParams('level=1&tone=4')} />)
@@ -76,6 +76,13 @@ describe('the characters list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove the Tone filter' }))
     expect(window.location.hash).toBe('#/library/characters?level=1')
     expect(document.querySelector('.toolbar-count')?.textContent).toBe('2 of 3 characters')
+    // Backspace in the empty search removes the last chip; with no filter and no search there is no count
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search characters' }), { key: 'Backspace' })
+    expect(document.querySelectorAll('.filter-chip')).toHaveLength(0)
+    expect(document.querySelector('.toolbar-count')).toBeNull()
+    expect(document.querySelector('.toolbar-live')!.getAttribute('aria-live')).toBe('polite')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search characters' }), { target: { value: '三' } })
+    expect(document.querySelector('.toolbar-count')?.textContent).toBe('1 of 3 characters')
   })
 
   it('the Filter popover works from the keyboard: field, then value, then a chip', async () => {

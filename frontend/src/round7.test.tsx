@@ -1,5 +1,6 @@
 // v0.6.1 round 7: the "Nothing to review" message in two lines (time and date never break), the coloured
 // Memory grid of the peek panel, and the edit dialog (glyph, level, characters, Delete for an item in use).
+import { LEVEL_AND_NOTES } from './components/dialogFields'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Character } from './api'
@@ -57,20 +58,19 @@ describe('the edit dialog', () => {
     heading: <>Edit object <span className="title-glyph" lang="zh-CN">一</span></>,
     fields: [
       { key: 'glyph', label: 'Glyph', required: true, className: 'glyph', lang: 'zh-CN' }, { key: 'meaning', label: 'Meaning', required: true },
-      { key: 'level', label: 'Level', kind: 'level' as const, hint: 'From its characters: 1' }, { key: 'notes', label: 'Notes', kind: 'notes' as const },
+      ...LEVEL_AND_NOTES,
     ],
     ...over,
   })
 
-  it('the glyph in the CJK fonts (input and title); Level with its hint on one line; Notes grows; Suspend explains itself', async () => {
+  it('the glyph in the CJK fonts (input and title); Level and Notes share a row; Notes grows; Suspend explains itself', async () => {
     await show(<ItemDialog {...props()} />)
     expect(document.querySelector('.modal h2')!.innerHTML).toContain('<span class="title-glyph" lang="zh-CN">一</span>')
     expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Edit object 一')
     const glyph = document.querySelector('input.glyph')!
     expect(glyph.getAttribute('lang')).toBe('zh-CN')
-    const row = document.querySelector('.level-row')!
-    expect([...row.children].map((e) => e.tagName + (e.className ? `.${e.className.split(' ').join('.')}` : ''))).toEqual(['INPUT.level-input', 'SPAN.field-help'])
-    expect(document.querySelector('textarea.notes-grow')).not.toBeNull()
+    expect(document.querySelector('.field-level')!.className).toContain('is-narrow')
+    expect(document.querySelector('.field-level')!.nextElementSibling!.querySelector('textarea.notes-grow.is-beside')!.getAttribute('rows')).toBe('1')
     expect(screen.getByRole('button', { name: 'Suspend' }).getAttribute('title')).toBe('Stop showing it in reviews. Nothing is deleted; Unsuspend brings it back with its history.')
   })
 

@@ -188,18 +188,19 @@ try {
     // 4. the Objects list right after adding one
     ;({ context, page } = await open(browser, '#/objects'))
     const [glyph, meaning] = extraGlyphs[theme]
-    const form = page.getByRole('form', { name: /Add an object/ })
-    await form.getByLabel('Glyph').fill(glyph)
-    await form.getByLabel('Meaning').fill(meaning)
-    await form.getByLabel('Level').fill('1')
-    await page.keyboard.press('Enter')
-    await pause(350)
+    const form = page.getByRole('dialog', { name: 'New object' })
+    const add = async () => {
+      await page.getByRole('button', { name: 'New object' }).click()
+      await form.getByLabel('Glyph').fill(glyph)
+      await form.getByLabel('Meaning').fill(meaning)
+      await form.getByLabel(/^Level/).fill('1')
+      await page.keyboard.press('Control+Enter')
+      await pause(400)
+    }
+    await add()
     await shot(page, '09-objects-after-add', { fullPage: false })
-    await form.getByLabel('Glyph').fill(glyph) // the same glyph again: the error under the field
-    await form.getByLabel('Meaning').fill(meaning)
-    await page.keyboard.press('Enter')
-    await pause(400)
-    await shot(page, '10-objects-duplicate-error', { fullPage: false, clip: { x: 0, y: 0, width: VIEW.width, height: 420 } })
+    await add() // the same glyph again: the error under the field
+    await shot(page, '10-objects-duplicate-error', { fullPage: false })
     await context.close()
 
     // 5. a place: read only, then in edit mode with an unsaved change

@@ -121,10 +121,17 @@ describe('the dashboard, round 3', () => {
     expect(document.querySelector('aside.peek')?.getAttribute('aria-label')).toBe('二 kw2')
   })
 
-  it('the level in progress: big cells for the level learned now and the one before it; Open goes to Levels', async () => {
+  it('the level in progress (v0.6.2): its row on a band, aria-current and "Level 2, in progress"; no text label; no column of big cells; Open goes to Levels', async () => {
     await showDashboard()
-    expect([...document.querySelectorAll('.wall-level-label')].map((l) => l.textContent)).toEqual(['Level 2 (learning now)', 'Level 1'])
-    expect([...document.querySelectorAll('.wall .wall-cell')].map((c) => c.textContent)).toEqual(['三', '四', '一', '二'])
+    expect([...document.querySelectorAll('.mosaic-level.is-now')].map((l) => l.getAttribute('data-level'))).toEqual(['2'])
+    const now = document.querySelector('.mosaic-level.is-now')!
+    expect(now.querySelector('.mosaic-label')!.textContent).toBe('21/2')
+    expect(now.getAttribute('aria-current')).toBe('true')
+    expect(screen.getByRole('group', { name: 'Level 2, in progress' })).toBe(now)
+    expect(document.body.textContent).not.toContain('learning now')
+    expect([...document.querySelectorAll('.mq')].map((c) => c.textContent)).toEqual(['一', '二', '三', '四', '五'])
+    expect(document.querySelector('.wall-split, .wall-level-label')).toBeNull()
+    expect(document.querySelector('.mosaic-scroll')!.className).toBe('mosaic-scroll') // 3 levels: no scroll box
     expect(within(tile('Characters')!).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/levels')
     expect(tile('Characters')!.querySelector('.wall-legend')?.textContent).toBe('NewLearningIn reviewMastered')
   })

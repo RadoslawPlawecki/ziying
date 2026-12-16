@@ -1,3 +1,4 @@
+import Select from '../components/Select'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Field from '../components/Field'
 import {
@@ -9,12 +10,12 @@ import DrawPad, { type DrawPadHandle } from '../components/DrawPad'
 import { CharacterBody, SpotList } from '../components/Details'
 import { type GifHandle } from '../components/GifPlayer'
 import Icon from '../components/Icon'
-import { CategorySelect, EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
+import { CategorySelect, useCustomLabel, EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
+import Tip from '../components/Tip'
 import WritingQuiz from '../components/WritingQuiz'
 import { formatDuration, formatMinutes, formatNumber, plural } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { suggestRating, type QuizResult } from '../quiz'
-import { diffAnswer, type DiffPart } from '../answerDiff'
 import { useLabels, useSettings } from '../settings'
 import { playRatingSound } from '../sounds'
 import { describeFilter, scopeFromParams } from './Dashboard'
@@ -52,6 +53,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const [toast, setToast] = useState('')
   // a rating the session rules switch off, pressed anyway: the button shakes and a line says why (nothing is saved)
   const [refused, setRefused] = useState<{ rating: Rating; n: number } | null>(null)
+  const [offTip, setOffTip] = useState<HTMLElement | null>(null) // the switched-off button under the mouse or the focus
   const [busy, setBusy] = useState(false)
   const [quiz, setQuiz] = useState<QuizResult | null>(null)
   const [startedAt] = useState(() => Date.now())
@@ -68,7 +70,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const currentId = useRef<number | null>(null)
 
   const card = data?.card
-  useEffect(() => { setRefused(null) }, [card?.card_id, phase])
+  useEffect(() => { setRefused(null); setOffTip(null) }, [card?.card_id, phase])
   const autoplayAudio = settings?.autoplay_audio ?? true
   const autoplayGif = settings?.autoplay_gif ?? true
   const loopGif = settings?.loop_gif ?? true
@@ -180,6 +182,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     if (phase !== 'revealed' || !card || sid === null || lock.current) return
     if (card.buttons.find((b) => b.rating === rating)?.disabled) { // Too easy after Incorrect: say why, save nothing
       setRefused((r) => ({ rating, n: (r?.n ?? 0) + 1 }))
+      setOffTip(null) // the line above the buttons says it now; the tooltip would cover it
       return
     }
     lock.current = true
@@ -380,19 +383,27 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
                 </p>
                 <div className="rating-buttons">
                   {card.buttons.map((b) => (
-                    // a button the session rules switch off stays in its place and focusable (aria-disabled, not
-                    // disabled), its reason where the interval would be and in its tooltip
+                    // a button the session rules switch off stays in its place with the same content, greyed, and
+                    // focusable (aria-disabled, not disabled); its reason is in the tooltip and the description
                     <button key={b.rating}
                             className={`rate rate-${b.rating}${suggestion?.rating === b.rating ? ' suggested' : ''}${b.disabled ? ' is-disabled' : ''}${refused?.rating === b.rating && b.disabled ? ` is-shaking shake-${refused.n % 2 ? 'a' : 'b'}` : ''}`}
-                            disabled={busy} aria-disabled={b.disabled || undefined} title={b.disabled ? refusalText(b.rating, L) : undefined}
+                            disabled={busy} aria-disabled={b.disabled || undefined}
                             onClick={() => rate(b.rating)}
-                            aria-describedby={suggestion?.rating === b.rating ? 'suggestion-reason' : undefined}>
+                            {...(b.disabled && {
+                              onMouseEnter: (e: { currentTarget: HTMLElement }) => setOffTip(e.currentTarget),
+                              onFocus: (e: { currentTarget: HTMLElement }) => setOffTip(e.currentTarget),
+                              onMouseLeave: () => setOffTip(null),
+                              onBlur: () => setOffTip(null),
+                            })}
+                            aria-describedby={b.disabled ? 'rate-off-reason' : suggestion?.rating === b.rating ? 'suggestion-reason' : undefined}>
                       <span className="rate-label">{L.rating(b.rating)}</span>
-                      {b.disabled ? <span className="rate-interval rate-reason">{b.reason}</span> : <span className="rate-interval">{b.interval}</span>}
+                      <span className="rate-interval">{b.interval}</span>
                       <kbd className="rate-key">{b.rating}</kbd>
                     </button>
                   ))}
                 </div>
+                {card.buttons.some((b) => b.disabled) && <span id="rate-off-reason" hidden>{offReason(L)}</span>}
+                {offTip && <Tip id="rate-off-tip" anchor={offTip}>{offReason(L)}</Tip>}
                 {suggestion && <span id="suggestion-reason" className="sr-only">Suggested by the writing quiz: {suggestion.reason}</span>}
                 <button className="never" onClick={suspend}>Never show again</button>
               </div>
@@ -457,12 +468,13 @@ function CardView({
       </div>
     )
   }
-  /** The answer side of a two-field card: one row per field with the correct answer and the result (a check
-   *  when it matches, else what was typed once, with the differences marked; "Skipped" when left empty). */
+  /** The answer side of a two-field card: one row per field with the correct answer, then what was typed, plain
+   *  (you judge it, the app never marks it), under one "You typed" heading. */
   const typedLines = (label: string, correct: string, mine: string, correctPinyin: string) => (
     <dl className="typed-compare" aria-label="Your answer">
+      <div className="tc-row tc-head" aria-hidden="true"><dt /><dd /><dd className="tc-col">You typed</dd></div>
       <CompareRow label={label} correct={correct} typed={mine} />
-      <CompareRow label="Pinyin" correct={correctPinyin} typed={typedPinyin} pinyin />
+      <CompareRow label="Pinyin" correct={correctPinyin} typed={typedPinyin} />
     </dl>
   )
   // the writing area stays after the reveal (what you wrote, next to the answer); the quiz stops taking strokes.
@@ -488,7 +500,7 @@ function CardView({
     </>
   )
   const usedBy = (chars?: CharRef[]) => (
-    <UsedIn title="Used in" noun="character" nouns="characters" empty="Not used in any character yet"
+    <UsedIn title="Used in" noCount noun="character" nouns="characters" empty="Not used in any character yet"
             chips={(chars ?? []).map((c) => ({
               key: c.id, href: `#/characters/${c.id}`, hanzi: c.hanzi, text: c.keyword ?? '',
               tooltip: [c.keyword, c.pinyin, `level ${c.level}`].filter(Boolean).join(', '),
@@ -521,7 +533,7 @@ function CardView({
     header = (
       <CharHeader slot={slot(it?.glyph ?? null, 'empty')} title={{ text: p.meaning, tooltip: p.meaning }}
                   meta={it
-                    ? { text: `${L.t('object')}, used in ${plural(shown?.used_by?.length ?? 0, 'character')}` }
+                    ? { text: L.t('object') }
                     : { text: card.quiz ? 'Which component is it? Write it stroke by stroke.' : 'Which component is it? Write or draw it.' }} />
     )
     body = <div className="prompt-work">{writing(260)}</div>
@@ -602,6 +614,7 @@ function QuickEdit({ card, item, onClose, onSaved }: { card: ReviewCard; item: a
       : card.kind === 'object' ? { meaning: item.meaning ?? '', notes: item.notes ?? '' } : { name: item.name ?? '', notes: item.notes ?? '' },
   )
   const [category, setCategory] = useState<Category | ''>(item.category ?? '')
+  const custom = useCustomLabel()
   const [err, setErr] = useState('')
   const [guest, setGuest] = useState<Match | null>(() => (isScene ? guestMatch(item.guest) : null))
   const [place, setPlace] = useState<Match | null>(() => (isScene ? placeMatch(item.place) : null))
@@ -619,7 +632,10 @@ function QuickEdit({ card, item, onClose, onSaved }: { card: ReviewCard; item: a
           object_ids: objects.map((o) => o.id),
         })
       else if (isWord) res = await api.put(`/api/content/words/${item.id}`, form)
-      else if (card.kind === 'guest') res = await api.put(`/api/content/guests/${item.id}`, { ...form, category: category || null })
+      else if (card.kind === 'guest') {
+        res = await api.put(`/api/content/guests/${item.id}`, { ...form, category: category || null })
+        await custom.save(category)
+      }
       else if (card.kind === 'place') res = await api.put(`/api/content/places/${item.id}`, form)
       else res = await api.put(`/api/content/objects/${item.id}`, form)
       onSaved(res)
@@ -628,7 +644,7 @@ function QuickEdit({ card, item, onClose, onSaved }: { card: ReviewCard; item: a
       setErr(m + (e as Error).message)
     }
   }
-  const field = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+  const field = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }))
   const title = isWord ? item.text : isScene ? item.hanzi : card.kind === 'guest' ? item.initial : card.kind === 'place' ? item.final : item.glyph
 
@@ -650,9 +666,7 @@ function QuickEdit({ card, item, onClose, onSaved }: { card: ReviewCard; item: a
           <div className="form-row">
             <Field label="Pinyin"><input value={form.pinyin} onChange={(e) => pinyinChange(e, (pinyin) => setForm((f) => ({ ...f, pinyin })))} /></Field>
             <Field label="Tone">
-              <select value={form.tone} onChange={field('tone')}>
-                <option value="">–</option>{[1, 2, 3, 4, 5].map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
+              <Select value={form.tone} onChange={(tone) => setForm((f) => ({ ...f, tone }))} options={[['', '–'], ...['1', '2', '3', '4', '5'].map((t): [string, string] => [t, t])]} />
             </Field>
           </div>
           <Field as="div" label={L.t('guest')}><EntityPicker type="guest" value={guest} onChange={setGuest} /></Field>
@@ -666,7 +680,7 @@ function QuickEdit({ card, item, onClose, onSaved }: { card: ReviewCard; item: a
           {card.kind === 'object'
             ? <Field label="Meaning"><input ref={(el) => { first.current = el }} value={form.meaning} onChange={field('meaning')} /></Field>
             : <Field label={L.t(card.kind)}><input ref={(el) => { first.current = el }} value={form.name} onChange={field('name')} /></Field>}
-          {card.kind === 'guest' && <Field as="div" label="Category"><CategorySelect label="Category" value={category} onChange={setCategory} /></Field>}
+          {card.kind === 'guest' && <Field label="Category"><CategorySelect value={category} onChange={setCategory} customLabel={custom.text} onCustomLabel={custom.setText} /></Field>}
           <Field label="Notes"><textarea rows={3} value={form.notes} onChange={field('notes')} /></Field>
         </>
       )}
@@ -679,28 +693,26 @@ function QuickEdit({ card, item, onClose, onSaved }: { card: ReviewCard; item: a
   )
 }
 
-const Parts = ({ parts }: { parts: DiffPart[] }) => (
-  <>{parts.map((p, i) => (p.kind === 'same' ? <span key={i}>{p.text}</span> : <span key={i} className={`d-${p.kind}`}>{p.text}</span>))}</>
-)
-
-/** One field of the comparison: label, the correct answer (letters left out underlined), then a check, or the
- *  typed answer with its wrong letters in the Incorrect colour, or "Skipped". */
-export function CompareRow({ label, correct, typed, pinyin = false }: { label: string; correct: string; typed: string; pinyin?: boolean }) {
-  const d = diffAnswer(correct ?? '', typed ?? '', pinyin)
+/** One field of the comparison: its label, the correct answer, then what was typed, as it was typed, in muted
+ *  text, the same whether it matches or not ("—" when the field was left empty). Nothing is marked right or wrong:
+ *  you are the judge of your own answer. */
+export function CompareRow({ label, correct, typed }: { label: string; correct: string; typed: string }) {
+  const mine = (typed ?? '').trim()
   return (
-    <div className={`tc-row tc-${d.status}`}>
+    <div className="tc-row">
       <dt className="field-label">{label}</dt>
-      <dd className="tc-correct">{d.status === 'different' ? <Parts parts={d.correct} /> : correct}</dd>
-      <dd className="tc-result">
-        {d.status === 'correct' && <span className="tc-ok"><Icon name="check" size={16} /><span className="sr-only">Correct</span></span>}
-        {d.status === 'skipped' && <span className="muted">Skipped</span>}
-        {d.status === 'different' && <span className="tc-typed"><span className="sr-only">You typed </span><Parts parts={d.typed} /></span>}
-      </dd>
+      <dd className="tc-correct">{correct}</dd>
+      <dd className="tc-typed"><span className="sr-only">You typed </span>{mine || <span aria-label="nothing">—</span>}</dd>
     </div>
   )
 }
 
-/** Why a rating is switched off, in a sentence: today only Too easy, after Incorrect on the same card in this
+/** The tooltip of a switched-off rating. */
+export function offReason(L: { rating: (r: Rating) => string }): string {
+  return `Not available after ${L.rating(1)} on this card in this session`
+}
+
+/** Why a rating is switched off, in a sentence, shown once it is chosen anyway: today only Too easy, after Incorrect on the same card in this
  *  session (the card was just forgotten, so the longest interval would be wrong). */
 export function refusalText(rating: Rating, L: { rating: (r: Rating) => string }): string {
   return `${L.rating(rating)} isn't available after ${L.rating(1)} on this card in this session. Choose 1–3.`

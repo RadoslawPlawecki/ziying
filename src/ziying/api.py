@@ -447,7 +447,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         extra = f"{used} AS used_by, COALESCE(t.level, {lowest}) AS level_effective, {lowest} AS level_from_characters"
         card_cols = "".join(
             f", (SELECT {field} FROM card c WHERE c.kind = '{kind}' AND c.{col} = t.id) AS {alias}"
-            for field, alias in (("id", "card_id"), ("state", "card_state"), ("suspended", "card_suspended"))
+            for field, alias in (("id", "card_id"), ("state", "card_state"), ("suspended", "card_suspended"),
+                                 ("due_at", "card_due_at"))
         )
         settings = get_settings(conn)
         labels_c = category_labels(settings)
@@ -495,9 +496,9 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
                     raise HTTPException(404, "not found")
                 col = {"guests": "guest_id", "places": "place_id", "objects": "object_id"}[entity]
                 row["used_by"] = content.characters_using(conn, col, item_id)
-                card = conn.execute(f"SELECT id, state, suspended FROM card WHERE {col} = ?", (item_id,)).fetchone()
+                card = conn.execute(f"SELECT id, state, suspended, due_at FROM card WHERE {col} = ?", (item_id,)).fetchone()
                 row.update(card_id=card["id"] if card else None, card_state=card["state"] if card else None,
-                           card_suspended=card["suspended"] if card else None)
+                           card_suspended=card["suspended"] if card else None, card_due_at=card["due_at"] if card else None)
                 return row
 
             @app.post(f"/api/content/{entity}", name=f"create_{entity}")

@@ -79,9 +79,12 @@ Guests, places and objects are picked with searchable fields: type an initial, a
 meaning; nothing is ever created without a small form you confirm. In the character editor the cards come in
 pairs that line up (Character beside Audio, Memory palace beside Stroke GIF); below 1100 px the right-hand
 ones go underneath. The tone follows the tone mark you type in the pinyin, and can still be changed by hand.
-In the Audio card each reading of a 多音字 is a row of the same height: its play button, pinyin, meaning (two
-lines at most; the whole of it on hover) and *Use*, or *✓ Chosen* on a faint tint; the recording follows in the
-same grid (*Attached*, or *Added when you save*), then *Use my own file…* and *Remove*.
+In the Audio card each reading of a 多音字 is a row 56 px high: its play button, pinyin, meaning (two lines at
+most; the whole of it on hover) and *Use*, or for the chosen reading *✓ Chosen*, a box of the same size with an
+accent border and tint; the rows themselves all look the same. The recording follows in the same grid
+(*Recording*, with *Attached* or *Added when you save* under it), then *Use my own file…* and *Remove*. Fields filled in for you are named under the title in plain words: *Level and pinyin were
+filled in automatically. Check them before saving.* The New and Edit pages (character, word, place) share the
+header spacing of every other page: the back link, the title 8 px under it, the first card 24 px below.
 
 Every form uses one field layout: the label (*optional* beside it when it is), the field, then any helper
 text 6 px under it; fields are 16 px apart.
@@ -112,10 +115,12 @@ Notifications appear at the bottom right, up to three: a title (*了 added to Le
 but not while the pointer or the focus is on them; errors stay until closed.
 
 A character or word row opens a **peek panel** on the right (420 px; the list narrows and hides its least
-important columns), with the level as a chip, Edit and Close in its bar. A character shows its stroke order
+important columns), with Edit on the left and Close on the right of its bar, and the level under it, above the
+card. A character shows its stroke order
 (160 px) and beside it the keyword, the pinyin and, level with the box's bottom, *Audio* and *Replay*, then **Memory** (guest, place and spot,
-objects), the scene, **Status** (a table: state, due, interval and ease of each card) and **Words** (each
-opens that word in the panel). A word shows the word (56 px), meaning and pinyin, then **Characters** (each
+objects), the scene, **Status** (a table: state, due date and interval of each card) and **Words** (each
+opens that word in the panel). A word shows the word in a box of the same size (56 px for two characters,
+smaller for three or four), its meaning and pinyin, then **Characters** (each
 opens that character; a missing one says *Not added yet*) and **Status**. The list keeps the focus, so
 `J`/`K` move and the panel follows: it stays in place and only its content changes, and the rows around the
 selected one are loaded ahead, so it never waits. `Esc` closes it and returns to the row; `E` or **Edit**
@@ -141,10 +146,15 @@ slowly), the current one a stronger tint and bold text; list rows hover the same
 its count in a small chip. The tab icon is 字 on a rounded square in the theme's accent colour. Moving between pages keeps the shell: the old page stays until the new one has its data (hovering an
 item loads it ahead; a placeholder shows only after 300 ms), every page starts at the top and Back returns
 to where you were.
-Guests, places, objects and words can also be added from the **add row** under their toolbar: `Enter` adds,
-the row empties (level included) and the cursor goes back to its first field, the new row is highlighted
-and scrolled into view, and a message offers **Undo** for 5 seconds (for a place also **Open**). A problem
-is shown under the field that caused it, and what you typed stays.
+Guests, places, objects and words are added in a **dialog** with the same fields as their edit dialog: **New …**
+at the right end of the toolbar, or `N`. *Create* (`Ctrl+Enter`) saves and closes, and the new row is
+highlighted and scrolled into view; *Create and add another* (`Ctrl+Shift+Enter`) saves and leaves the dialog
+open and empty, keeping the level (and a guest's category). A message offers **Undo** for 5 seconds. A problem
+is shown under the field that caused it, and what you typed stays; `Esc` asks first when something has been
+typed. A place can be given its five spots at once, and an object shows its strokes as soon as its glyph is
+typed. An empty *Level* (*Auto*) follows the lowest level of the item's characters.
+Every drop-down is the same themed list: arrows, `Home`/`End` or a typed letter move, `Enter` picks, `Esc` closes
+the list and leaves the dialog open.
 To stop reviewing an item, use **Suspend from review** (its cards and history stay; *Unsuspend* brings it
 back). Deleting is in the ⋯ menu and asks you to type the item's hanzi, initial, final or glyph.
 
@@ -171,8 +181,14 @@ opened them, and close the same way (a fade only when the system asks for reduce
 by level, status and "used by characters" (and their own extras). The search, filters, grouping and sort are
 kept in the address, so a reload or a shared link shows the same list. Groups have sticky headers, slide
 open and shut (groups of over 100 rows fade instead) and remember whether they are folded. The header row and
-the rows share one set of columns, so levels, counts and status chips line up; places show their five spots
-as columns ("—" for an unnamed one). Narrower windows hide the objects column first, then the place name.
+the rows share one set of columns, so levels, counts and status chips line up. Words, guests, places and
+objects have a **Due** column before the status, with the full date everywhere (*27 December 2026*, or *—*
+while new); places show their five spots as equal columns ("—" for an unnamed one; spots 4 and 5 hide first
+in a narrow window). The toolbar holds the search, **Filter** (a command list: type to narrow the fields, a
+field's values replace the list, a back arrow returns; `Backspace` in an empty search removes the last
+filter), **Display**, and at its right end the page's **New …** button (`N`) and its ⋯ menu. While a search
+or filter is active it says how many rows are shown, e.g. *12 of 65 characters*. Words within a level are listed in the order they were
+added (the word form has no position field; a position stored earlier is kept and exported). Narrower windows hide the objects column first, then the place name.
 `J`/`K` (or `↓`/`↑`) move through the rows, `Enter` opens one. Lists over 300 rows draw only what is on screen.
 
 **Keyboard everywhere:** `G` then `D` Dashboard, `R` Review, `L` Levels, `C` Characters, `W` Words, `U` Guests,
@@ -190,8 +206,8 @@ a meaning, a spot name…), so they can be completed in place; their cards come 
 
 A **word** is two or more hanzi, e.g. 人口. Words live in **Cards → Words**: a list (word, pinyin, meaning,
 level, characters, status, due date) with search and filters for level, status and "has missing characters",
-and an add row (word, pinyin, meaning, level) that fills pinyin and meaning from the dictionary when the word
-has one entry. **New word** opens the full editor.
+and a dialog for a new one (**New word** or `N`) that fills pinyin and meaning from the dictionary when the
+word has one entry, and offers the entries when it has several. The full editor is in the ⋯ menu, *New word with details…*.
 Each word has one card, **Word review**, with its own schedule.
 
 **Required:** the word (2+ hanzi, hanzi only), pinyin with tone marks (tone numbers are accepted and stored as
@@ -235,11 +251,9 @@ Each card has its **own schedule**, even within one character.
 
 **Scene (read) and word cards** have two fields, *Keyword* (for a word: *Meaning*) and *Pinyin*; `Tab` and
 `Shift+Tab` move between them, `Enter` reveals, and tone numbers turn into marks as you type (`ming2` → `míng`,
-`lv4` → `lǜ`). The answer side has a row per field: the correct value, then a check when you had it right,
-*Skipped* when the field was empty, or what you typed (once, muted) with the differences marked: letters you
-left out are an underlined gap in the correct value, wrong letters are in the Incorrect colour, and a wrong
-tone is marked on its vowel. Case and extra spaces never count, and in pinyin no space counts (`míng rì` =
-`míngrì`); tone marks do. The review log keeps both typed fields. Below it, a scene card shows its **guest**,
+`lv4` → `lǜ`). The answer side has a row per field: the correct value, then what you typed, plain and muted
+under one *You typed* heading (*—* when the field was empty). Nothing is marked right or wrong: you judge your
+own answer and rate it. The review log keeps both typed fields. Below it, a scene card shows its **guest**,
 **place and spot** and **objects** in three columns (one under another below 900 px).
 
 Prompts never contain audio or the GIF. **Revealing the answer** plays the audio and starts the stroke GIF
@@ -263,7 +277,7 @@ recall and time, and lists every card rated **Incorrect**
 (most often missed first), with links to edit it and to see its history.
 
 **Too easy after Incorrect.** A card rated Incorrect cannot be rated Too easy again in the same session:
-the button is greyed out, with *Not after Incorrect* where its interval would be, and stays in its place.
+the button stays in its place with its interval, greyed out, and its tooltip (mouse or keyboard focus) says why.
 Pressing it or `4` shakes it briefly, says why above the buttons and saves nothing; the server refuses it too.
 Undoing the Incorrect lifts this.
 
@@ -298,15 +312,15 @@ is hidden and the others in its row share its width):
    the median answer time of the last 14 days; shown from 20 answers), the reviews done and *Review all due*;
    its ⋯ menu starts sessions by card type or level. Beside it **Streak** and **Characters mastered** (of all,
    and how many in the last 7 days).
-2. **Characters**: two columns (one under the other below 1100 px). On the left, a mosaic of every character,
-   one row of squares per level, outlined while new, ochre in learning, green in review and in the accent colour
-   when mastered, with *in review or mastered / all* at the end of each row and the legend under it. The squares
-   grow to fill the column (10 to 24 px); one column per 25 levels (fewer only in a narrow window), so folding
-   the sidebar never changes it; with many levels it scrolls inside the tile, starting at the level you are
-   learning now. Hovering or focusing a square magnifies it into a 48 px tile with the hanzi and its keyword and
-   pinyin under it, without moving anything; a click or `Enter` opens it in the peek panel, arrow keys move. On
-   the right, the level you are learning now (the level of the next new card) and the one before it as large
-   cells with the hanzi.
+2. **Characters**: every character as a 32 px cell with its hanzi, one row per level across the whole tile
+   (long levels wrap within their row): outlined while new, on ochre in learning, green in review and the
+   accent colour when mastered, the legend under it. A narrow column on the left holds the level number and
+   *in review or mastered / all*; the level you are learning (the level of the next new card) has its number in
+   the accent colour and its row on a faint band. The cells are 32 px, or 24 px when the longest level would
+   otherwise take more than two lines. Up to 10 levels the tile shows them all; with more it stays 10 rows high
+   and scrolls inside, opening with the level you are learning near the bottom, with a soft fade at the edge
+   that has more. Hovering or focusing a cell magnifies it into a 48 px tile with its keyword and pinyin under
+   it, without moving anything; a click or `Enter` opens it in the peek panel, arrow keys move (and scroll).
 3. **Next 7 days** (⋯: 14 or 30 days, 12 weeks; hover or focus a bar for its count; each month is named under
    its first day; when the tile is too narrow for daily bars it shows one bar per week and says so) and
    **Activity**.
@@ -471,7 +485,7 @@ npm run build                    # rebuilds src/ziying/static/ (needs Node 20.19
 npm run fonts                    # copies the bundled fonts from their @fontsource packages
 npm run screenshots -- <url> [dir] [font ...]   # every theme and version, against a scratch copy
 npm run screenshots:patterns -- <url> [dir]    # patterns On/Off in every variant + contrast check (empty scratch folder)
-npm run screenshots:v05 -- <url> [dir]         # sessions, summaries, add rows, spots, heatmap (empty scratch folder)
+npm run screenshots:v05 -- <url> [dir]         # sessions, summaries, the create dialog, spots, heatmap (empty scratch folder)
 node tools/ui-walkthrough.mjs <url> [dir]      # v0.6.1 checks, sidebar video + screenshots (empty scratch folder)
 ```
 

@@ -542,7 +542,7 @@ def character_full(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | N
         "SELECT w.id, w.text, w.pinyin, w.meaning, w.level, c.state AS card_state, c.suspended AS card_suspended, "
         "c.due_at AS card_due_at FROM word w LEFT JOIN card c ON c.word_id = w.id AND c.kind = 'word_read' "
         "WHERE EXISTS (SELECT 1 FROM word_char wc WHERE wc.word_id = w.id AND wc.hanzi = ?) "
-        "ORDER BY w.level, w.lesson_order, w.id",
+        "ORDER BY w.level, w.id",  # words within a level: in the order they were added
         (ch["hanzi"],),
     ):
         w = dict(r)
@@ -1036,7 +1036,7 @@ def word_status(row: dict[str, Any]) -> str:
 def list_words(conn) -> list[dict[str, Any]]:
     settings = get_settings(conn)
     rows = []
-    for (wid,) in conn.execute("SELECT id FROM word ORDER BY level, COALESCE(lesson_order, 1000000), text").fetchall():
+    for (wid,) in conn.execute("SELECT id FROM word ORDER BY level, id").fetchall():
         w = word_row(conn, wid, settings)
         w["status"] = word_status(w)
         rows.append(w)
@@ -1049,7 +1049,7 @@ def words_with(conn, hanzi: str, limit: int = 8) -> list[dict[str, Any]]:
         dict(r)
         for r in conn.execute(
             "SELECT DISTINCT w.id, w.text, w.meaning FROM word w JOIN word_char wc ON wc.word_id = w.id "
-            "WHERE wc.hanzi = ? ORDER BY w.level, COALESCE(w.lesson_order, 1000000), w.text LIMIT ?",
+            "WHERE wc.hanzi = ? ORDER BY w.level, w.id LIMIT ?",
             (hanzi, limit),
         )
     ]

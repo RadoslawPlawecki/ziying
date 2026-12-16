@@ -1,3 +1,4 @@
+import Select, { TONE_OPTIONS } from '../components/Select'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   api, ApiError, type Character, type DictionaryEntry, type Match, type Reading, type ResolvedSpot,
@@ -11,7 +12,7 @@ import HistoryModal from '../components/History'
 import Field from '../components/Field'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import { EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
-import { formatDateTime } from '../format'
+import { filledNote, formatDateTime } from '../format'
 import { markSyllable, pinyinChange, toneFromPinyin } from '../pinyinInput'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
@@ -122,7 +123,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   }, [id, fill, blank, prefill])
 
   const touched = (k: string) => setAuto((a) => (a.includes(k) ? a.filter((x) => x !== k) : a))
-  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
+  const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     touched(k)
     setForm((f) => ({ ...f, [k]: e.target.value }))
   }
@@ -310,9 +311,12 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   // ------------------------------------------------------------------ the right-hand cards
   const chosenRow = (r: Reading) => reading?.numbered === r.numbered
-  // the Audio card as before round 8 (the readings, then what is attached, then the file buttons), every row
-  // in one grid of equal 44 px rows: play 32 | pinyin 56 | meaning (two lines at most) | action 88
+  // the Audio card (the readings, then what is attached, then the file buttons), every row in one grid of equal
+  // 56 px rows: play 32 | pinyin 56 | meaning (two lines at most) | action 104, where Use and Chosen are boxes of
+  // one size (Chosen: the selected state, not a button); the recording says what it is in the meaning column,
+  // its state on a second, muted line, and has no action
   const recordingState = audio.file || (audio.autoUrl && (id === null || audio.auto !== undefined)) ? 'Added when you save' : 'Attached'
+  const recordingName = audio.file ? 'Your file' : currentAudio[0]?.source === 'user' && !audio.autoUrl ? 'Your recording' : 'Recording'
   const audioCard = (
     <section className="panel ed-right audio-card" aria-labelledby="sec-audio">
       <h2 id="sec-audio">Audio</h2>
@@ -331,8 +335,8 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
               <span className="reading-gloss" title={r.short_gloss ?? undefined}>{r.short_gloss}</span>
               <span className="reading-action">
                 {chosenRow(r)
-                  ? <span className="reading-chosen"><Icon name="check" size={14} /> Chosen</span>
-                  : <button type="button" className="btn small" onClick={() => chooseReading(r)}>Use</button>}
+                  ? <span className="reading-box reading-chosen"><Icon name="check" size={14} /><span aria-hidden="true">Chosen</span><span className="sr-only">Chosen reading</span></span>
+                  : <button type="button" className="btn small reading-box" onClick={() => chooseReading(r)}>Use</button>}
               </span>
             </div>
           ))}
@@ -346,10 +350,8 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
           <div className="reading recording">
             {audio.file ? <span /> : <PlayButton url={playing} label="Play the attached audio" />}
             <span className="reading-pinyin">{audio.file ? '' : audio.autoUrl ? marked(audio.auto) : currentAudio[0]?.source === 'user' ? '' : marked(currentAudio[0]?.label)}</span>
-            <span className="reading-gloss" title={audio.file?.name}>
-              {audio.file ? <>Your file: {audio.file.name}</> : currentAudio[0]?.source === 'user' && !audio.autoUrl ? 'Your recording' : 'Recording'}
-            </span>
-            <span className="reading-action muted">{recordingState}</span>
+            <span className="reading-rec" title={audio.file?.name}><span>{recordingName}</span><span className="reading-rec-state">{recordingState}</span></span>
+            <span className="reading-action" />
           </div>
         ) : (
           <p className="muted tiny">{audio.note || 'No audio attached.'}</p>
@@ -414,11 +416,13 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   return (
     <div className="page editor-page">
-      <BackLink href="#/library/characters">Characters</BackLink>
-      <div className="editor-head">
-        <h1>{id === null ? 'New character' : <>Edit <span className="title-glyph" lang="zh-CN">{ch?.hanzi}</span></>}</h1>
-        {ch && <span className="level-chip">Level {ch.level}</span>}
-      </div>
+      <header className="edit-head">
+        <BackLink href="#/library/characters">Characters</BackLink>
+        <div className="editor-head">
+          <h1>{id === null ? 'New character' : <>Edit <span className="title-glyph" lang="zh-CN">{ch?.hanzi}</span></>}</h1>
+          {ch && <span className="level-chip">Level {ch.level}</span>}
+        </div>
+      </header>
       {problems.length > 0 && (
         <div className="callout"><b>This character needs attention.</b><ul>{problems.map((p) => <li key={p}>{p}</li>)}</ul></div>
       )}
@@ -429,7 +433,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
             <h2 id="sec-character">Character</h2>
             {auto.length > 0 && (
               <p className="auto-hint" role="status">
-                Filled in automatically: {auto.map((k) => autoNames[k] ?? k).join(', ')}. Check them and correct anything that is wrong.
+                {filledNote(auto.map((k) => autoNames[k] ?? k))}
               </p>
             )}
             <div className="field-row hanzi-row">
@@ -445,10 +449,8 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
                 <input value={form.pinyin} onChange={onPinyin} aria-invalid={invalid('pinyin') || undefined} placeholder="tǔ or tu3" />
               </Field>
               <Field label="Tone" className={fc('tone')}>
-                <select value={form.tone} onChange={(e) => { pinyinTouched.current = true; set('tone')(e) }} aria-invalid={invalid('tone') || undefined}>
-                  <option value="">Choose…</option>
-                  {[1, 2, 3, 4, 5].map((t) => <option key={t} value={t}>{t === 5 ? '5 (neutral)' : t}</option>)}
-                </select>
+                <Select value={form.tone} options={TONE_OPTIONS} invalid={invalid('tone')}
+                        onChange={(tone) => { pinyinTouched.current = true; touched('tone'); setForm((f) => ({ ...f, tone })) }} />
               </Field>
             </div>
             <div className="field-row two">

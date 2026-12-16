@@ -183,3 +183,31 @@ describe('the Delete button of the edit dialogs (danger text, a danger tint on h
     expect(out).toEqual([])
   })
 })
+
+/** The Characters mosaic (index.css, .mq.w-*): each state colour mixed into the surface, the hanzi in text. */
+export const MOSAIC_FILLS: [Token, number][] = [['warning', 0.3], ['success', 0.3], ['accent', 0.3], ['warning', 0.34]]
+
+describe('the Characters mosaic', () => {
+  it('the hanzi keeps 4.5:1 on every state colour in every theme x variant', () => {
+    const out: string[] = []
+    for (const t of THEMES)
+      for (const v of ['light', 'dark'] as const) {
+        const p = t[v]
+        for (const [tok, a] of MOSAIC_FILLS) {
+          const fill = over(p[tok], p.surface, a)
+          const r = contrast(p.text, fill)
+          if (r < 4.5) out.push(`${t.id} ${v}: text on ${tok} ${a} = ${r.toFixed(2)}`)
+        }
+        if (contrast(p['text-secondary'], p.surface) < 4.5) out.push(`${t.id} ${v}: new cell`)
+        // the level in progress: its number in the accent colour on the surface-2 band
+        // the Audio card's "Chosen" box: the accent on an 8 % accent tint of the surface
+        // (the text: the accent mixed 80 % with the text colour)
+        const chosen = contrast(over(p.accent, p.text, 0.8), over(p.accent, p.surface, 0.08))
+        if (chosen < 4.5) out.push(`${t.id} ${v}: Chosen = ${chosen.toFixed(2)}`)
+        // (index.css .mosaic-level.is-now .mosaic-num: the accent mixed 80 % with the text colour)
+        const num = over(p.accent, p.text, 0.8)
+        if (contrast(num, p['surface-2']) < 4.5) out.push(`${t.id} ${v}: level number on surface-2 = ${contrast(num, p['surface-2']).toFixed(2)}`)
+      }
+    expect(out).toEqual([])
+  })
+})

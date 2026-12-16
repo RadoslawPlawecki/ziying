@@ -18,11 +18,10 @@ KIND_RANK_SQL = ("CASE c.kind WHEN 'guest' THEN 0 WHEN 'place' THEN 1 WHEN 'obje
                  "WHEN 'scene_read' THEN 3 WHEN 'scene_write' THEN 4 ELSE 5 END")  # words come last
 
 # order of a card within its level: the lesson position of its character, or of the first
-# character that uses the guest / place / object
+# character that uses the guest / place / object; words keep the order they were added in (their cards' ids)
 ORDER_SQL = """
 COALESCE(
   (SELECT ch.lesson_order FROM character ch WHERE ch.id = c.character_id),
-  (SELECT w.lesson_order FROM word w WHERE w.id = c.word_id),
   (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.guest_id = c.guest_id),
   (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.place_id = c.place_id),
   (SELECT MIN(ch.lesson_order) FROM character ch JOIN character_object co ON co.character_id = ch.id
@@ -252,9 +251,6 @@ def quiz_glyph(conn: sqlite3.Connection, card: sqlite3.Row) -> str | None:
     return None
 
 
-TOO_EASY_BLOCKED = "Not after Incorrect"  # short: it takes the place of the interval on the button
-
-
 class RatingNotAllowed(ValueError):
     """A rating the session rules forbid (Too easy for a card rated Incorrect earlier in the same session)."""
 
@@ -272,7 +268,7 @@ def too_easy_blocked(conn: sqlite3.Connection, session_id: int | None, card_id: 
 def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, Any], now: datetime,
               session_id: int | None = None) -> dict[str, Any]:
     """A card for the prompt side: no answer, no audio or GIF URL (see answer_view). Within a session, a
-    button the session rules switch off carries disabled + reason."""
+    button the session rules switch off carries disabled; it keeps its interval."""
     from . import resources
 
     sched = scheduler_from_settings(settings)
@@ -292,7 +288,7 @@ def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, A
         "buttons": [
             {"rating": int(r), "label": lab[f"rating_{int(r)}"], "interval": format_interval(pv[r], now),
              "days": pv[r].interval_days,
-             **({"disabled": True, "reason": TOO_EASY_BLOCKED} if blocked and r == Rating.TOO_EASY else {})}
+             **({"disabled": True} if blocked and r == Rating.TOO_EASY else {})}
             for r in Rating
         ],
         "reps": card["reps"],

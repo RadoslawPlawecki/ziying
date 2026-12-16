@@ -154,7 +154,8 @@ def test_new_words_have_their_own_daily_limit_and_come_last(loaded):
     sid = post(client, "/api/sessions", {"mode": "new", "level": 14})["session_id"]
     seen = drain(client, sid)
     assert [c["kind"] for c in seen] == ["word_read"]  # only one: the word limit, not the card limit
-    assert seen[0]["prompt"] == {"word": "丙甲"}  # lesson position 1 first
+    # v0.6.2: words within a level come in the order they were added; a stored lesson position is kept, not used
+    assert seen[0]["prompt"] == {"word": WORD["text"]}
 
 
 def test_word_cards_follow_character_cards_at_the_same_position(loaded):
@@ -377,3 +378,16 @@ def test_every_label_preset_names_words(client):
         assert preset["word"] and preset["words"] and preset["review_word_read"], name
     assert labels["labels"]["review_word_read"] == "Word review"
     assert {"word", "words", "review_word_read"} <= set(labels["keys"])
+
+
+def test_words_keep_their_stored_order_but_list_in_the_order_they_were_added(loaded):
+    """v0.6.2: the word form has no "Order in level"; a stored value stays (export unchanged), saving without it
+    keeps it, and words within a level are listed in the order they were added."""
+    client = loaded
+    first = post(client, "/api/content/words", {**WORD, "lesson_order": 5})
+    second = post(client, "/api/content/words", {**WORD, "text": "丙甲", "pinyin": "bǐngjiǎ", "lesson_order": 1})
+    r = client.put(f"/api/content/words/{first['id']}", json={"text": WORD["text"], "pinyin": WORD["pinyin"],
+                                                              "meaning": "Changed", "level": WORD["level"], "notes": None})
+    assert r.status_code == 200 and r.json()["lesson_order"] == 5
+    ids = [w["id"] for w in client.get("/api/content/words").json() if w["level"] == WORD["level"]]
+    assert ids.index(first["id"]) < ids.index(second["id"])

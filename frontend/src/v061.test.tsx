@@ -122,7 +122,7 @@ describe('popovers', () => {
     expect(pop.className).toContain('pop-anim')
     const grid = pop.querySelector('.pop-grid')!
     expect([...grid.querySelectorAll('.pop-label')].map((l) => l.textContent)).toEqual(['Group by', 'Sort', 'Columns'])
-    expect(screen.getByLabelText('Group by').tagName).toBe('SELECT')
+    expect(screen.getByLabelText('Group by').getAttribute('role')).toBe('combobox')
     const dir = screen.getByRole('button', { name: /^Ascending/ })
     expect(dir.getAttribute('title')).toBe('Ascending')
     expect(dir.textContent).toBe('')
@@ -134,12 +134,31 @@ describe('popovers', () => {
     expect([...pop.querySelectorAll('.pop-actions .btn')].map((b) => b.textContent)).toEqual(['Fold all', 'Unfold all'])
   })
 
-  it('Filter: the same layout, a label and the field in the grid', async () => {
+  it('Filter (v0.6.2): a command list, a search field over the fields, no label column', async () => {
     await toolbar()
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
     const pop = screen.getByRole('dialog', { name: 'Filter' })
-    expect(pop.querySelector('.pop-grid .pop-label')!.textContent).toBe('Field')
-    expect(pop.querySelector('.pop-grid .pick-input.pop-control')).not.toBeNull()
+    expect(pop.querySelector('.pop-grid, .pop-label')).toBeNull()
+    expect(pop.querySelector('.cmd > input.cmd-input + .cmd-list [role=option]')!.textContent).toBe('Level')
+  })
+
+  it('Filter with the mouse (v0.6.2 fix): a pressed field opens its values in place, a pressed value adds the filter and closes', async () => {
+    const setView = await toolbar()
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    const field = screen.getByRole('option', { name: 'Level' })
+    // the press as a browser sends it: mousedown (the popover re-renders under it), then click
+    fireEvent.mouseDown(field)
+    fireEvent.click(field)
+    const values = screen.getByRole('dialog', { name: 'Filter by Level' })
+    expect(values.querySelector('.cmd-head')!.textContent).toBe('Level')
+    // the back arrow returns to the fields
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the filter fields' }))
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Level' }))
+    fireEvent.click(screen.getByRole('option', { name: 'Level' }))
+    const one = screen.getByRole('option', { name: 'Level 1' })
+    fireEvent.mouseDown(one)
+    fireEvent.click(one)
+    expect(setView).toHaveBeenCalledWith({ filters: { level: '1' } })
   })
 
   it('a closing popover stays until its close animation ends, marked as leaving and inert', async () => {
@@ -266,9 +285,9 @@ describe('aligned columns', () => {
     expect(rows).toHaveLength(2)
     expect(new Set([head, ...rows].map((e) => e.style.gridTemplateColumns))).toEqual(new Set([head.style.gridTemplateColumns]))
     expect(head.style.gridTemplateColumns).toContain('var(--col-status)')
-    expect([...head.children].map((c) => c.textContent)).toEqual(['Initial', 'Name', 'Category', 'Level', 'Used', 'Status'])
-    // level and "n used" are cells of their own, so a wider chip cannot move them
-    expect(rows.map((r) => r.children.length)).toEqual([6, 6])
+    expect([...head.children].map((c) => c.textContent)).toEqual(['Initial', 'Name', 'Category', 'Level', 'Used', 'Due', 'Status'])
+    // level, "n used" and the due date are cells of their own, so a wider chip cannot move them
+    expect(rows.map((r) => r.children.length)).toEqual([7, 7])
     expect(rows[0].children[4].textContent).toBe('3 used')
   })
 })
@@ -319,8 +338,10 @@ describe('characters: audio and the peek panel', () => {
     expect(panel.textContent).toContain('一二')
     // Status: a table, the date without this year's number (the clock is real: in 2026 it is left out)
     const cells = [...panel.querySelectorAll('.peek-table tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent))
-    expect(cells).toEqual([['Scene (read)', 'In review', new Date().getFullYear() === 2026 ? '20 December' : '20 December 2026', '6 days', '2.20']])
-    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Level 1Edit') // the level chip, Edit; no title text: the card names the item
+    expect(cells).toEqual([['Scene (read)', 'In review', '20 December 2026', '6 days']])
+    expect([...document.querySelectorAll('.peek-table thead th')].map((h) => h.textContent)).toEqual(['Card', 'State', 'Due', 'Interval'])
+    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Edit') // Edit and Close; no title text: the card names the item
+    expect(panel.querySelector('.peek-level-label')!.textContent).toBe('Level 1')
     expect(document.activeElement).toBe(row(1)) // the list keeps focus
     fireEvent.keyDown(window, { key: 'j' })
     expect(document.activeElement).toBe(row(2))

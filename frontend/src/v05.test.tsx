@@ -1,5 +1,6 @@
 /* v0.5 feedback round: rating sounds, the two session phases, Too easy after Incorrect, the summary tiles,
    add rows with Undo, spot editing, the heatmap grid, level sorting, category chips and long names. */
+import { choose } from './testSelect'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -229,18 +230,27 @@ describe('rating: sound and Too easy after Incorrect', () => {
     expect(audio.oscillators()).toHaveLength(0)
   })
 
-  it('Too easy is greyed after Incorrect, its reason in place of the interval; key 4 and a click shake it, say why and save nothing', async () => {
-    const reason = 'Not after Incorrect'
+  it('Too easy is greyed after Incorrect with its interval, its reason in the tooltip only; key 4 and a click shake it, say why and save nothing', async () => {
+    const reason = 'Not available after Incorrect on this card in this session'
     const why = "Too easy isn't available after Incorrect on this card in this session. Choose 1–3."
-    const blocked = card(1, { buttons: [button(1), button(2), button(3), button(4, { disabled: true, reason })] })
+    const blocked = card(1, { buttons: [button(1), button(2), button(3), button(4, { disabled: true })] })
     const calls = session([{ ...first, card: blocked }])
     await startSession()
     fireEvent.keyDown(window, { key: 'Enter' })
     const four = document.querySelector('.rate-4') as HTMLButtonElement
     expect(four.getAttribute('aria-disabled')).toBe('true')
-    expect(four.getAttribute('title')).toBe(why)
+    const description = document.getElementById(four.getAttribute('aria-describedby')!)!
+    expect(description.textContent).toBe(reason)
+    expect(description.hidden).toBe(true)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.mouseEnter(four)
+    expect(screen.getByRole('tooltip').textContent).toBe(reason)
+    fireEvent.mouseLeave(four)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.focus(four)
+    expect(screen.getByRole('tooltip').textContent).toBe(reason)
     expect(four.className).toContain('is-disabled')
-    expect(four.textContent).toBe(`Too easy${reason}4`) // its label and key stay, the reason replaces the interval
+    expect(four.textContent).toBe('Too easy4 d4') // label, interval and key, as when it is on
     expect([...document.querySelectorAll('.rating-buttons .rate')].map((b) => b.className.match(/rate-(\d)/)![1])).toEqual(['1', '2', '3', '4'])
     const line = document.querySelector('.rate-refusal')!
     expect(line.getAttribute('aria-live')).toBe('polite')
@@ -248,6 +258,7 @@ describe('rating: sound and Too easy after Incorrect', () => {
     await act(async () => { fireEvent.keyDown(window, { key: '4' }) })
     expect(four.className).toMatch(/is-shaking shake-a/)
     expect(line.textContent).toBe(why)
+    expect(screen.queryByRole('tooltip')).toBeNull() // it would cover the line
     await act(async () => { fireEvent.click(four) })
     expect(four.className).toMatch(/is-shaking shake-b/) // a second press shakes it again
     expect(document.querySelectorAll('.rate-refusal')).toHaveLength(1)
@@ -355,60 +366,123 @@ async function renderWithToasts(page: React.ReactNode) {
   await act(async () => { await tick() })
 }
 
-describe('adding from a list', () => {
+describe('adding from a list: the create dialog (v0.6.2)', () => {
+  const dialog = (c: { noun: string }) => screen.getByRole('dialog', { name: `New ${c.noun}` })
+  /** New (or N) opens the dialog with the focus in its first field; no list has an add row */
+  async function openNew(c: { noun: string; first: string }, how: 'key' | 'button' = 'key') {
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.querySelector('.page form, .page input:not([type=search])')).toBeNull()
+    await act(async () => {
+      if (how === 'key') fireEvent.keyDown(document.body, { key: 'n' })
+      else fireEvent.click(screen.getByRole('button', { name: `New ${c.noun}` }))
+    })
+    const box = dialog(c)
+    expect(document.activeElement).toBe(within(box).getByLabelText(c.first))
+    return box
+  }
+  const field = (box: HTMLElement, label: string) => within(box).getByLabelText(new RegExp(`^${label}( optional)?$`)) as HTMLInputElement
+  const type = (box: HTMLElement, values: object) => {
+    for (const [label, value] of Object.entries(values)) {
+      const el = field(box, label)
+      if (el.getAttribute('role') === 'combobox') choose(el, value)
+      else fireEvent.change(el, { target: { value } })
+    }
+  }
+  const press = async (key: object) => {
+    await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, key) })
+    await act(async () => { await tick() })
+  }
+  const value = (box: HTMLElement, label: string) => field(box, label).value
+
   const cases = [
     {
-      name: 'objects', path: '/api/content/objects', page: async () => { const { default: P } = await import('./pages/Objects'); return <P params={new URLSearchParams()} /> },
-      fill: { Glyph: '冫', Meaning: 'Ice', Level: '3' }, created: OBJ(9, '冫', 'Ice', 3), toast: 'Object 冫 Ice added',
-      button: /Add object/, dupField: 'glyph', dupLabel: 'Glyph', rows: [OBJ(1, '口', 'Mouth', 1)],
+      noun: 'object', first: 'Glyph', path: '/api/content/objects', page: async () => { const { default: P } = await import('./pages/Objects'); return <P params={new URLSearchParams()} /> },
+      fill: { Glyph: '冫', Meaning: 'Ice', Level: '3' }, sticky: ['Level'], created: OBJ(9, '冫', 'Ice', 3), key: '冫',
+      body: { glyph: '冫', meaning: 'Ice', level: 3, notes: null }, dupField: 'glyph', rows: [OBJ(1, '口', 'Mouth', 1)], required: ['Glyph', 'Meaning'],
     },
     {
-      name: 'guests', path: '/api/content/guests', page: async () => { const { default: P } = await import('./pages/Guests'); return <P params={new URLSearchParams()} /> },
-      fill: { Initial: 'f-', Name: 'Guest F', Category: 'male', Level: '2' },
+      noun: 'guest', first: 'Initial', path: '/api/content/guests', page: async () => { const { default: P } = await import('./pages/Guests'); return <P params={new URLSearchParams()} /> },
+      fill: { Initial: 'f-', Name: 'Guest F', Category: 'male', Level: '2' }, sticky: ['Level', 'Category'],
       created: { id: 9, initial: 'f-', name: 'Guest F', category: 'male', notes: null, level: 2, level_effective: 2, missing: [], used_by: 0 },
-      toast: 'Guest f- Guest F added', button: /Add guest/, dupField: 'initial', dupLabel: 'Initial', rows: [],
+      body: { initial: 'f-', name: 'Guest F', category: 'male', level: 2, notes: null }, key: 'f-', dupField: 'initial', rows: [], required: ['Initial', 'Name', 'Category'],
     },
     {
-      name: 'places', path: '/api/content/places', page: async () => { const { default: P } = await import('./pages/Places'); return <P params={new URLSearchParams()} /> },
-      fill: { Final: '-ei', Name: 'Place EI', Level: '1' },
-      created: { id: 9, final: '-ei', name: 'Place EI', notes: null, level: 1, level_effective: 1, missing: [], spots: [] },
-      toast: 'Place -ei Place EI added', button: /Add place/, dupField: 'final', dupLabel: 'Final', rows: [],
+      noun: 'place', first: 'Final', path: '/api/content/places', page: async () => { const { default: P } = await import('./pages/Places'); return <P params={new URLSearchParams()} /> },
+      fill: { Final: '-ei', Name: 'Place EI', 'Spot 1': 'Gate', 'Spot 5': 'Roof', Level: '1' }, sticky: ['Level'],
+      created: { id: 9, final: '-ei', name: 'Place EI', notes: null, level: 1, level_effective: 1, missing: [], spots: [] }, key: '-ei',
+      body: { final: '-ei', name: 'Place EI', level: 1, notes: null,
+        spots: [{ tone: 1, name: 'Gate' }, { tone: 2, name: null }, { tone: 3, name: null }, { tone: 4, name: null }, { tone: 5, name: 'Roof' }] },
+      dupField: 'final', rows: [], required: ['Final', 'Name'],
     },
     {
-      name: 'words', path: '/api/content/words', page: async () => { const { default: P } = await import('./pages/Words'); return <P params={new URLSearchParams()} /> },
-      fill: { Word: '人口', Pinyin: 'rénkǒu', Meaning: 'Population', Level: '4' },
+      noun: 'word', first: 'Word', path: '/api/content/words', page: async () => { const { default: P } = await import('./pages/Words'); return <P params={new URLSearchParams()} /> },
+      fill: { Word: '人口', Pinyin: 'rénkǒu', Meaning: 'Population', Level: '4' }, sticky: ['Level'],
       created: { id: 9, text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: 4, chars: [], status: 'locked', card: null, locked: true },
-      toast: 'Word 人口 Population added', button: /Add word/, dupField: 'text', dupLabel: 'Word', rows: [],
+      body: { text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: 4, notes: null }, key: '人口', dupField: 'text', rows: [], required: ['Word', 'Pinyin', 'Meaning', 'Level'],
     },
   ]
+  const server = (c: (typeof cases)[number]) => {
+    let list: unknown[] = [...c.rows]
+    return mockFetch((url, method) => {
+      if (url === c.path && method === 'POST') { list = [...list, c.created]; return c.created }
+      if (url === `${c.path}/9` && method === 'DELETE') { list = list.filter((r: any) => r.id !== 9); return { deleted: 9 } }
+      if (url === c.path) return list
+      if (url.startsWith('/api/words/dictionary')) return { available: true, entries: [] }
+      return {}
+    })
+  }
+  const posts = (calls: Call[], path: string) => calls.filter((x) => x.url === path && x.method === 'POST')
 
   for (const c of cases) {
-    it(`${c.name}: the row is cleared (level too), focus goes back, a toast confirms with Undo`, async () => {
-      let list: unknown[] = [...c.rows]
-      const calls = mockFetch((url, method) => {
-        if (url === c.path && method === 'POST') { list = [...list, c.created]; return c.created }
-        if (url === `${c.path}/9` && method === 'DELETE') { list = list.filter((r: any) => r.id !== 9); return { deleted: 9 } }
-        if (url === c.path) return list
-        if (url.startsWith('/api/words/dictionary')) return { available: true, entries: [] }
-        return {}
-      })
+    it(`${c.noun}: Ctrl+Enter creates it, closes the dialog and highlights the new row; the toast has Undo`, async () => {
+      const calls = server(c)
       await renderWithToasts(await c.page())
-      const form = screen.getByRole('form', { name: new RegExp(`Add an? ${c.name.slice(0, -1)}`, 'i') })
-      for (const [label, value] of Object.entries(c.fill)) fireEvent.change(within(form).getByLabelText(label), { target: { value } })
-      await act(async () => { fireEvent.click(within(form).getByRole('button', { name: c.button })) })
-      await act(async () => { await tick() })
-      expect(calls.find((x) => x.url === c.path && x.method === 'POST')?.body).toMatchObject({ level: Number(c.fill.Level) })
-      for (const label of Object.keys(c.fill)) expect((within(form).getByLabelText(label) as HTMLInputElement).value).toBe('')
-      expect(document.activeElement).toBe(within(form).getByLabelText(Object.keys(c.fill)[0]))
-      expect(document.querySelector('.toast-title')?.textContent).toBe(c.toast)
-      expect(document.querySelector('.is-new')).not.toBeNull() // the new row, highlighted
+      const box = await openNew(c, 'button')
+      expect(within(box).queryByText(/Used by|Suspend|Delete/)).toBeNull()
+      expect([...box.querySelectorAll('.modal-foot button')].map((b) => b.textContent)).toEqual(['Cancel', 'Create and add anotherCtrl+Shift+Enter', 'CreateCtrl+Enter'])
+      type(box, c.fill)
+      await press({ key: 'Enter', ctrlKey: true })
+      expect(posts(calls, c.path).map((x) => x.body)).toEqual([c.body])
+      await act(async () => { await tick(200) }) // the closing animation
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(document.querySelector('.glist-row.is-new')?.getAttribute('data-key')).toBe('r:9')
+      expect(document.querySelector('.toast-title')?.textContent).toBe(`${c.key} added`)
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })) })
       await act(async () => { await tick() })
       expect(calls.some((x) => x.url === `${c.path}/9` && x.method === 'DELETE')).toBe(true)
-      expect(document.querySelector('.toast-box:last-child .toast-title')?.textContent).toBe(`${c.toast.replace(/ added$/, '')} removed again`)
+      expect(document.querySelector('.toast-box:last-child .toast-title')?.textContent).toBe(`${c.key} removed again`)
     })
 
-    it(`${c.name}: an error stays under the field that caused it, with the values kept`, async () => {
+    it(`${c.noun}: Ctrl+Shift+Enter creates it once and leaves an empty dialog with ${c.sticky.join(' and ')} kept`, async () => {
+      const calls = server(c)
+      await renderWithToasts(await c.page())
+      const box = await openNew(c)
+      type(box, c.fill)
+      await press({ key: 'Enter', ctrlKey: true, shiftKey: true })
+      expect(posts(calls, c.path)).toHaveLength(1)
+      expect(dialog(c)).toBe(box)
+      for (const [label, v] of Object.entries(c.fill)) expect(value(box, label)).toBe(c.sticky.includes(label) ? v : '')
+      expect(document.activeElement).toBe(within(box).getByLabelText(c.first))
+      expect(document.querySelector('.toast-title')?.textContent).toBe(`${c.key} added`)
+      // the kept values are not changes: Esc closes at once
+      await press({ key: 'Escape' })
+      await act(async () => { await tick(200) })
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    it(`${c.noun}: Create with empty required fields says so under each and saves nothing`, async () => {
+      const calls = server(c)
+      await renderWithToasts(await c.page())
+      const box = await openNew(c)
+      expect(box.querySelector('[aria-invalid="true"]')).toBeNull()
+      await act(async () => { fireEvent.click(within(box).getByRole('button', { name: 'Create' })) })
+      expect([...box.querySelectorAll('.field-error')].map((e) => e.textContent)).toEqual(c.required.map((l) => `${l} is required`))
+      for (const l of c.required) expect(within(box).getByLabelText(l).getAttribute('aria-invalid')).toBe('true')
+      expect(document.activeElement).toBe(within(box).getByLabelText(c.first))
+      expect(posts(calls, c.path)).toHaveLength(0)
+    })
+
+    it(`${c.noun}: a duplicate is shown under its field, with the values kept`, async () => {
       mockFetch((url, method) => {
         if (url === c.path && method === 'POST') return errorResponse(409, { detail: 'That key already exists', field: c.dupField })
         if (url === c.path) return c.rows
@@ -416,29 +490,84 @@ describe('adding from a list', () => {
         return {}
       })
       await renderWithToasts(await c.page())
-      const form = screen.getByRole('form', { name: new RegExp(`Add an? ${c.name.slice(0, -1)}`, 'i') })
-      for (const [label, value] of Object.entries(c.fill)) fireEvent.change(within(form).getByLabelText(label), { target: { value } })
-      await act(async () => { fireEvent.click(within(form).getByRole('button', { name: c.button })) })
-      const input = within(form).getByLabelText(c.dupLabel) as HTMLInputElement
+      const box = await openNew(c)
+      type(box, c.fill)
+      await press({ key: 'Enter', ctrlKey: true })
+      const input = within(box).getByLabelText(c.first)
       expect(input.getAttribute('aria-invalid')).toBe('true')
-      const err = document.getElementById(input.getAttribute('aria-describedby')!)!
-      expect(err.textContent).toBe('That key already exists')
-      expect(input.closest('.add-field')?.contains(err)).toBe(true)
-      for (const [label, value] of Object.entries(c.fill)) expect((within(form).getByLabelText(label) as HTMLInputElement).value).toBe(value)
+      expect(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent).toBe('That key already exists')
+      for (const [label, v] of Object.entries(c.fill)) expect(value(box, label)).toBe(v)
     })
   }
 
-  it('a missing meaning is shown under the meaning', async () => {
-    mockFetch((url, method) => (url === '/api/content/objects' && method === 'POST'
-      ? errorResponse(400, { detail: 'object 冫: meaning is missing', missing: ['meaning'], problems: ['Meaning is missing'] })
-      : url === '/api/content/objects' ? [] : {}))
-    const { default: ObjectsPage } = await import('./pages/Objects')
-    await renderWithToasts(<ObjectsPage params={new URLSearchParams()} />)
-    fireEvent.change(screen.getByLabelText('Glyph'), { target: { value: '冫' } })
-    fireEvent.change(screen.getByLabelText('Meaning'), { target: { value: ' x' } })
-    await act(async () => { fireEvent.submit(screen.getByRole('form', { name: /Add an object/i })) })
-    expect(screen.getByLabelText('Meaning').getAttribute('aria-invalid')).toBe('true')
-    expect(screen.getByRole('alert').textContent).toBe('Meaning is missing')
+  it('Esc asks only after a change: Esc again or Keep editing goes back, Discard closes', async () => {
+    const calls = server(cases[0])
+    await renderWithToasts(await cases[0].page())
+    const box = await openNew(cases[0])
+    type(box, { Meaning: 'Ice' })
+    await press({ key: 'Escape' })
+    expect(box.querySelector('.modal-foot [role=alert]')!.textContent).toBe('Discard this new object?')
+    expect(document.activeElement?.textContent).toBe('Keep editing')
+    await press({ key: 'Enter', ctrlKey: true }) // nothing is saved while it asks
+    expect(posts(calls, cases[0].path)).toHaveLength(0)
+    await press({ key: 'Escape' })
+    expect(value(box, 'Meaning')).toBe('Ice')
+    expect(within(box).getByRole('button', { name: 'Create' })).toBeTruthy()
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }))
+    await act(async () => { fireEvent.click(within(box).getByRole('button', { name: 'Discard' })) })
+    await act(async () => { await tick(200) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a new row in a folded group opens the group', async () => {
+    window.localStorage.setItem('ziying-fold-objects-level', JSON.stringify(['3']))
+    server(cases[0])
+    await renderWithToasts(await cases[0].page())
+    type(await openNew(cases[0]), cases[0].fill)
+    await press({ key: 'Enter', ctrlKey: true })
+    expect(document.querySelector('.glist-row.is-new')?.getAttribute('data-key')).toBe('r:9')
+    window.localStorage.removeItem('ziying-fold-objects-level')
+  })
+
+  it('word: one dictionary entry fills the pinyin and meaning; another word takes the suggestions away, never what was typed', async () => {
+    const c = cases[3]
+    mockFetch((url) => (url.startsWith('/api/words/dictionary')
+      ? { available: true, entries: url.includes(encodeURIComponent('人口')) ? [{ marked: 'rénkǒu', gloss: 'population', short_gloss: 'population' }] : [] }
+      : url === c.path ? [] : {}))
+    await renderWithToasts(await c.page())
+    const box = await openNew(c)
+    type(box, { Word: '人口' })
+    await act(async () => { await tick(250) })
+    expect([value(box, 'Pinyin'), value(box, 'Meaning')]).toEqual(['rénkǒu', 'population'])
+    expect(box.querySelector('.auto-hint')!.textContent).toContain('Pinyin and meaning were filled in automatically')
+    type(box, { Meaning: 'People' })
+    type(box, { Word: '人们' })
+    await act(async () => { await tick(250) })
+    expect([value(box, 'Pinyin'), value(box, 'Meaning')]).toEqual(['', 'People'])
+  })
+
+  it('word: more than one hanzi and tone marks are asked for', async () => {
+    const { wordErrors } = await import('./pages/Words')
+    expect(wordErrors({ text: '人', pinyin: 'ren' })).toEqual({ text: 'At least 2 hanzi', pinyin: 'Add the tone marks (or tone numbers)' })
+    expect(wordErrors({ text: 'ab', pinyin: 'ren2kou3' })).toEqual({ text: 'Hanzi only' })
+  })
+
+  it('New has its key cap inside, no tooltip; N does nothing while typing, in a dialog or right after G', async () => {
+    server(cases[0])
+    await renderWithToasts(await cases[0].page())
+    const button = screen.getByRole('button', { name: 'New object' })
+    expect(button.querySelector('kbd')!.textContent).toBe('N')
+    expect(button.getAttribute('aria-keyshortcuts')).toBe('N')
+    fireEvent.mouseEnter(button)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'n' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    const { installShortcuts } = await import('./keyboard')
+    const off = installShortcuts({ go: () => false, toggleSidebar: () => {}, openSearch: () => {}, disabled: () => false })
+    fireEvent.keyDown(document.body, { key: 'g' })
+    fireEvent.keyDown(document.body, { key: 'n' })
+    off()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
 
@@ -599,7 +728,7 @@ describe('sorting by level', () => {
     expect(groupTitles()).toEqual(['Level 2', 'Level 1'])
     expect(shownGlyphs()).toEqual(['冫', '乙', '口'])
     expect(window.location.hash).toBe('#/library/objects?dir=desc')
-    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'none' } })
+    choose(screen.getByLabelText('Group by'), 'None')
     expect(groupTitles()).toEqual([])
     expect(window.location.hash).toBe('#/library/objects?group=none&dir=desc')
     cleanup()
@@ -612,19 +741,12 @@ describe('sorting by level', () => {
 
 // --------------------------------------------------------------------------- create guest, long names
 describe('creating a guest from the character editor', () => {
-  it('the category is a group of chips; the chosen one is marked with theme tokens', async () => {
+  it('the category is the same themed select as on the Guests page', async () => {
     const { CreateGuestDialog } = await import('./components/Pickers')
     render(<SettingsProvider initial={testSettings()}><CreateGuestDialog text="f-" onClose={() => {}} onCreated={() => {}} /></SettingsProvider>)
-    const group = screen.getByRole('radiogroup', { name: 'Category' })
-    expect(within(group).getAllByRole('radio')).toHaveLength(4)
-    fireEvent.click(within(group).getByLabelText('Fictional'))
-    expect(within(group).getByLabelText('Fictional').closest('.chip-opt')?.className).toContain('on')
-    expect(within(group).getByLabelText('Male').closest('.chip-opt')?.className).not.toContain('on')
-    const css = readCss()
-    const rule = css.match(/\.chip-opt\.on \{[^}]*\}/)![0]
-    expect(rule).toContain('var(--accent-soft)')
-    expect(rule).toContain('var(--accent)')
-    expect(rule).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i) // no fixed colour
+    expect(screen.queryByRole('radiogroup')).toBeNull()
+    choose(screen.getByLabelText('Category'), 'Fictional')
+    expect(screen.getByLabelText('Category').querySelector('.select-text')!.textContent).toBe('Fictional')
   })
 })
 

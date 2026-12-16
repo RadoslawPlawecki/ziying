@@ -170,12 +170,17 @@ export default function GroupedList<T>({
   }, [items, active, focusIndex])
 
   // a requested row (a new item, a linked one) or group (the current level): scrolled into view and marked,
-  // without taking focus (after adding, focus stays in the add row)
+  // without taking focus
   const [flash, setFlash] = useState<string | null>(null)
   useEffect(() => {
     if (!focusKey) return
     const i = items.findIndex((it) => keyOf(it) === focusKey)
-    if (i < 0) return
+    if (i < 0) {
+      // in a folded group: open it, then this runs again with its rows
+      const g = grouped && groups.find((x) => !fold.isOpen(x.key) && x.rows.some((r) => `r:${rowKey(r)}` === focusKey))
+      if (g) fold.toggle(g.key)
+      return
+    }
     setActive(i)
     if (focusKey.startsWith('r:')) setFlash(focusKey)
     if (virtual) v.scrollToIndex(i, { align: focusKey.startsWith('g:') ? 'start' : 'center' })

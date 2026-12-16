@@ -1,3 +1,4 @@
+import Select from '../components/Select'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { api, peek, KINDS, type CharStatus, type Dashboard, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar } from '../api'
@@ -67,20 +68,11 @@ export function ScopePicker({ levels, initialLevel }: { levels: number[]; initia
   }
   return (
     <div className="scope-picker" role="group" aria-label="Review scope">
-      <select aria-label="Card types" value={kinds} onChange={(e) => setKinds(e.target.value)}>
-        {typeChoices(L).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-      <select aria-label="Which cards" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-        <option value="due">Due and new</option>
-        <option value="overdue">Overdue only</option>
-        <option value="new">New only</option>
-      </select>
-      <select aria-label="Levels" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
-        <option value="all">All levels</option>
-        <option value="level">Level…</option>
-        <option value="up_to">Levels up to…</option>
-        <option value="range">Levels from… to…</option>
-      </select>
+      <Select label="Card types" value={kinds} onChange={setKinds} options={typeChoices(L)} />
+      <Select label="Which cards" value={mode} onChange={(v) => setMode(v as typeof mode)}
+              options={[['due', 'Due and new'], ['overdue', 'Overdue only'], ['new', 'New only']]} />
+      <Select label="Levels" value={scope} onChange={(v) => setScope(v as typeof scope)}
+              options={[['all', 'All levels'], ['level', 'Level…'], ['up_to', 'Levels up to…'], ['range', 'Levels from… to…']]} />
       {scope !== 'all' && <input aria-label={scope === 'range' ? 'From level' : 'Level'} inputMode="numeric" value={a} onChange={(e) => setA(e.target.value.replace(/\D/g, ''))} />}
       {scope === 'range' && <><span>to</span><input aria-label="To level" inputMode="numeric" value={b} onChange={(e) => setB(e.target.value.replace(/\D/g, ''))} /></>}
       <button className="btn" disabled={scope !== 'all' && (!a || (scope === 'range' && !b))} onClick={go}>Start review</button>
@@ -328,43 +320,68 @@ function moveFocus(box: HTMLElement | null, selector: string, e: ReactKeyboardEv
   return to
 }
 
-const tipBody = (c: WallChar) => (
-  <>
-    <span className="tip-head"><span className="tip-hanzi" lang="zh-CN">{c.hanzi}</span><b>{c.keyword ?? 'No keyword'}</b></span>
-    {c.pinyin && <span className="tip-sub">{c.pinyin}</span>}
-    <span className="tip-sub">{WALL_STATE[c.status]}</span>
-  </>
-)
-
-/** Every level as one line of squares in its characters' state colours, in newspaper columns, with its
- *  progress (in review or mastered / all) at the end. The squares grow to fill the column (10 to 24 px). The box
- *  scrolls, starting at the level learned now. Hovering or focusing a square magnifies it into a 48 px tile
- *  with the hanzi, and its keyword and pinyin under it, drawn over the mosaic so nothing else moves; click or
- *  Enter opens it in the peek panel; arrow keys move. One listener for all the squares, so thousands of them
- *  stay cheap. */
+/** Every level as one row of cells with the hanzi on its characters' state colours, 4 px apart: 32 px, or 24 px
+ *  when the longest level would take more than two lines at 32 (mosaicCell). A column on the left as wide as
+ *  its content holds the level number and its progress (in review or mastered / all); the level in progress has
+ *  its number in the accent colour and its row on a faint band. Long levels wrap within their row.
+ *  Up to MOSAIC_ROWS levels the mosaic is as tall as it is; with more it scrolls inside a box of that height,
+ *  with a thin scrollbar and a soft fade at the edge that has more, opening with the level in progress near
+ *  the bottom. Hovering or focusing a cell magnifies it into a 48 px tile with its keyword and pinyin under it,
+ *  drawn over the mosaic so nothing else moves; click or Enter opens it in the peek panel; arrow keys move (and
+ *  scroll the box). One listener for all the cells, so thousands of them stay cheap. */
+export const MOSAIC_CELL = 32
+export const MOSAIC_CELL_SMALL = 24
+export const MOSAIC_GAP = 4
+export const MOSAIC_ROWS = 10
+/** The cell size for a row of cells `width` px wide whose longest level has `longest` characters: 32 px, unless
+ *  that level would then wrap to more than two lines; then 24 px. */
+export function mosaicCell(width: number | null, longest: number): number {
+  if (!width) return MOSAIC_CELL
+  const perLine = Math.max(1, Math.floor((width + MOSAIC_GAP) / (MOSAIC_CELL + MOSAIC_GAP)))
+  return Math.ceil(longest / perLine) > 2 ? MOSAIC_CELL_SMALL : MOSAIC_CELL
+}
 export function Mosaic({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: WallChar) => void }) {
   const [scroller, width] = useWidth<HTMLDivElement>()
+  const [size, setSize] = useState(MOSAIC_CELL)
   const [active, setActive] = useState(0)
   const [mag, setMag] = useState<{ c: WallChar; el: HTMLElement } | null>(null)
+  const [edges, setEdges] = useState({ top: false, bottom: false })
   const levels = byLevel(wall.characters)
-  const columns = mosaicColumns(levels.length, width)
-  const longest = levels.reduce((m, g) => Math.max(m, g.chars.length), 1)
-  const size = mosaicCellSize(width, columns, longest)
+  const scrolls = levels.length > MOSAIC_ROWS
+  const longest = levels.reduce((m, g) => Math.max(m, g.chars.length), 0)
+  // the width the cells have (the tile's, less the level column, which does not depend on the cell size)
+  useLayoutEffect(() => {
+    const cells = scroller.current?.querySelector<HTMLElement>('.mosaic-cells')
+    if (cells) setSize(mosaicCell(cells.clientWidth, longest))
+  }, [width, longest]) // eslint-disable-line react-hooks/exhaustive-deps
+  const measure = () => {
+    const box = scroller.current
+    if (!box || !scrolls) return
+    const top = box.scrollTop > 1
+    const bottom = box.scrollTop + box.clientHeight < box.scrollHeight - 1
+    setEdges((e) => (e.top === top && e.bottom === bottom ? e : { top, bottom }))
+  }
   useLayoutEffect(() => {
     const box = scroller.current
     const row = box?.querySelector<HTMLElement>(`[data-level="${wall.learning_now}"]`)
-    if (!box || !row || box.scrollHeight <= box.clientHeight) return
-    box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - 8
-  }, [wall.learning_now, wall.total])
+    if (box && row && scrolls && box.scrollHeight > box.clientHeight) {
+      // the level in progress near the bottom: its row, and a little of the next one under it
+      const rowBottom = row.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop
+      box.scrollTop = Math.max(0, rowBottom - box.clientHeight + 24)
+    }
+    measure()
+  }, [wall.learning_now, wall.total, scrolls, size]) // eslint-disable-line react-hooks/exhaustive-deps
   const at = (t: EventTarget | null) => {
     const el = (t as HTMLElement | null)?.closest?.<HTMLElement>('.mq')
     return el ? { el, c: wall.characters[Number(el.dataset.i)] } : null
   }
   let n = -1
   return (
-    <div ref={scroller} className="mosaic-scroll" onScroll={() => setMag(null)}>
-      <div className="mosaic" role="group" aria-label="Characters by level, one square each"
-           style={{ columnCount: columns, ['--mq' as string]: `${size}px` }} data-columns={columns} data-size={size}
+    <div ref={scroller} className={`mosaic-scroll${scrolls ? ' scrolls' : ''}${edges.top ? ' more-above' : ''}${edges.bottom ? ' more-below' : ''}`}
+         style={{ ['--mq' as string]: `${size}px` }} data-rows={levels.length} data-size={size}
+         onScroll={() => { setMag(null); measure() }}>
+      {scrolls && <span className="mosaic-fade top" aria-hidden="true" />}
+      <div className="mosaic" role="group" aria-label="Characters by level"
            onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h) }} onMouseLeave={() => setMag(null)}
            onFocus={(e) => { const h = at(e.target); if (h) { setMag(h); setActive(Number(h.el.dataset.i)) } }}
            onBlur={() => setMag(null)}
@@ -372,25 +389,32 @@ export function Mosaic({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: 
            onKeyDown={(e) => { const to = moveFocus(scroller.current, '.mq', e); if (to != null) setActive(to) }}>
         {levels.map((g) => {
           const done = g.chars.filter((c) => c.status === 'review' || c.status === 'mastered').length
+          const now = g.level === wall.learning_now
           return (
-            <div key={g.level} className="mosaic-level" data-level={g.level}>
-              <span className="mosaic-num">{g.level}</span>
+            <div key={g.level} className={`mosaic-level${now ? ' is-now' : ''}`} data-level={g.level} role="group"
+                 aria-label={now ? `Level ${g.level}, in progress` : `Level ${g.level}`} aria-current={now ? 'true' : undefined}>
+              <span className="mosaic-label">
+                <span className="mosaic-num">{g.level}</span>
+                <span className="mosaic-progress" title={`Level ${g.level}: ${done} of ${g.chars.length} in review or mastered`}>
+                  {done}/{g.chars.length}
+                </span>
+              </span>
               <span className="mosaic-cells">
                 {g.chars.map((c) => {
                   n += 1
                   return (
-                    <button key={c.id} type="button" className={`mq w-${wallClass(c.status)}`} data-i={n} tabIndex={n === active ? 0 : -1}
-                            aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}, level ${g.level}: ${WALL_STATE[c.status]}`} />
+                    <button key={c.id} type="button" lang="zh-CN" className={`mq w-${wallClass(c.status)}`} data-i={n} tabIndex={n === active ? 0 : -1}
+                            aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}, level ${g.level}: ${WALL_STATE[c.status]}`}>
+                      {c.hanzi}
+                    </button>
                   )
                 })}
-              </span>
-              <span className="mosaic-progress" title={`Level ${g.level}: ${done} of ${g.chars.length} in review or mastered`}>
-                {done}/{g.chars.length}
               </span>
             </div>
           )
         })}
       </div>
+      {scrolls && <span className="mosaic-fade bottom" aria-hidden="true" />}
       <Magnifier shown={mag} size={size} />
     </div>
   )
@@ -425,31 +449,6 @@ function Magnifier({ shown, size }: { shown: { c: WallChar; el: HTMLElement } | 
 }
 const MAG_SIZE = 48
 
-/** The squares grow to fill a column: the column's width without the level number and the progress, over the
- *  longest level's count (3 px apart), between 10 and 24 px. */
-export const MOSAIC_CELL_MIN = 10
-export const MOSAIC_CELL_MAX = 24
-export const MOSAIC_GAP = 3
-export const MOSAIC_LABELS = 28 + 8 + 8 + 40 // number, gap, gap, progress (index.css: .mosaic-num, .mosaic-progress)
-export const MOSAIC_COLUMN_GAP = 24
-export function mosaicCellSize(width: number | null, columns: number, longest: number): number {
-  if (width == null) return MOSAIC_CELL_MIN
-  const column = (width - (columns - 1) * MOSAIC_COLUMN_GAP) / columns
-  const fit = Math.floor((column - MOSAIC_LABELS - (longest - 1) * MOSAIC_GAP) / Math.max(1, longest))
-  return Math.max(MOSAIC_CELL_MIN, Math.min(MOSAIC_CELL_MAX, fit))
-}
-
-/** The mosaic's columns come from the number of levels, not from the page's width, so folding the sidebar
- *  never changes them: one column per 25 levels (9 levels: 1, 100: 4); fewer only when the tile is narrower
- *  than 360 px per column. */
-export const MOSAIC_LEVELS_PER_COLUMN = 25
-export const MOSAIC_COLUMN_MIN = 360
-export function mosaicColumns(levels: number, width: number | null): number {
-  const wanted = Math.max(1, Math.ceil(levels / MOSAIC_LEVELS_PER_COLUMN))
-  if (width == null || width >= wanted * MOSAIC_COLUMN_MIN) return wanted
-  return Math.max(1, Math.min(wanted, Math.floor(width / MOSAIC_COLUMN_MIN)))
-}
-
 function byLevel<T extends { level: number }>(chars: T[]): { level: number; chars: T[] }[] {
   const out: { level: number; chars: T[] }[] = []
   for (const c of chars) {
@@ -458,47 +457,6 @@ function byLevel<T extends { level: number }>(chars: T[]): { level: number; char
     else out.push({ level: c.level, chars: [c] })
   }
   return out
-}
-
-/** The level learned now and the one before it, as big hanzi cells under headings; the same hover, click,
- *  Enter and arrow keys as the mosaic. */
-export function LevelCells({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: WallChar) => void }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [active, setActive] = useState(0)
-  const [tip, setTip] = useState<{ c: WallChar; el: HTMLElement } | null>(null)
-  const groups = [wall.learning_now, wall.previous].filter((l): l is number => l != null)
-    .map((level) => ({ level, chars: wall.characters.filter((c) => c.level === level) }))
-    .filter((g) => g.chars.length > 0)
-  if (!groups.length) return null
-  let n = -1
-  return (
-    <div ref={box} className="wall" role="group" aria-label="The level in progress"
-         onMouseLeave={() => setTip(null)}
-         onKeyDown={(e) => { const to = moveFocus(box.current, '.wall-cell', e); if (to != null) setActive(to) }}>
-      {groups.map((g) => (
-        <div key={g.level} className="wall-level">
-          <h3 className="wall-level-label">Level {g.level}{g.level === wall.learning_now ? ' (learning now)' : ''}</h3>
-          <div className="wall-cells">
-            {g.chars.map((c) => {
-              n += 1
-              const i = n
-              const show = (e: { currentTarget: HTMLElement }) => setTip({ c, el: e.currentTarget })
-              return (
-                <button key={c.id} type="button" lang="zh-CN" className={`wall-cell w-${wallClass(c.status)}`} tabIndex={i === active ? 0 : -1}
-                        aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}: ${WALL_STATE[c.status]}`}
-                        aria-describedby={tip?.c.id === c.id ? 'wall-tip' : undefined}
-                        onMouseEnter={show} onFocus={(e) => { setActive(i); show(e) }}
-                        onBlur={() => setTip((t) => (t?.c.id === c.id ? null : t))} onClick={() => onOpen(c)}>
-                  {c.hanzi}
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      ))}
-      {tip && <Tip id="wall-tip" anchor={tip.el}>{tipBody(tip.c)}</Tip>}
-    </div>
-  )
 }
 
 function WallLegend() {
@@ -684,14 +642,8 @@ export default function DashboardPage() {
         <Row>{[
           d.wall.characters.length > 0 && (
             <Tile key="wall" title="Characters" className="t-wall" span={12} link={{ href: '#/levels', label: 'Open' }}>
-              {/* two columns, about 60/40, a hairline between them; one under the other below 1100 px */}
-              <div className="wall-split">
-                <div className="wall-split-main">
-                  <Mosaic wall={d.wall} onOpen={open} />
-                  <WallLegend />
-                </div>
-                <div className="wall-split-side"><LevelCells wall={d.wall} onOpen={open} /></div>
-              </div>
+              <Mosaic wall={d.wall} onOpen={open} />
+              <WallLegend />
             </Tile>
           ),
         ]}</Row>

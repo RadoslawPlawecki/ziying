@@ -67,3 +67,21 @@ export function formatRelative(d: DateLike, now: DateLike = Date.now()): string 
 
 /** Plural helper for English counts: plural(3, 'card') -> "3 cards". */
 export const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`
+
+/** The note under a form whose fields were filled in for you, naming them in plain words:
+ *  "Level was filled in automatically. Check it before saving." or
+ *  "Level and pinyin were filled in automatically. Check them before saving." */
+export function filledNote(names: string[]): string {
+  if (!names.length) return ''
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  const head = list.charAt(0).toUpperCase() + list.slice(1)
+  return names.length === 1
+    ? `${head} was filled in automatically. Check it before saving.`
+    : `${head} were filled in automatically. Check them before saving.`
+}
+
+/** When a card is due, the same everywhere (every list's Due column and the panels): the full date with its
+ *  year, "27 December 2026", as the Words list always showed it; "—" when it has no due date (a new card). */
+export function formatDue(d: DateLike | null | undefined): string {
+  return d == null || d === '' ? '—' : formatDate(d)
+}

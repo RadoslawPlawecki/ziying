@@ -1,4 +1,5 @@
 /* The status of a guest, place or object (its own card), as the lists filter and show it. */
+import { formatDue } from '../format'
 
 export type ItemStatus = 'new' | 'learning' | 'review' | 'suspended' | 'attention'
 
@@ -21,3 +22,7 @@ export function itemStatus(r: ItemLike): ItemStatus {
 }
 
 export const statusLabel = (s: ItemStatus) => ITEM_STATUS.find(([k]) => k === s)?.[1] ?? s
+
+/** The Due column of a guest, place or object: "27 December 2026", or "—" while its card is new. */
+export const itemDue = (r: { card_state?: string | null; card_due_at?: string | null }) =>
+  formatDue(!r.card_state || r.card_state === 'new' ? null : r.card_due_at)
