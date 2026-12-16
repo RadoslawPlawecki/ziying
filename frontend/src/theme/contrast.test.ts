@@ -1,5 +1,7 @@
 // The readability rules, computed for every theme x variant from the registry (WCAG relative luminance).
 // A failure names the theme, the variant, the pair and the ratio.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { THEME_PATTERNS } from './patterns'
 import { THEMES, type Palette, type Token } from './themes'
@@ -185,20 +187,45 @@ describe('the Delete button of the edit dialogs (danger text, a danger tint on h
 })
 
 /** The Characters mosaic (index.css, .mq.w-*): each state colour mixed into the surface, the hanzi in text. */
-export const MOSAIC_FILLS: [Token, number][] = [['warning', 0.3], ['success', 0.3], ['accent', 0.3], ['warning', 0.34]]
+export const MOSAIC_FILLS: { state: string; fill: Token; alpha: number; text: Token }[] = [
+  { state: 'new', fill: 'surface', alpha: 1, text: 'text-secondary' }, { state: 'learning', fill: 'warning', alpha: 0.4, text: 'text' },
+  { state: 'in review', fill: 'success', alpha: 0.4, text: 'text' }, { state: 'mastered', fill: 'accent-fill', alpha: 1, text: 'on-accent' },
+]
 
 describe('the Characters mosaic', () => {
-  it('the hanzi keeps 4.5:1 on every state colour in every theme x variant', () => {
+  it('every two state colours are at least ΔE00 15 apart in every theme x variant', () => {
+    const out: string[] = []
+    for (const t of THEMES)
+      for (const v of ['light', 'dark'] as const) {
+        const fills = MOSAIC_FILLS.map((m) => ({ state: m.state, hex: over(t[v][m.fill], t[v].surface, m.alpha) }))
+        fills.forEach((a, i) => fills.slice(i + 1).forEach((b) => {
+          const d = deltaE00(a.hex, b.hex)
+          if (d < 15) out.push(`${t.id} ${v}: ${a.state} and ${b.state} = ${d.toFixed(1)}`)
+        }))
+      }
+    expect(out).toEqual([])
+  })
+
+  it('the cells, the magnified one, the legend and the Progress bar take the same colours from index.css', () => {
+    const css = readFileSync(join(__dirname, '../index.css'), 'utf8')
+    for (const sel of ['.mq', '.mq-mag-tile', '.wall-swatch', '.state-bar > ']) {
+      const rule = (st: string) => css.split(/\r?\n/).find((l) => l.startsWith(`${sel}.w-${st} {`)) ?? ''
+      expect(rule('learning')).toContain('color-mix(in srgb, var(--warning) 40%, var(--surface))')
+      expect(rule('review')).toContain('color-mix(in srgb, var(--success) 40%, var(--surface))')
+      expect(rule('mastered')).toContain('var(--accent-fill)')
+      if (sel.startsWith('.mq')) expect(rule('mastered')).toContain('color: var(--on-accent)') // the pair measured below
+    }
+  })
+
+  it('the hanzi keeps 4.5:1 on every state colour, the full accent of mastered included, in every theme x variant', () => {
     const out: string[] = []
     for (const t of THEMES)
       for (const v of ['light', 'dark'] as const) {
         const p = t[v]
-        for (const [tok, a] of MOSAIC_FILLS) {
-          const fill = over(p[tok], p.surface, a)
-          const r = contrast(p.text, fill)
-          if (r < 4.5) out.push(`${t.id} ${v}: text on ${tok} ${a} = ${r.toFixed(2)}`)
+        for (const m of MOSAIC_FILLS) {
+          const r = contrast(p[m.text], over(p[m.fill], p.surface, m.alpha))
+          if (r < 4.5) out.push(`${t.id} ${v}: hanzi on ${m.state} = ${r.toFixed(2)}`)
         }
-        if (contrast(p['text-secondary'], p.surface) < 4.5) out.push(`${t.id} ${v}: new cell`)
         // the level in progress: its number in the accent colour on the surface-2 band
         // the Audio card's "Chosen" box: the accent on an 8 % accent tint of the surface
         // (the text: the accent mixed 80 % with the text colour)

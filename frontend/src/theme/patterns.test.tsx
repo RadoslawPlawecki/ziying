@@ -85,7 +85,7 @@ describe('where patterns appear', () => {
       .filter((f) => new RegExp(`import \\w+ from '[./]+(components/)?${component}'`).test(readFileSync(f, 'utf8'))).map(rel).sort()
     // the sidebar, the dashboard's Today tile, the session-summary banner, a place's header, and empty states
     expect(importers('PatternSurface')).toEqual(['components/EmptyState.tsx', 'components/Sidebar.tsx', 'pages/Dashboard.tsx', 'pages/Places.tsx', 'pages/Summary.tsx'])
-    expect(importers('EmptyState')).toEqual(['pages/Characters.tsx', 'pages/Dashboard.tsx', 'pages/Guests.tsx', 'pages/Levels.tsx',
+    expect(importers('EmptyState')).toEqual(['pages/Characters.tsx', 'pages/Guests.tsx', 'pages/Levels.tsx',
       'pages/Objects.tsx', 'pages/Places.tsx', 'pages/Words.tsx'])
   })
 

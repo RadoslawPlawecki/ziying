@@ -109,8 +109,6 @@ export interface CardCounts {
 export interface LevelRow extends CardCounts {
   /** The same for this level and every level below it ("Up to N"). */
   available_up_to: number
-  /** the level in progress: the one of the next new card */
-  current: boolean
   number: number; title: string | null; notes: string | null; characters: number; mastered: number; words: number
   cards: Partial<Record<Kind, number>>
   by_kind: Partial<Record<Kind, CardCounts>>
@@ -255,6 +253,9 @@ export interface Dashboard {
   new_words_today: number
   locked_words: number
   words_learned: number
+  /** words by their status in the list: learned = in review, ready = new (unlocked); `next`: the locked words that wait for the
+   *  fewest characters (at most 3), each with those characters (`id` null: not added yet) */
+  words: { total: number; learned: number; ready: number; locked: number; next: NextWord[] }
   paused: number
   needs_attention: number
   suspended: number
@@ -272,8 +273,10 @@ export interface Dashboard {
    *  and the level with characters before it */
   wall: { total: number; learning_now: number | null; previous: number | null; characters: (WallChar & { level: number })[] }
   streak: { current: number; longest: number }
-  mastered: { total: number; this_week: number; last_7_days: number; per_level: { level: number; mastered: number; characters: number }[] }
+  mastered: { total: number; this_week: number; per_level: { level: number; mastered: number; characters: number }[] }
   heatmap: HeatDay[]
+  /** the tiles to show: each once it has something real to show (dashboard_tiles() in reviews.py); only `start` without characters */
+  tiles: DashTile[]
   milestones: Milestone[]
   forecast: ForecastDay[]
   /** answers of the last `days` days: recall = share not Incorrect; median time from prompt to reveal */
@@ -282,10 +285,11 @@ export interface Dashboard {
   levels: number[]
   /** this calendar week, Monday to Sunday by study days, with its first and last date */
   week: { current: WeekStats; start: string; end: string }
-  /** the lowest level with a character not mastered yet */
-  /** the level in progress; `in_review`: its characters in review or mastered */
-  current_level: { level: number; characters: number; in_review: number; words: { total: number; learned: number; locked: number } } | null
 }
+
+export type DashTile = 'start' | 'today' | 'streak' | 'progress' | 'characters' | 'forecast' | 'activity' | 'hardest' | 'new_this_week' | 'week' | 'milestones' | 'sessions'
+
+export interface NextWord { id: number; text: string; meaning: string; missing: { hanzi: string; id: number | null; keyword: string | null }[] }
 
 export type CharStatus = 'new' | 'learning' | 'review' | 'mastered' | 'suspended' | 'attention'
 export interface WallChar { id: number; hanzi: string; keyword: string | null; pinyin: string | null; status: CharStatus }

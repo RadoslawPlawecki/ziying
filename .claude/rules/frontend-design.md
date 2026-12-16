@@ -83,6 +83,23 @@ paths:
   for a word is in the ⋯ menu
 - Dashboard tile: a title, an optional link, an optional ⋯ menu, then the content. No icon beside the title. Rows
   have dividers between them, none under the last
+- Dashboard rows, on 12 shares:
+  - Today 7, Streak above Progress 5; Characters with Words 12; Next N days 6, Activity 6; Hardest 6, New this
+    week 6; This week 6, Milestones 6; Recent sessions 12
+  - a hidden tile leaves its width to the others in its row; an empty row collapses
+  - Characters (62 %) and Words (38 %) share a tile: a hairline with 24 px on both sides, each with its heading and
+    Open link, stacked below 1100 px. Words is never cut off: beside 1 or 2 levels it may
+    make the tile taller, never above the mosaic's limit of 10 rows
+- No teasers, no flicker: a tile appears once it has something real to show, never as a placeholder, and then stays,
+  as thresholds look at all data so far (This week shows zeros on a Monday). They are in `dashboard_tiles()` in
+  `src/ziying/reviews.py`:
+  - no characters: only Get started (New character, Import), no other tile and no zeros
+  - Today, Progress, Characters with Words: 1 character. Streak, Activity, This week: the first review
+  - Next N days: a card has got a due date. Milestones: 1 reached. Recent sessions: 1 with reviews
+  - Hardest (2 misses in 30 days) and New this week (7 days) keep their own windows
+- Mosaic states, in the legend and the Progress bar too: new an outline, learning and in review a 40 % tint of
+  `warning` and `success`, mastered the full `accent-fill` with `on-accent` hanzi. Every pair stays at least ΔE00 15
+  apart (`contrast.test.ts`)
 - List state (search, filters, grouping, sort, columns) lives in the address through `useListView()`
 
 ## Motion

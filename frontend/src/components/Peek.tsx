@@ -72,9 +72,11 @@ export function focusRow(key: string) {
 }
 
 export type PeekKind = 'character' | 'word'
-export interface PeekItem { kind: PeekKind; id: number }
-const urlOf = (it: PeekItem) => (it.kind === 'character' ? `/api/content/characters/${it.id}` : `/api/content/words/${it.id}`)
-const editOf = (it: PeekItem) => (it.kind === 'character' ? `/characters/${it.id}` : `/words/${it.id}`)
+/** `missing`: a character that words use but that is not added yet (there is nothing to load). */
+export type PeekItem = { kind: PeekKind; id: number } | { kind: 'missing'; id: 0; hanzi: string }
+const urlOf = (it: PeekItem) => (it.kind === 'missing' ? '' : it.kind === 'character' ? `/api/content/characters/${it.id}` : `/api/content/words/${it.id}`)
+const editOf = (it: PeekItem) => (it.kind === 'missing' ? `/characters/new?hanzi=${encodeURIComponent(it.hanzi)}`
+  : it.kind === 'character' ? `/characters/${it.id}` : `/words/${it.id}`)
 
 /** The rows before and after `id` in the list on the page (the order the user sees), loaded ahead. */
 function prefetchNeighbours(item: PeekItem, listKind: PeekKind | undefined) {
@@ -111,6 +113,7 @@ export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
   useEffect(() => {
     let live = true
     setErr('')
+    if (!url) return
     api.get<Character | Word>(url).then((v) => { if (live) setData({ item, value: v }) }).catch((e) => { if (live) setErr(e.message) })
     prefetchNeighbours(item, listKind)
     return () => { live = false }
@@ -122,6 +125,18 @@ export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
   const title = !value ? (item.kind === 'character' ? 'Character' : 'Word')
     : shownKind === 'character' ? `${(value as Character).hanzi} ${(value as Character).keyword ?? '(no keyword)'}`
       : `${(value as Word).text} ${(value as Word).meaning}`
+  if (item.kind === 'missing') {
+    return (
+      <PeekFrame title={`${item.hanzi}, not added yet`} onClose={onClose} editHref={editOf(item)} editLabel="Create character card" bodyRef={body} level={null}>
+        <div key={item.hanzi} className="peek-content">
+          <div className="peek-card">
+            <div className="peek-visual peek-word-box"><span className="peek-word-big muted" lang="zh-CN" style={{ fontSize: wordSize(1) }}>{item.hanzi}</span></div>
+            <div className="peek-text"><div className="peek-main peek-meaning muted">Not added yet</div></div>
+          </div>
+        </div>
+      </PeekFrame>
+    )
+  }
   return (
     <PeekFrame title={title} onClose={onClose} editHref={editOf(item)} bodyRef={body} level={value?.level ?? null}>
       {err && <p className="error">{err}</p>}
@@ -139,8 +154,8 @@ export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
 
 /** The panel's frame: Edit on the left, Close on the right, a hairline under them; then the level as a muted
  *  label 12 px above the card (which names the item). Esc closes, E edits. */
-function PeekFrame({ title, onClose, editHref, children, bodyRef, level }: {
-  title: string; onClose: () => void; editHref: string; children: ReactNode; bodyRef: React.Ref<HTMLDivElement>
+function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bodyRef, level }: {
+  title: string; onClose: () => void; editHref: string; editLabel?: string; children: ReactNode; bodyRef: React.Ref<HTMLDivElement>
   level: number | null
 }) {
   useEffect(() => {
@@ -159,7 +174,7 @@ function PeekFrame({ title, onClose, editHref, children, bodyRef, level }: {
   return (
     <aside className="peek" aria-label={title} style={{ width: PEEK_WIDTH }}>
       <div className="peek-bar">
-        <a className="btn peek-edit" href={`#${editHref}`} title="Edit (E)"><Icon name="edit" size={14} />Edit</a>
+        <a className="btn peek-edit" href={`#${editHref}`} title={`${editLabel} (E)`}><Icon name="edit" size={14} />{editLabel}</a>
         <span className="spacer" />
         <button type="button" className="btn ghost icon-btn peek-close" aria-label="Close the preview (Esc)" title="Close (Esc)" onClick={onClose}>
           <Icon name="close" />

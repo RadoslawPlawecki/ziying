@@ -68,7 +68,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 - Mastered: every card of the character is in state `review` with an interval of at least
   `mastered_interval_days` (21 by default), kept in the `mastery` table
 - Level in progress: the level of the next new card that is not a word; when none is left, the highest level with a
-  reviewed card (`learning_now()` in `reviews.py`). The only meaning of "current level" anywhere in the app
+  reviewed card (`learning_now()` in `reviews.py`). Internal: it only picks the row the Characters mosaic highlights.
+  Levels group characters, they do not measure progress: never show anyone a "current level"
 
 ## Hard rules
 

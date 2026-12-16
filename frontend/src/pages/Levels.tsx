@@ -1,7 +1,7 @@
 /* Levels: one group per level on the shared list. The header: Level N, characters, mastered bar, a
    "Review N" button (N = cards due in the level; "Up to date" when none). Inside an open level: a summary row
    of the card kinds (new / learning / in review / mastered), then its characters, then its words.
-   Levels with nothing due start folded; the current level starts open and in view. */
+   Levels with nothing due start folded. */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, peek, KINDS, type CharacterRow, type Kind, type LevelRow, type Word } from '../api'
 import EmptyState from '../components/EmptyState'
@@ -41,11 +41,10 @@ function KindChips({ r, L }: { r: LevelRow; L: Labels }) {
 const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', learning: 'Learning', review: 'In review', suspended: 'Suspended' }
 
 function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels }) {
-  const current = levels.find((r) => r.current)?.number ?? null
-  const fold = useFoldState(null, () => levels.filter((r) => r.due_today === 0 && r.number !== current).map((r) => String(r.number)))
+  const fold = useFoldState(null, () => levels.filter((r) => r.due_today === 0).map((r) => String(r.number)))
   const groups: ListGroup<Item>[] = useMemo(() => levels.map((r) => ({
     key: String(r.number),
-    label: <>Level {r.number}{r.number === current && <span className="current-tag">current</span>}</>,
+    label: `Level ${r.number}`,
     count: r.characters,
     rows: items.get(r.number) ?? [],
     progress: { value: r.mastered, total: r.characters, label: `${r.mastered} of ${plural(r.characters, 'character')} mastered` },
@@ -61,9 +60,8 @@ function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number
       }
       return false
     },
-  })), [levels, items, current, L])
+  })), [levels, items, L])
   return (
-    // the current level starts open, but the page is not scrolled to it: Levels opens at the top
     <GroupedList label="Levels" groups={groups} grouped fold={fold}
       columns={[
         { key: 'hanzi', width: '5.5rem' }, { key: 'keyword', width: 'minmax(8rem, 1.4fr)' }, { key: 'pinyin', width: 'minmax(6rem, 1fr)' },

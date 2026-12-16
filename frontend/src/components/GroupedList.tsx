@@ -169,8 +169,7 @@ export default function GroupedList<T>({
     return () => window.removeEventListener('keydown', on)
   }, [items, active, focusIndex])
 
-  // a requested row (a new item, a linked one) or group (the current level): scrolled into view and marked,
-  // without taking focus
+  // a requested row (a new item, a linked one) or group: scrolled into view and marked, without taking focus
   const [flash, setFlash] = useState<string | null>(null)
   useEffect(() => {
     if (!focusKey) return

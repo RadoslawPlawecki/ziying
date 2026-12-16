@@ -121,7 +121,13 @@ async function rateCards(sid, n, rating) {
   }
 }
 
+/** The titles of the Dashboard's tiles, in order. */
+const tileTitles = (page) => page.evaluate(() => [...document.querySelectorAll('.page.dash .tile-title')].map((t) => t.textContent))
+
 async function setup(browser) {
+  const first = await newPage(browser, { width: 1440, height: 900 })
+  await go(first.page, '#/')
+  step('first run: the Dashboard has only the Get started tile', (await tileTitles(first.page)).join() === 'Get started' && await first.page.locator('.t-start a').count() === 2, (await tileTitles(first.page)).join())
   const form = new FormData()
   form.append('file', new Blob([JSON.stringify(demoContent())], { type: 'application/json' }), 'demo.json')
   form.append('dry_run', 'false')
@@ -130,6 +136,10 @@ async function setup(browser) {
     const { counts, changes, ...rest } = rep
     throw new Error(`import failed: ${JSON.stringify(rest).slice(0, 800)}`)
   }
+  await first.page.reload({ waitUntil: 'networkidle' }) // the same address again: go() would not load anything
+  await first.page.waitForSelector('.t-progress')
+  step('characters, no reviews: Today, Progress, Characters and Words', (await tileTitles(first.page)).join() === 'Today,Progress,Characters,Words', (await tileTitles(first.page)).join())
+  await first.context.close()
   // first, nothing to review: one new card a day, already used by a card answered Too easy (due days ahead)
   await put('/api/settings', { new_per_day: 1, new_words_per_day: 0, rating_sounds: false })
   const s0 = (await post('/api/sessions', { mode: 'due' })).session_id
@@ -322,8 +332,9 @@ async function levels(browser) {
   await page.click('.sidebar a.nav-item[href="#/levels"]')
   await pause(600)
   const y = await page.evaluate(() => window.scrollY)
-  const open = await page.locator('.glist-head:has(.current-tag) .glist-toggle').getAttribute('aria-expanded')
-  step('Levels opens at the top (scrollY 0) with the current level open', y === 0 && open === 'true', `scrollY ${y}`)
+  const open = await page.evaluate(() => [...document.querySelectorAll('.glist-head')].map((h) => [h.querySelector('.glist-toggle').getAttribute('aria-expanded') === 'true', !h.querySelector('.up-to-date')]))
+  step('Levels opens at the top (scrollY 0), open where something is due, folded elsewhere, no level marked as the current one',
+    y === 0 && open.every(([o, due]) => o === due) && !(await page.locator('main').innerText()).includes('current'), `scrollY ${y}, ${JSON.stringify(open)}`)
   // open and close a folded level: nothing above it moves, in any frame
   const heads = page.locator('.glist-toggle')
   const n = await heads.count()
@@ -771,13 +782,14 @@ async function bigDashboard(browser) {
       const sc = document.querySelector('.mosaic-scroll')
       const now = document.querySelector('.mosaic-level.is-now')
       const sr = sc.getBoundingClientRect(), nr = now?.getBoundingClientRect()
-      return { tile: Math.round(tile.getBoundingClientRect().height), squares: document.querySelectorAll('.mq').length,
+      const words = document.querySelector('.wall-words').getBoundingClientRect(), chars = document.querySelector('.wall-chars').getBoundingClientRect()
+      return { tile: Math.round(tile.getBoundingClientRect().height), words: [Math.round(words.height), Math.round(chars.height), document.querySelectorAll('.next-words li').length], squares: document.querySelectorAll('.mq').length,
         levels: document.querySelectorAll('.mosaic-level').length, scroll: [sc.clientHeight, sc.scrollHeight, Math.round(sc.scrollTop)],
         scrolls: sc.classList.contains('scrolls'), now: now?.dataset.level, nowInView: !!nr && nr.top >= sr.top - 1 && nr.bottom <= sr.bottom + 1 }
     })
     if (name === 'xuan-paper') {
       step('100 levels × 40 characters: every cell drawn, the Characters tile at most 520 px high, the mosaic scrolls inside, the level in progress in view',
-        m.tile <= 520 && m.squares >= 4000 && m.levels === 100 && m.scrolls && m.scroll[1] > m.scroll[0] && m.scroll[0] <= 400 && m.nowInView, JSON.stringify(m))
+        m.tile <= 520 && m.words[0] === m.words[1] && m.words[2] <= 3 && m.squares >= 4000 && m.levels === 100 && m.scrolls && m.scroll[1] > m.scroll[0] && m.scroll[0] <= 400 && m.nowInView, JSON.stringify(m))
       await mosaicCheck(page, 'the mosaic with 100 levels')
     }
     const f = join(out, `${name}-dashboard-100-levels.png`)
@@ -1381,7 +1393,7 @@ async function round8(browser) {
 }
 
 // ------------------------------------------------------------------ round 9
-// The Characters tile: two columns, squares sized to the column, "n/m" per level, and a hovered square
+// The Characters tile: the mosaic and Words side by side, "n/m" per level, and a hovered square
 // magnified to 48 px over the others without moving any of them. The peek card: the buttons' bottom on the
 // stroke box's bottom. The Audio card: every reading row equally high. Every form: 6 px from a field to its
 // helper text.
@@ -1403,7 +1415,9 @@ async function round9(browser) {
         return Math.round(pr.left - num.right)
       })
       const firstCells = [...document.querySelectorAll('.mosaic-cells')].map((c) => Math.round(c.getBoundingClientRect().left))
-      return { split: !!document.querySelector('.wall-split, .wall-level-label'), width: Math.round((body.width / (tileBox.width - 32)) * 100),
+      const words = document.querySelector('.wall-words').getBoundingClientRect()
+      return { split: !!document.querySelector('.wall-split, .wall-level-label'), width: Math.round(((words.left - tileBox.left - 17) / (tileBox.width - 34)) * 100),
+        gaps: [Math.round(words.left - body.right), Math.round(document.querySelector('.word-counts').getBoundingClientRect().left - words.left)],
         cell: [Math.round(q.getBoundingClientRect().width), Math.round(q.getBoundingClientRect().height), getComputedStyle(q).fontSize, getComputedStyle(q).fontWeight],
         progress: [...document.querySelectorAll('.mosaic-progress')].map((p) => p.textContent), countGap: [...new Set(cells)],
         aligned: new Set(firstCells).size === 1, nowText: document.querySelector('.t-wall').textContent.includes('learning now'),
@@ -1427,14 +1441,39 @@ async function round9(browser) {
     await page.mouse.move(900, 20)
     await pause(200)
     const gone = await page.evaluate(() => !document.querySelector('.mq-mag'))
-    step('the Characters tile (v0.6.2): the full width, 32 px cells with the hanzi (18 px, 700), "n/m" right after the level number, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box under 11 levels, the legend left',
-      !tile.split && tile.width >= 98 && tile.cell.join() === '32,32,18px,700' && tile.progress.length > 0 && tile.progress.every((p) => /^\d+\/\d+$/.test(p)) &&
+    step('the Characters tile (v0.6.2): the mosaic takes 62 % of it, the divider 24 px from both columns, 32 px cells with the hanzi (18 px, 700), "n/m" right after the level number, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box under 11 levels, the legend left',
+      !tile.split && tile.width === 62 && tile.gaps[0] === 24 && Math.abs(tile.gaps[1] - 24) <= 1 && tile.cell.join() === '32,32,18px,700' && tile.progress.length > 0 && tile.progress.every((p) => /^\d+\/\d+$/.test(p)) &&
       tile.countGap.length === 1 && tile.countGap[0] <= 10 && tile.aligned && !tile.nowText && /^Level \d+, in progress$/.test(tile.current ?? '') &&
       tile.numColour[0] !== tile.numColour[1] && tile.firstFromPadding <= 100 && tile.band !== 'rgba(0, 0, 0, 0)' &&
       !tile.scrolls && tile.legendLeft <= 1, JSON.stringify(tile))
     step('hovering a square magnifies it into a 48 px tile with the hanzi (700) and keyword and pinyin; no other square moves; it goes on leave',
       mag && mag.w === 48 && mag.h === 48 && mag.hanzi && mag.font === '700' && mag.label && moved === 0 && gone,
       `${JSON.stringify(mag)}; moved ${moved} of ${before.length}; gone ${gone}`)
+
+    // Words: the counts are those of the Words list; a word and a missing character open the panel; no word is cut off
+    const list = (await get('/api/content/words')).map((w) => w.status)
+    const want = ['review', 'new', 'locked'].map((s) => String(list.filter((x) => x === s).length))
+    const wc = await page.evaluate(() => {
+      const r = (q) => document.querySelector(q).getBoundingClientRect()
+      const rows = [...document.querySelectorAll('.next-words li')].filter((li) => li.offsetHeight > 0)
+      return { counts: [...document.querySelectorAll('.word-counts dd')].map((x) => x.textContent), all: document.querySelectorAll('.next-words li').length, shown: rows.length,
+        needs: [...document.querySelectorAll('.next-words li')].map((li) => li.querySelectorAll('.need-chip').length), fits: Math.round(r('.wall-words').height - r('.wall-chars').height),
+        inside: rows.every((li) => li.getBoundingClientRect().bottom <= r('.wall-words').bottom + 1) }
+    })
+    step('the Words column: Learned, Ready and Locked as the Words list filters have them; at most 3 locked words, fewest missing characters first, none cut off',
+      wc.counts.join() === want.join() && wc.all <= 3 && wc.shown === wc.all && wc.needs.every((n, i) => n > 0 && (i === 0 || n >= wc.needs[i - 1])) && wc.fits === 0 && wc.inside, `${JSON.stringify(wc)}; list ${want.join()}`)
+    if (wc.shown) {
+      await page.locator('.next-word').first().click()
+      await page.waitForSelector('aside.peek .peek-card')
+      await page.keyboard.press('Escape')
+    }
+    const prog = await page.evaluate(() => {
+      const bar = document.querySelector('.state-bar'), w = bar.getBoundingClientRect().width
+      return { label: bar.getAttribute('aria-label'), seg: [...bar.children].map((s) => [s.className, s.getBoundingClientRect().width / w]), counts: [...document.querySelectorAll('.state-counts b')].map((b) => Number(b.textContent)) }
+    })
+    const all = Number(prog.label.split(' ')[0])
+    const shares = Object.fromEntries(prog.seg)
+    step('the Progress bar: each segment as wide as its share of the characters', ['w-learning', 'w-review', 'w-mastered'].every((c, i) => Math.abs((shares[c] ?? 0) - prog.counts[i] / all) < 0.01), JSON.stringify(prog))
 
     // the peek panel: the level chip, Edit and Close 32 px; the buttons' bottom on the stroke box's bottom
     await go(page, '#/library/characters?group=none')

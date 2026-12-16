@@ -297,8 +297,7 @@ Levels are your own numbers, without an upper limit; a level appears as soon as 
 be given a title. The **Levels** page lists each level with its characters, mastered bar and a **Review N**
 button (N = cards due; "Up to date" when none; `R` on a focused level header does the same). Inside an open
 level, a first row shows each card kind's new / learning / in review / mastered counts, then its characters
-and words. Levels with nothing due start folded; the current level (the one of the next new card) starts
-open, and the page opens at its top. Sessions can cover one level, a range, "up to level N" or all, combined with card types
+and words. Levels with nothing due start folded; the page opens at its top. Sessions can cover one level, a range, "up to level N" or all, combined with card types
 and modes (due, overdue, new). New cards come in order: level, position in the level, then guest → place →
 object → scene read → scene write → word; by default only from the lowest level that still has new cards
 (separately for words and for the other cards). Each level also shows its words: locked, new, learning and mature.
@@ -306,22 +305,27 @@ object → scene read → scene write → word; by default only from the lowest 
 ## Progress
 
 Nothing distracts during a review except the progress bar. On a card with two answers, the focused Keyword
-field shows a small `Tab` key cap in its top-right corner. The dashboard is rows of tiles (a tile without data
-is hidden and the others in its row share its width):
+field shows a small `Tab` key cap in its top-right corner. The dashboard is rows of tiles. Without
+characters it shows only **Get started** (*New character* and *Import*); then each tile appears once it has
+something to show, and stays. The other tiles in a row share the width of one that is not there yet:
 
 1. **Today**: a ring of today's reviews, cards due now, new today, *About N min* (the cards still to do times
    the median answer time of the last 14 days; shown from 20 answers), the reviews done and *Review all due*;
-   its ⋯ menu starts sessions by card type or level. Beside it **Streak** and **Characters mastered** (of all,
-   and how many in the last 7 days).
-2. **Characters**: every character as a 32 px cell with its hanzi, one row per level across the whole tile
+   its ⋯ menu starts sessions by card type or level. Beside it **Streak** (with the longest one while
+   that is longer) and **Progress**: how many characters are in review, and a bar of those in learning, in review
+   and mastered, out of all.
+2. **Characters**: every character as a 32 px cell with its hanzi, one row per level
    (long levels wrap within their row): outlined while new, on ochre in learning, green in review and the
-   accent colour when mastered, the legend under it. A narrow column on the left holds the level number and
-   *in review or mastered / all*; the level you are learning (the level of the next new card) has its number in
+   full accent colour when mastered, the legend under it. A narrow column on the left holds the level number and
+   *in review or mastered / all*; the level of the next new card has its number in
    the accent colour and its row on a faint band. The cells are 32 px, or 24 px when the longest level would
    otherwise take more than two lines. Up to 10 levels the tile shows them all; with more it stays 10 rows high
-   and scrolls inside, opening with the level you are learning near the bottom, with a soft fade at the edge
+   and scrolls inside, opening with that level near the bottom, with a soft fade at the edge
    that has more. Hovering or focusing a cell magnifies it into a 48 px tile with its keyword and pinyin under
    it, without moving anything; a click or `Enter` opens it in the peek panel, arrow keys move (and scroll).
+   Beside it **Words**: how many are learned (in review or mastered), ready (unlocked, not started) and locked, and
+   *Next to unlock*: up to 3 locked words that need the fewest characters, each with those characters. A click on
+   a word or a character opens it in the peek panel. Below 1100 px the column goes under the mosaic.
 3. **Next 7 days** (⋯: 14 or 30 days, 12 weeks; hover or focus a bar for its count; each month is named under
    its first day; when the tile is too narrow for daily bars it shows one bar per week and says so) and
    **Activity**.
@@ -329,8 +333,7 @@ is hidden and the others in its row share its width):
    Characters filtered to *2+ misses, 30 days*, most misses first) and **New this week** (characters first
    reviewed in the last 7 days).
 5. **This week, 7–13 December** (the calendar week, Monday to Sunday, by study day: reviews, recall, typical
-   answer time, per active day, active days), **Current level** (the level of the next new card: how many of its
-   characters are in review or mastered, and its words learned and locked) and **Milestones**.
+   answer time, per active day, active days) and **Milestones**.
 6. **Recent sessions**: date, time, reviews, share recalled, duration and card types.
 
 Tooltips stay inside the window and never cover the sidebar; a chart's tooltips stay inside the chart.

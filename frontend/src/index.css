@@ -1447,7 +1447,6 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .spot-strip { display: inline-flex; gap: 10px; overflow: hidden; font-size: 0.85rem; white-space: nowrap; }
 .spot-pip { overflow: hidden; text-overflow: ellipsis; max-width: 11ch; }
 .warn-text { color: var(--warning); }
-.current-tag { margin-left: 8px; padding: 0 7px; border: 1px solid var(--accent); border-radius: var(--r-chip); color: var(--accent); font-size: 0.75rem; font-weight: 600; }
 .up-to-date { padding: 0 4px; }
 
 /* status chips: a dot in the rating colour (due 1, learning 2, mastered 3, in review 4; new: an empty dot) */
@@ -1591,17 +1590,31 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .today-main { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; min-width: 0; flex: 1; }
 .today-figures { display: flex; gap: 28px; }
 .today-figures > div { display: flex; flex-direction: column; gap: 2px; }
+/* Streak: as high without its second line (the longest streak, shown only while it is longer) as with it */
+.streak-body { display: flex; flex-direction: column; gap: 8px; min-height: calc(2.6rem + 8px + 1.35rem); }
+.streak-body .tile-line { line-height: 1.5; }
+.start-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Progress: the colours of the mosaic and its legend on an empty track; a 2 px gap in the tile's colour between segments,
+   inside their widths, so these match the counts */
+.state-bar { display: flex; height: 10px; margin-top: 4px; border-radius: var(--r-chip); background: var(--border); overflow: hidden; }
+.state-bar > span { flex: none; box-sizing: border-box; }
+.state-bar > span + span { border-left: 2px solid var(--surface); }
+.state-bar > .w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); }
+.state-bar > .w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); }
+.state-bar > .w-mastered { background: var(--accent-fill); }
+.state-counts { display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; }
+.state-counts > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.state-counts b { font-weight: 600; }
 .week-list { margin: 0; display: flex; flex-direction: column; }
 .week-list > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .week-list > div:last-child { border-bottom: none; }
 .week-list dt { color: var(--text-secondary); font-size: 0.92rem; }
 .week-list dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.level-bar { height: 6px; border-radius: var(--r-chip); background: var(--border); overflow: hidden; }
-.level-bar span { display: block; height: 100%; background: var(--rate-3); }
 .tile-list li { padding: 7px 0; font-size: 0.92rem; }
 /* layout: rows of tiles on 12 shares (--span); a tile a row does not show leaves its share to the others.
-   Today 7 | Streak and Mastered stacked 5; Characters 12; Next N days 6 | Activity 6; Recall, Hardest, New 4 each;
-   This week, Current level, Milestones 4 each; Recent sessions 12. Narrow windows wrap the tiles. */
+   Which ones show: dashboard_tiles() in reviews.py.
+   Today 7 | Streak and Progress stacked 5; Characters with Words 12; Next N days 6 | Activity 6; Hardest 6 | New 6;
+   This week 6 | Milestones 6; Recent sessions 12. Narrow windows wrap the tiles. */
 .dash-rows { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
 .dash-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: stretch; }
 .dash-row > * { flex: var(--span, 1) 1 0; min-width: min(100%, 300px); }
@@ -1611,8 +1624,38 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .today-line { column-gap: 12px; }
 .heat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin-top: 6px; }
 .heat-foot .heat-readout { margin: 0; min-height: 0; contain: none; }
-/* the Characters tile: every level as a row of 32 px cells with the hanzi on its state colour (Dashboard.tsx,
-   Mosaic); a left column with the level number, its progress and "learning now", the same width in every row
+/* the Characters tile in two columns: Characters 62 %, a hairline with 24 px on both sides, Words 38 %; under each
+   other below 1100 px. The taller column sets the height: beside 1 or 2 levels the three "Next to unlock" words make
+   the tile a little taller than the mosaic, always far below the mosaic's own limit of 10 rows. */
+.dtile.t-wall { display: grid; grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); gap: 0; }
+.wall-chars { display: flex; flex-direction: column; min-width: 0; padding-right: 24px; }
+.wall-words { min-width: 0; padding-left: 24px; border-left: 1px solid var(--border); }
+.word-counts { display: flex; gap: 12px; margin: 4px 0 0; }
+.word-counts > div { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; }
+.word-counts dt { font-size: 0.875rem; }
+.word-counts dd { margin: 0; }
+.next-words { margin-top: 16px; }
+.next-words h3 { margin: 0 0 2px; font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); }
+.next-words li { display: flex; align-items: center; gap: 12px; height: 36px; padding: 0; }
+.next-word { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 28px; padding: 0 6px; margin-left: -6px; border: none; border-radius: var(--r-control); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.next-word:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
+.next-word-hanzi { flex: none; font-family: var(--font-hanzi); font-size: 20px; font-weight: 700; line-height: 1; }
+.next-word-meaning { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; color: var(--text-muted); }
+.next-needs { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 0.8rem; }
+.need-chip {
+  width: 24px; height: 24px; flex: none; display: grid; place-items: center; padding: 0; cursor: pointer; background: transparent; color: var(--text-secondary);
+  font-family: var(--font-hanzi); font-size: 14px; font-weight: 700; line-height: 1;
+  border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); border-radius: 4px;
+}
+.need-chip:hover { outline: 1px solid var(--text); outline-offset: 1px; }
+.next-word:focus-visible, .need-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (max-width: 1099px) {
+  .dtile.t-wall { grid-template-columns: minmax(0, 1fr); }
+  .wall-chars { padding-right: 0; }
+  .wall-words { margin-top: 16px; padding: 16px 0 0; border-left: none; border-top: 1px solid var(--border); }
+}
+/* the mosaic: every level as a row of 32 px cells with the hanzi on its state colour (Dashboard.tsx,
+   Mosaic); a left column with the level number, its progress, the same width in every row
    (a subgrid); the level in progress on a surface-2 band. More than 10 levels: the box is 10 rows high and
    scrolls, with a thin scrollbar and a stepped fade (no gradients) at the edge that has more. */
 .mosaic-scroll { position: relative; }
@@ -1655,9 +1698,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   animation: mq-grow 120ms ease-out both; transform-origin: center;
 }
 .mq-mag-tile.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.mq-mag-tile.w-learning { background-color: color-mix(in srgb, var(--warning) 34%, var(--surface)); border: 2px solid var(--warning); }
-.mq-mag-tile.w-review { background-color: color-mix(in srgb, var(--success) 30%, var(--surface)); border: 2px solid var(--success); }
-.mq-mag-tile.w-mastered { background-color: color-mix(in srgb, var(--accent) 30%, var(--surface)); border: 2px solid var(--accent); }
+.mq-mag-tile.w-learning { background-color: color-mix(in srgb, var(--warning) 40%, var(--surface)); border: 2px solid var(--warning); }
+.mq-mag-tile.w-review { background-color: color-mix(in srgb, var(--success) 40%, var(--surface)); border: 2px solid var(--success); }
+.mq-mag-tile.w-mastered { background-color: var(--accent-fill); color: var(--on-accent); }
 .mq-mag-label {
   position: absolute; top: 30px; left: 0; transform: translateX(-50%); display: inline-flex; gap: 6px; white-space: nowrap;
   padding: 2px 8px; border-radius: var(--r-control); background: var(--surface-raised); border: 1px solid var(--border);
@@ -1672,11 +1715,12 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 @keyframes mq-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mq-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mq-mag-tile, .mq-mag-label { animation: none; } .mq-mag.leaving { display: none; } }
-/* the cells' state colours (the hanzi keeps 4.5:1 on each: theme/contrast.test.ts, MOSAIC_FILLS); new: an outline */
+/* the cells' state colours: a tint for learning and in review, the full accent for mastered, an outline for new. At
+   least ΔE00 15 apart, and the hanzi keeps 4.5:1 on each (theme/contrast.test.ts, MOSAIC_FILLS) */
 .mq.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-secondary); }
-.mq.w-learning { background: color-mix(in srgb, var(--warning) 30%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 60%, var(--surface)); }
-.mq.w-review { background: color-mix(in srgb, var(--success) 30%, var(--surface)); border-color: color-mix(in srgb, var(--success) 60%, var(--surface)); }
-.mq.w-mastered { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 60%, var(--surface)); }
+.mq.w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 65%, var(--surface)); }
+.mq.w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); border-color: color-mix(in srgb, var(--success) 65%, var(--surface)); }
+.mq.w-mastered { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 .mq:hover { outline: 1px solid var(--text); outline-offset: 1px; }
 .mq:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .float-tip .tip-head { display: flex; align-items: baseline; gap: 8px; }
@@ -1704,9 +1748,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .wall-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid transparent; }
 /* the legend shows the mosaic's colours */
 .wall-swatch.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.wall-swatch.w-learning { background: color-mix(in srgb, var(--warning) 30%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 60%, var(--surface)); }
-.wall-swatch.w-review { background: color-mix(in srgb, var(--success) 30%, var(--surface)); border-color: color-mix(in srgb, var(--success) 60%, var(--surface)); }
-.wall-swatch.w-mastered { background: color-mix(in srgb, var(--accent) 30%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 60%, var(--surface)); }
+.wall-swatch.w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 65%, var(--surface)); }
+.wall-swatch.w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); border-color: color-mix(in srgb, var(--success) 65%, var(--surface)); }
+.wall-swatch.w-mastered { background: var(--accent-fill); border-color: var(--accent-fill); }
 .new-week { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .new-more { font-size: 0.875rem; margin-left: 4px; }
 /* hardest characters: a big hanzi, the keyword and the misses */

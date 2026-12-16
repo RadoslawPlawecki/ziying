@@ -1,9 +1,8 @@
 import Select from '../components/Select'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { api, peek, KINDS, type CharStatus, type Dashboard, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar } from '../api'
+import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar } from '../api'
 import { navigate } from '../App'
-import EmptyState from '../components/EmptyState'
 import { PageSkeleton } from '../components/Skeleton'
 import Icon from '../components/Icon'
 import { MoreMenu } from '../components/ItemActions'
@@ -261,18 +260,23 @@ export function Forecast({ initial, range }: { initial: ForecastDay[]; range: nu
   )
 }
 
+/** A tile's title, its quiet link (named after the title for screen readers) and its ⋯ menu. */
+function TileHead({ title, link, menu }: { title: string; link?: { href: string; label: string }; menu?: ReactNode }) {
+  return (
+    <div className="tile-head">
+      <h2 className="tile-title">{title}</h2>
+      {link && <a className="tile-link" href={link.href} aria-label={link.label === 'Open' ? `Open ${title}` : undefined}>{link.label}</a>}
+      {menu && <MoreMenu label={`More for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
+    </div>
+  )
+}
+
 /** A dashboard tile: a header row (title, an optional quiet link or ⋯ menu), then its content. `span` is its
  *  share of a row of 12; a row shares out the width of tiles it does not show. */
 function Tile({ title, link, menu, className, children, pattern, span }: {
   title: string; link?: { href: string; label: string }; menu?: ReactNode; className?: string; children: ReactNode; pattern?: boolean; span?: number
 }) {
-  const head = (
-    <div className="tile-head">
-      <h2 className="tile-title">{title}</h2>
-      {link && <a className="tile-link" href={link.href}>{link.label}</a>}
-      {menu && <MoreMenu label={`More for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
-    </div>
-  )
+  const head = <TileHead title={title} link={link} menu={menu} />
   const style = span ? ({ '--span': span } as CSSProperties) : undefined
   return pattern
     ? <PatternSurface as="section" className={`dtile ${className ?? ''}`} aria-label={title} style={style}>{head}{children}</PatternSurface>
@@ -519,6 +523,74 @@ function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
   )
 }
 
+/** The characters by state: how many are in review, a bar of learning, in review and mastered (the empty track is
+ *  the rest), and the labelled counts. Suspended and incomplete characters are named for screen readers only. */
+export function ProgressBar({ characters }: { characters: WallChar[] }) {
+  const n = (st: CharStatus) => characters.filter((c) => c.status === st).length
+  const total = characters.length
+  const parts = (['learning', 'review', 'mastered'] as const).map((st) => ({ st, label: WALL_STATE[st], n: n(st) }))
+  const rest = ([['new', 'new'], ['suspended', 'suspended'], ['attention', 'incomplete']] as const)
+    .filter(([st]) => st === 'new' || n(st) > 0).map(([st, label]) => `${formatNumber(n(st))} ${label}`)
+  return (
+    <>
+      <div className="big-row"><span className="big-number">{formatNumber(n('review'))}</span><span className="muted">in review</span></div>
+      <div className="state-bar" role="img"
+           aria-label={`${plural(total, 'character')}: ${[...parts.map((p) => `${formatNumber(p.n)} ${p.label.toLowerCase()}`), ...rest].join(', ')}`}>
+        {parts.map((p) => p.n > 0 && <span key={p.st} className={`w-${p.st}`} style={{ width: `${(100 * p.n) / total}%` }} />)}
+      </div>
+      <p className="state-counts tile-line">
+        {parts.map((p) => <span key={p.st}><span className={`wall-swatch w-${p.st}`} aria-hidden="true" />{p.label} <b>{formatNumber(p.n)}</b></span>)}
+        <span className="muted">of {formatNumber(total)}</span>
+      </p>
+    </>
+  )
+}
+
+/** The right column of the Characters tile: how many words are learned, ready and locked (the statuses of the Words
+ *  list), and the locked words that wait for the fewest characters. */
+function WordsColumn({ words, onWord, onChar }: {
+  words: Dashboard['words']; onWord: (id: number) => void; onChar: (c: { hanzi: string; id: number | null }) => void
+}) {
+  const L = useLabels()
+  const counts: [string, number][] = [['Learned', words.learned], ['Ready', words.ready], ['Locked', words.locked]]
+  return (
+    <section className="wall-words" aria-label={L.t('words')}>
+      <TileHead title={L.t('words')} link={{ href: '#/library/words', label: 'Open' }} />
+      {words.total === 0 ? (
+        <p className="muted tile-line parts"><span>No {L.lc('words')} yet</span><a href="#/words/new">New {L.lc('word')}</a></p>
+      ) : (
+        <>
+          <dl className="word-counts">
+            {counts.map(([label, n]) => <div key={label}><dt className="muted">{label}</dt><dd className="big-number">{formatNumber(n)}</dd></div>)}
+          </dl>
+          {words.locked === 0 ? <p className="muted tile-line words-unlocked">All {L.lc('words')} unlocked</p> : (
+            <div className="next-words">
+              <h3>Next to unlock</h3>
+              <ul className="plain-list">
+                {words.next.map((w) => (
+                  <li key={w.id}>
+                    <button type="button" className="next-word" title={w.meaning} onClick={() => onWord(w.id)}>
+                      <span className="next-word-hanzi" lang="zh-CN">{w.text}</span>
+                      <span className="next-word-meaning">{w.meaning}</span>
+                    </button>
+                    <span className="next-needs">
+                      <span className="muted">needs</span>
+                      {w.missing.map((c) => (
+                        <button key={c.hanzi} type="button" className="need-chip" lang="zh-CN" title={c.id ? c.keyword ?? undefined : 'Not added yet'}
+                                aria-label={`${c.hanzi} ${c.id ? c.keyword ?? '' : 'Not added yet'}`.trim()} onClick={() => onChar(c)}>{c.hanzi}</button>
+                      ))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 /** A row of tiles; nothing when every tile in it is hidden. */
 function Row({ children, className }: { children: ReactNode[]; className?: string }) {
   const shown = children.filter(Boolean)
@@ -528,7 +600,7 @@ function Row({ children, className }: { children: ReactNode[]; className?: strin
 export default function DashboardPage() {
   const L = useLabels()
   const [d, setD] = useState<Dashboard | null>(() => peek('/api/dashboard'))
-  const [sessions, setSessions] = useState<SessionRow[]>(() => peek('/api/sessions') ?? [])
+  const [sessions, setSessions] = useState<SessionRow[] | null>(() => peek('/api/sessions'))
   const [err, setErr] = useState('')
   const [range, setRange] = useForecastRange()
   const [byLevel, setByLevel] = useState(false)
@@ -539,20 +611,21 @@ export default function DashboardPage() {
   const load = () => api.get<Dashboard>('/api/dashboard').then(setD).catch((e) => setErr(String(e.message)))
   useEffect(() => {
     load()
-    api.get<SessionRow[]>('/api/sessions').then(setSessions).catch(() => {})
+    api.get<SessionRow[]>('/api/sessions').then(setSessions).catch(() => setSessions([]))
   }, [])
 
   if (err) return <div className="page"><p className="error">{err}</p></div>
-  if (!d) return <PageSkeleton />
+  if (!d || !sessions) return <PageSkeleton /> // both, so no tile comes in after the others
+  const shows = (t: DashTile) => d.tiles.includes(t)
 
-  const open = (c: WallChar) => { opener.current = document.activeElement as HTMLElement | null; setPeeked({ kind: 'character', id: c.id }) }
+  const openPeek = (item: PeekItem) => { opener.current = document.activeElement as HTMLElement | null; setPeeked(item) }
+  const open = (c: WallChar) => openPeek({ kind: 'character', id: c.id })
   const closePeek = () => {
     setPeeked(null)
     audio.stop()
     const el = opener.current
     if (el?.isConnected) el.focus({ preventScroll: true })
   }
-  const empty = d.cards_total === 0
   const kindCount = (ks: Kind[], key: 'due' | 'new') => ks.reduce((s, k) => s + (d.by_kind[k]?.[key] ?? 0), 0)
   const dismiss = async (key: string) => { await api.post(`/api/milestones/${key}/dismiss`); load() }
   const sessionTypes: [string, Kind[], string][] = [
@@ -563,22 +636,32 @@ export default function DashboardPage() {
     ['word_read', ['word_read'], L.kind('word_read')],
   ]
   const wk = d.week.current
-  const cl = d.current_level
   const rangeLabel = FORECAST_RANGES.find(([n]) => n === range)?.[1] ?? `${range} days`
   const hardestHref = '#/library/characters?misses=2&group=none&sort=misses&dir=desc'
 
+  const header = (
+    <header className="dash-head">
+      <h1>Dashboard</h1>
+      <p className="muted">{formatWeekday(new Date())}, {formatDate(new Date())}</p>
+    </header>
+  )
+  if (shows('start')) {
+    return (
+      <div className="page dash">
+        {header}
+        <Tile title="Get started" className="t-start" pattern>
+          <div className="start-actions">
+            <a className="btn primary" href="#/characters/new">New character</a>
+            <a className="btn" href="#/import">Import</a>
+          </div>
+        </Tile>
+      </div>
+    )
+  }
+
   return (
     <div className="page dash">
-      <header className="dash-head">
-        <h1>Dashboard</h1>
-        <p className="muted">{formatWeekday(new Date())}, {formatDate(new Date())}</p>
-      </header>
-      {empty && (
-        <EmptyState title="No cards yet">
-          Add characters in <a href="#/library/characters">Characters</a> or import a JSON or CSV file in{' '}
-          <a href="#/import">Import and backup</a>.
-        </EmptyState>
-      )}
+      {header}
       {d.needs_attention > 0 && (
         <div className="callout">
           <b>{plural(d.needs_attention, 'item')} need attention.</b> Their cards are paused until they are complete.{' '}
@@ -625,31 +708,34 @@ export default function DashboardPage() {
             </div>
           </Tile>,
           <div key="stack" className="dash-stack" style={{ '--span': 5 } as CSSProperties}>
-            <Tile title="Streak" className="t-streak">
-              <div className="big-number">{plural(d.streak.current, 'day')}</div>
-              <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>
-            </Tile>
-            <Tile title="Characters mastered" className="t-mastered">
-              <div className="big-row">
-                <span className="big-number">{formatNumber(d.mastered.total)}</span>
-                <span className="muted">of {formatNumber(d.items.characters)}</span>
-              </div>
-              <p className="muted tile-line">{formatNumber(d.mastered.last_7_days)} in the last 7 days</p>
-            </Tile>
+            {shows('streak') && (
+              <Tile title="Streak" className="t-streak">
+                <div className="streak-body">
+                  <div className="big-number">{plural(d.streak.current, 'day')}</div>
+                  {d.streak.longest > d.streak.current && <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>}
+                </div>
+              </Tile>
+            )}
+            <Tile title="Progress" className="t-progress"><ProgressBar characters={d.wall.characters} /></Tile>
           </div>,
         ]}</Row>
 
         <Row>{[
-          d.wall.characters.length > 0 && (
-            <Tile key="wall" title="Characters" className="t-wall" span={12} link={{ href: '#/levels', label: 'Open' }}>
-              <Mosaic wall={d.wall} onOpen={open} />
-              <WallLegend />
-            </Tile>
+          shows('characters') && (
+            <div key="wall" className="dtile t-wall" style={{ '--span': 12 } as CSSProperties}>
+              <section className="wall-chars" aria-label="Characters">
+                <TileHead title="Characters" link={{ href: '#/library/characters', label: 'Open' }} />
+                <Mosaic wall={d.wall} onOpen={open} />
+                <WallLegend />
+              </section>
+              <WordsColumn words={d.words} onWord={(id) => openPeek({ kind: 'word', id })}
+                onChar={(c) => openPeek(c.id ? { kind: 'character', id: c.id } : { kind: 'missing', id: 0, hanzi: c.hanzi })} />
+            </div>
           ),
         ]}</Row>
 
         <Row>{[
-          <Tile key="forecast" title={`Next ${rangeLabel}`} className="t-forecast" span={6}
+          shows('forecast') && <Tile key="forecast" title={`Next ${rangeLabel}`} className="t-forecast" span={6}
             menu={FORECAST_RANGES.map(([n, l]) => (
               <button key={n} type="button" role="menuitemradio" aria-checked={n === range} className="menu-item" onClick={() => setRange(n)}>
                 {n === range && <Icon name="check" />}{l}
@@ -657,19 +743,19 @@ export default function DashboardPage() {
             ))}>
             <Forecast initial={d.forecast} range={range} />
           </Tile>,
-          <Tile key="activity" title="Activity" className="t-activity" span={6}>
+          shows('activity') && <Tile key="activity" title="Activity" className="t-activity" span={6}>
             <Heatmap days={d.heatmap} />
           </Tile>,
         ]}</Row>
 
         <Row>{[
-          d.hardest.length > 0 && (
+          shows('hardest') && (
             <Tile key="hardest" title="Hardest characters" className="t-hardest" span={6}
               link={{ href: hardestHref, label: `All ${formatNumber(d.hardest_total)}` }}>
               <CharList items={d.hardest} big onOpen={open} sub={(c) => plural((c as WallChar & { misses: number }).misses, 'miss', 'misses')} />
             </Tile>
           ),
-          d.new_this_week.total > 0 && (
+          shows('new_this_week') && (
             <Tile key="new" title="New this week" className="t-new" span={6}>
               <div className="new-week">
                 {d.new_this_week.items.map((c) => (
@@ -685,7 +771,7 @@ export default function DashboardPage() {
         ]}</Row>
 
         <Row>{[
-          <Tile key="week" title={`This week, ${formatDayRange(d.week.start, d.week.end)}`} className="t-week" span={4}>
+          shows('week') && <Tile key="week" title={`This week, ${formatDayRange(d.week.start, d.week.end)}`} className="t-week" span={6}>
             <dl className="week-list">
               <div><dt>Reviews</dt><dd>{formatNumber(wk.reviews)}</dd></div>
               <div><dt>Recalled</dt><dd>{pct(wk.recall) != null ? `${pct(wk.recall)}%` : '–'}</dd></div>
@@ -694,42 +780,21 @@ export default function DashboardPage() {
               <div><dt>Active days</dt><dd>{wk.active_days} of 7</dd></div>
             </dl>
           </Tile>,
-          <Tile key="level" title="Current level" className="t-level" span={4} link={{ href: '#/levels', label: 'Levels' }}>
-            {cl ? (
-              <>
-                <div className="big-number">Level {cl.level}</div>
-                {cl.characters > 0 && (
-                  <>
-                    <div className="level-bar" aria-hidden="true"><span style={{ width: `${(100 * cl.in_review) / cl.characters}%` }} /></div>
-                    <p className="muted tile-line">{formatNumber(cl.in_review)} of {plural(cl.characters, 'character')} in review or mastered</p>
-                  </>
-                )}
-                {cl.words.total > 0 && (
-                  <p className="muted tile-line">
-                    {L.t('words')}: {formatNumber(cl.words.learned)} learned of {formatNumber(cl.words.total)}
-                    {cl.words.locked > 0 && `, ${formatNumber(cl.words.locked)} locked`}
-                  </p>
-                )}
-              </>
-            ) : <p className="muted tile-line">{empty ? 'No levels yet.' : 'No cards ready to learn yet.'}</p>}
-          </Tile>,
-          <Tile key="milestones" title="Milestones" className="t-milestones" span={4}>
-            {d.milestones.length === 0 ? <p className="muted tile-line">None reached yet.</p> : (
-              <ul className="plain-list tile-list">
-                {d.milestones.slice(0, 6).map((m) => (
-                  <li key={m.key} className="milestone-row">
-                    <span className={`parts${m.dismissed ? ' muted' : ''}`}><b>{m.title}</b><span className="muted">{formatDate(m.reached_at)}</span></span>
-                    {!m.dismissed && <button className="btn small ghost" onClick={() => dismiss(m.key)}>Dismiss</button>}
-                  </li>
-                ))}
-              </ul>
-            )}
+          shows('milestones') && <Tile key="milestones" title="Milestones" className="t-milestones" span={6}>
+            <ul className="plain-list tile-list">
+              {d.milestones.slice(0, 6).map((m) => (
+                <li key={m.key} className="milestone-row">
+                  <span className={`parts${m.dismissed ? ' muted' : ''}`}><b>{m.title}</b><span className="muted">{formatDate(m.reached_at)}</span></span>
+                  {!m.dismissed && <button className="btn small ghost" onClick={() => dismiss(m.key)}>Dismiss</button>}
+                </li>
+              ))}
+            </ul>
           </Tile>,
         ]}</Row>
 
         <Row>{[
-          <Tile key="sessions" title="Recent sessions" className="t-sessions" span={12}>
-            {sessions.length === 0 ? <p className="muted tile-line">No sessions yet.</p> : <SessionsTable sessions={sessions.slice(0, 6)} />}
+          shows('sessions') && sessions.length > 0 && <Tile key="sessions" title="Recent sessions" className="t-sessions" span={12}>
+            <SessionsTable sessions={sessions.slice(0, 6)} />
           </Tile>,
         ]}</Row>
       </div>

@@ -276,11 +276,11 @@ describe('the source code link', () => {
 describe('levels', () => {
   const kinds = { cards_total: 4, states: { new: 1, learning: 1, young: 1, mature: 1, suspended: 0, paused: 0 }, due_today: 1, available: 2, progress: { new: 1, learning: 1, review: 1, mastered: 1 } }
   const level = (n: number, chars: number, mastered: number, due: number): LevelRow => ({
-    number: n, current: n === 2, title: null, notes: null, characters: chars, mastered, words: 0, cards_total: chars * 2, cards: {},
+    number: n, title: null, notes: null, characters: chars, mastered, words: 0, cards_total: chars * 2, cards: {},
     states: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0, paused: 0 }, due_today: due, available: due, available_up_to: due,
     by_kind: { scene_read: kinds, guest: { ...kinds, progress: { new: 0, learning: 0, review: 0, mastered: 2 } } },
   })
-  it('the current level is open; levels with nothing due are folded; Review N or Up to date', async () => {
+  it('no level is marked as the current one; levels with nothing due are folded; Review N or Up to date', async () => {
     mockFetch((url) => (url === '/api/levels' ? [level(1, 2, 2, 0), level(2, 2, 1, 0), level(3, 2, 0, 3)]
       : url === '/api/content/characters' ? [char(1, '一'), char(2, '二'), char(3, '三', { level: 2 }), char(4, '四', { level: 2 }), char(5, '五', { level: 3 }), char(6, '六', { level: 3 })]
         : url === '/api/content/words' ? [] : {}))
@@ -288,8 +288,8 @@ describe('levels', () => {
     await show(<LevelsPage />)
     const heads = [...document.querySelectorAll('.glist-head')] as HTMLElement[]
     const open = heads.map((h) => h.querySelector('.glist-toggle')!.getAttribute('aria-expanded'))
-    expect(open).toEqual(['false', 'true', 'true']) // 1: done; 2: current; 3: has due cards
-    expect(heads[1].textContent).toContain('current')
+    expect(open).toEqual(['false', 'false', 'true']) // only level 3 has due cards
+    expect(document.body.textContent).not.toContain('current')
     expect(within(heads[0]).getByText('Up to date')).toBeTruthy()
     expect(within(heads[2]).getByRole('button', { name: 'Review 3' })).toBeTruthy()
     // the summary row of an open level: one chip per card kind with new / learning / in review / mastered

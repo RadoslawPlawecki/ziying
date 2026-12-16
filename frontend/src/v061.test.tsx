@@ -248,16 +248,16 @@ describe('the forecast', () => {
 })
 
 describe('Levels', () => {
-  it('opens at the top: the current level is open but not scrolled to', async () => {
+  it('opens at the top: nothing scrolls, only levels with something due are open', async () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
-    const lv = (number: number, due: number): LevelRow => ({ number, current: number === 1, characters: 1, mastered: 0, due_today: due, cards_total: 2, by_kind: {} } as unknown as LevelRow)
+    const lv = (number: number, due: number): LevelRow => ({ number, characters: 1, mastered: 0, due_today: due, cards_total: 2, by_kind: {} } as unknown as LevelRow)
     mockFetch((url) => (url === '/api/levels' ? [lv(1, 0), lv(2, 3)] : url === '/api/content/characters' ? [char(1, '一'), char(2, '二', { level: 2 })] : []))
     const { default: LevelsPage } = await import('./pages/Levels')
     await show(<LevelsPage />)
     await act(async () => { await new Promise((r) => setTimeout(r, 30)) })
     expect(scroll).not.toHaveBeenCalled()
-    expect(document.querySelectorAll('.glist-toggle')[0].getAttribute('aria-expanded')).toBe('true')
+    expect([...document.querySelectorAll('.glist-toggle')].map((t) => t.getAttribute('aria-expanded'))).toEqual(['false', 'true'])
   })
 
   it('"Review a range of levels" slides open like a group', async () => {
@@ -363,9 +363,9 @@ describe('the dashboard', () => {
     const dash = {
       cards_total: 4, by_kind: {}, due_now: 2, new_today: 1, new_words_today: 0, overdue: 0, learning: 0, goal: { done: 1, left: 2 }, estimate_minutes: null, hardest: [], new_this_week: { total: 0, items: [] },
       hardest_total: 0, wall: { total: 0, learning_now: null, previous: null, characters: [] },
-      streak: { current: 1, longest: 2 }, mastered: { total: 0, this_week: 0, last_7_days: 0, per_level: [] }, items: { characters: 1, guests: 0, places: 0, objects: 0, words: 0 },
+      streak: { current: 1, longest: 2 }, mastered: { total: 0, this_week: 0, per_level: [] }, items: { characters: 1, guests: 0, places: 0, objects: 0, words: 0 },
       heatmap: [], activity: null, forecast: [{ date: '2026-12-12', count: 2 }], levels: [1], week: { current: { reviews: 1, recall: null, median_think_ms: null, per_active_day: null, active_days: 1, mastered: 0 }, start: '2026-12-07', end: '2026-12-13' },
-      current_level: null, words_learned: 0, locked_words: 0, milestones: [], needs_attention: 0, suspended: 0,
+      words: { total: 0, learned: 0, ready: 0, locked: 0, next: [] }, tiles: ['today', 'streak', 'progress', 'characters', 'forecast', 'activity', 'week'], words_learned: 0, locked_words: 0, milestones: [], needs_attention: 0, suspended: 0,
     }
     mockFetch((url) => (url === '/api/dashboard' ? dash : []))
     await show(<DashboardPage />)

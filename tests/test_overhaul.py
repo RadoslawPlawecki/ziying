@@ -1,5 +1,5 @@
 """v0.6 (UI overhaul): the about endpoint and the repository URL, the global search, the sidebar counts, the
-dashboard's week stats with an honest previous week, the current level, the Levels chips, and the one-time
+dashboard's week stats with an honest previous week, which tiles show, the Words column, the Levels chips, and the one-time
 move of the old default themes to Sky after rain."""
 
 import json
@@ -67,7 +67,7 @@ def test_sidebar_counts(loaded):
     assert due == 5 == loaded.get("/api/dashboard").json()["due_now"]
 
 
-# ------------------------------------------------------------------ dashboard: week, current level
+# ------------------------------------------------------------------ dashboard: week
 def test_this_week_is_monday_to_sunday_by_study_day(loaded):
     w = loaded.get("/api/dashboard").json()["week"]
     assert w["current"]["reviews"] == 0 and "previous" not in w and "points" not in w["current"]
@@ -107,27 +107,85 @@ def test_the_dashboard_week_follows_the_clock(client):
     assert (w["start"], w["end"]) == ("2026-11-30", "2026-12-06")
 
 
-def test_current_level_is_the_level_in_progress_everywhere(loaded):
-    """The level of the next new card, on the tile, in the mosaic and on the Levels page; not the lowest one that is
-    not mastered yet."""
-    def now():
-        d = loaded.get("/api/dashboard").json()
-        marked = [lv["number"] for lv in loaded.get("/api/levels").json() if lv["current"]]
-        assert marked == [d["wall"]["learning_now"]] == [d["current_level"]["level"]]
-        return d["current_level"]
+def test_no_current_level_is_reported(loaded):
+    """Levels group characters: the level in progress only picks the row the mosaic highlights."""
+    d = loaded.get("/api/dashboard").json()
+    assert "current_level" not in d and d["wall"]["learning_now"] == 14
+    assert all("current" not in lv for lv in loaded.get("/api/levels").json())
 
-    loaded.put("/api/settings", json={"new_per_day": 100})
-    assert now() == {"level": 14, "characters": 2, "in_review": 0, "words": {"total": 0, "learned": 0, "locked": 0}}
-    sid = post(loaded, "/api/sessions", {"mode": "new", "level": 14})["session_id"]
-    drain(loaded, sid, rating=3)  # level 14 is in review, none of it mastered: the next new card is on level 15
-    assert now() == {"level": 15, "characters": 1, "in_review": 0, "words": {"total": 0, "learned": 0, "locked": 0}}
+
+# ------------------------------------------------------------------ dashboard: which tiles show
+def tiles(client):
+    return client.get("/api/dashboard").json()["tiles"]
+
+
+def test_first_run_shows_only_get_started(client):
+    assert tiles(client) == ["start"]
+
+
+def test_characters_without_reviews(loaded):
+    assert tiles(loaded) == ["today", "progress", "characters"]
+
+
+def test_a_day_of_reviews_adds_its_tiles_and_they_stay(loaded):
     sid = post(loaded, "/api/sessions", {"mode": "new"})["session_id"]
-    drain(loaded, sid, rating=3)  # no new cards left: the highest reviewed level
-    assert (now()["level"], now()["in_review"]) == (15, 1)
+    answer_once(loaded, sid, 4, rating=3)  # guests and places: no character is new this week yet
+    stay = ["today", "streak", "progress", "characters", "forecast", "activity", "week", "sessions"]
+    assert [t for t in tiles(loaded) if t not in ("new_this_week", "milestones")] == stay
+    loaded.clock.t += timedelta(days=400)  # every due date, the heatmap and the week are long past
+    assert [t for t in tiles(loaded) if t != "milestones"] == stay
 
 
-def test_current_level_without_cards(client):
-    assert client.get("/api/dashboard").json()["current_level"] is None
+def test_a_monday_with_reviews_only_last_week_keeps_this_week_with_zeros(loaded):
+    loaded.clock.t = _local(2026, 12, 13, 12, 0)  # Sunday
+    sid = post(loaded, "/api/sessions", {"mode": "new"})["session_id"]
+    answer_once(loaded, sid, 4, rating=3)
+    loaded.clock.t = _local(2026, 12, 14, 9, 0)
+    d = loaded.get("/api/dashboard").json()
+    assert "week" in d["tiles"] and d["week"]["start"] == "2026-12-14"
+    assert d["week"]["current"]["reviews"] == 0 and d["week"]["current"]["active_days"] == 0
+
+
+def test_hardest_new_this_week_and_milestones_follow_their_data(loaded, monkeypatch):
+    from ziying import reviews
+
+    monkeypatch.setattr(reviews, "STREAK_MILESTONES", (1,))
+    loaded.put("/api/settings", json={"new_per_day": 100})
+    sid = post(loaded, "/api/sessions", {"mode": "new"})["session_id"]
+    answer_once(loaded, sid, CARDS_IN_CONTENT, rating=1)  # both scene cards of a character wrong: 2 misses
+    post(loaded, f"/api/sessions/{sid}/end", {})
+    assert {"hardest", "new_this_week", "milestones"} <= set(tiles(loaded))
+
+
+# ------------------------------------------------------------------ dashboard: the Words column
+def test_words_column_matches_the_word_list_and_lists_the_nearest_words(loaded):
+    c = loaded
+    c.put("/api/settings", json={"new_per_day": 100, "new_words_per_day": 10})
+    word = lambda text, level=14: post(c, "/api/content/words", {"text": text, "pinyin": "jiǎ", "meaning": text, "level": level})  # noqa: E731
+    assert c.get("/api/dashboard").json()["words"] == {"total": 0, "learned": 0, "ready": 0, "locked": 0, "next": []}
+    ids = {t: word(t)["id"] for t in ("上上海", "甲上", "甲丙", "丁海", "丁丙", "丁丁")}
+
+    def summary():
+        w = c.get("/api/dashboard").json()["words"]
+        by = [r["status"] for r in c.get("/api/content/words").json()]
+        assert (w["total"], w["learned"], w["ready"], w["locked"]) == (len(by), by.count("review"), by.count("new"), by.count("locked"))
+        assert len(w["next"]) <= 3
+        return w
+
+    # nothing introduced: every character of every word is missing; a repeated one counts once
+    w = summary()
+    assert w["locked"] == 6 and [(x["text"], len(x["missing"])) for x in w["next"]] == [("丁丁", 1), ("上上海", 2), ("甲上", 2)]
+    sid = post(c, "/api/sessions", {"mode": "new", "level": 14, "kinds": ["scene_read"]})["session_id"]
+    drain(c, sid, rating=3)  # 甲 and 丙 introduced: 甲丙 is ready
+    w = summary()
+    assert w["ready"] == 1 and [x["text"] for x in w["next"]] == ["甲上", "丁丙", "丁丁"]
+    assert w["next"][0] == {"id": ids["甲上"], "text": "甲上", "meaning": "甲上", "missing": [{"hanzi": "上", "id": None, "keyword": None}]}
+    assert w["next"][1]["missing"][0]["hanzi"] == "丁" and w["next"][1]["missing"][0]["id"]
+    sid = post(c, "/api/sessions", {"mode": "new", "kinds": ["word_read"]})["session_id"]
+    drain(c, sid, rating=4)
+    assert summary()["learned"] == 1
+    c.put("/api/settings", json={"word_unlock": "mastered"})  # the rule of Settings decides here too
+    assert summary()["locked"] == 6
 
 
 def test_levels_progress_chips_per_kind(loaded):
@@ -215,11 +273,6 @@ def test_hardest_total_and_the_misses_filter_of_the_characters_list(loaded):
     loaded.clock.t += timedelta(days=31)
     assert loaded.get("/api/dashboard").json()["hardest_total"] == 0
     assert all(r["misses"] == 0 for r in loaded.get("/api/content/characters").json())
-
-
-def test_mastered_counts_the_last_seven_days(loaded):
-    m = loaded.get("/api/dashboard").json()["mastered"]
-    assert m["last_7_days"] == 0 and m["total"] == 0
 
 
 def test_recent_sessions_carry_recalled_and_the_last_review(loaded):
