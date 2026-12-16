@@ -16,11 +16,6 @@ import { ScopePicker, startReview } from './Dashboard'
 type Item = { kind: 'character'; c: CharacterRow } | { kind: 'word'; w: Word }
 const PROGRESS = [['new', 'new'], ['learning', 'learning'], ['review', 'in review'], ['mastered', 'mastered']] as const
 
-/** The lowest level that still has a character not mastered. */
-export function currentLevel(rows: LevelRow[]): number | null {
-  const open = rows.filter((r) => r.characters > r.mastered).map((r) => r.number)
-  return open.length ? Math.min(...open) : null
-}
 
 function KindChips({ r, L }: { r: LevelRow; L: Labels }) {
   const kinds = KINDS.filter((k) => r.by_kind[k]?.cards_total)
@@ -46,7 +41,7 @@ function KindChips({ r, L }: { r: LevelRow; L: Labels }) {
 const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', learning: 'Learning', review: 'In review', suspended: 'Suspended' }
 
 function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels }) {
-  const current = currentLevel(levels)
+  const current = levels.find((r) => r.current)?.number ?? null
   const fold = useFoldState(null, () => levels.filter((r) => r.due_today === 0 && r.number !== current).map((r) => String(r.number)))
   const groups: ListGroup<Item>[] = useMemo(() => levels.map((r) => ({
     key: String(r.number),

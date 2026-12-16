@@ -296,7 +296,7 @@ Levels are your own numbers, without an upper limit; a level appears as soon as 
 be given a title. The **Levels** page lists each level with its characters, mastered bar and a **Review N**
 button (N = cards due; "Up to date" when none; `R` on a focused level header does the same). Inside an open
 level, a first row shows each card kind's new / learning / in review / mastered counts, then its characters
-and words. Levels with nothing due start folded; the current level (the lowest one not fully mastered) starts
+and words. Levels with nothing due start folded; the current level (the one of the next new card) starts
 open, and the page opens at its top. Sessions can cover one level, a range, "up to level N" or all, combined with card types
 and modes (due, overdue, new). New cards come in order: level, position in the level, then guest → place →
 object → scene read → scene write → word; by default only from the lowest level that still has new cards
@@ -328,8 +328,8 @@ is hidden and the others in its row share its width):
    Characters filtered to *2+ misses, 30 days*, most misses first) and **New this week** (characters first
    reviewed in the last 7 days).
 5. **This week, 7–13 December** (the calendar week, Monday to Sunday, by study day: reviews, recall, typical
-   answer time, per active day, active days), **Current level** (its characters mastered and its words learned
-   and locked) and **Milestones**.
+   answer time, per active day, active days), **Current level** (the level of the next new card: how many of its
+   characters are in review or mastered, and its words learned and locked) and **Milestones**.
 6. **Recent sessions**: date, time, reviews, share recalled, duration and card types.
 
 Tooltips stay inside the window and never cover the sidebar; a chart's tooltips stay inside the chart.

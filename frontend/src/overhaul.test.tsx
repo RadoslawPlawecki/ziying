@@ -239,7 +239,7 @@ describe('the source code link', () => {
 describe('levels', () => {
   const kinds = { cards_total: 4, states: { new: 1, learning: 1, young: 1, mature: 1, suspended: 0, paused: 0 }, due_today: 1, available: 2, progress: { new: 1, learning: 1, review: 1, mastered: 1 } }
   const level = (n: number, chars: number, mastered: number, due: number): LevelRow => ({
-    number: n, title: null, notes: null, characters: chars, mastered, words: 0, cards_total: chars * 2, cards: {},
+    number: n, current: n === 2, title: null, notes: null, characters: chars, mastered, words: 0, cards_total: chars * 2, cards: {},
     states: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0, paused: 0 }, due_today: due, available: due, available_up_to: due,
     by_kind: { scene_read: kinds, guest: { ...kinds, progress: { new: 0, learning: 0, review: 0, mastered: 2 } } },
   })

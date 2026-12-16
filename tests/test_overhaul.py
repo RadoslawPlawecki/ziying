@@ -107,12 +107,26 @@ def test_the_dashboard_week_follows_the_clock(client):
     assert (w["start"], w["end"]) == ("2026-11-30", "2026-12-06")
 
 
-def test_current_level_is_the_lowest_one_not_fully_mastered(loaded):
-    cl = loaded.get("/api/dashboard").json()["current_level"]
-    assert cl == {"level": 14, "characters": 2, "mastered": 0, "words": {"total": 0, "learned": 0, "locked": 0}}
+def test_current_level_is_the_level_in_progress_everywhere(loaded):
+    """The level of the next new card, on the tile, in the mosaic and on the Levels page; not the lowest one that is
+    not mastered yet."""
+    def now():
+        d = loaded.get("/api/dashboard").json()
+        marked = [lv["number"] for lv in loaded.get("/api/levels").json() if lv["current"]]
+        assert marked == [d["wall"]["learning_now"]] == [d["current_level"]["level"]]
+        return d["current_level"]
+
+    loaded.put("/api/settings", json={"new_per_day": 100})
+    assert now() == {"level": 14, "characters": 2, "in_review": 0, "words": {"total": 0, "learned": 0, "locked": 0}}
+    sid = post(loaded, "/api/sessions", {"mode": "new", "level": 14})["session_id"]
+    drain(loaded, sid, rating=3)  # level 14 is in review, none of it mastered: the next new card is on level 15
+    assert now() == {"level": 15, "characters": 1, "in_review": 0, "words": {"total": 0, "learned": 0, "locked": 0}}
+    sid = post(loaded, "/api/sessions", {"mode": "new"})["session_id"]
+    drain(loaded, sid, rating=3)  # no new cards left: the highest reviewed level
+    assert (now()["level"], now()["in_review"]) == (15, 1)
 
 
-def test_current_level_without_characters(client):
+def test_current_level_without_cards(client):
     assert client.get("/api/dashboard").json()["current_level"] is None
 
 

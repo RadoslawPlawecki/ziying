@@ -32,7 +32,7 @@ function dashboard(over: Partial<Dashboard> = {}): Dashboard {
     forecast: [{ date: '2026-12-13', count: 3 }], activity: { days: 30, answers: 40, recall: 0.85, median_think_ms: 3000 },
     by_kind: {}, levels: [1, 2],
     week: { current: { reviews: 20, recall: 0.8, median_think_ms: 3000, per_active_day: 10, active_days: 2, mastered: 1 }, start: '2026-11-30', end: '2026-12-06' },
-    current_level: { level: 1, characters: 2, mastered: 1, words: { total: 2, learned: 1, locked: 1 } },
+    current_level: { level: 2, characters: 3, in_review: 1, words: { total: 2, learned: 1, locked: 1 } },
     ...over,
   }
 }
@@ -162,6 +162,8 @@ describe('the dashboard, round 3', () => {
   it('this week has no points row; the current level names its words; recent sessions are a table', async () => {
     await showDashboard()
     expect([...tile('This week, 30 November – 6 December')!.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Reviews', 'Recalled', 'Typical answer', 'Per active day', 'Active days'])
+    expect(tile('Current level')!.textContent).toContain('Level 2')
+    expect(tile('Current level')!.textContent).toContain('1 of 3 characters in review or mastered')
     expect(tile('Current level')!.textContent).toContain('Words: 1 learned of 2, 1 locked')
     const table = tile('Recent sessions')!.querySelector('table')!
     expect([...table.querySelectorAll('th')].map((th) => th.textContent)).toEqual(['Date', 'Time', 'Reviews', 'Recalled', 'Duration', 'Card types'])

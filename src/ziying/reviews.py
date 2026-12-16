@@ -744,8 +744,9 @@ def new_this_week(conn: sqlite3.Connection, settings: dict[str, Any], now: datet
 
 
 def learning_now(conn: sqlite3.Connection, settings: dict[str, Any]) -> int | None:
-    """The level being learned now: the level of the next new card in the queue (cards other than words come
-    lowest level first), or, with no new cards left, the highest level with a reviewed card."""
+    """The level in progress, the one meaning of "current level" (the Dashboard's mosaic and Current level tile,
+    the Levels page): the level of the next new card in the queue (cards other than words come lowest level
+    first), or, with no new cards left, the highest level with a reviewed card."""
     nxt = conn.execute(f"SELECT MIN({LEVEL_SQL}) FROM card c WHERE c.suspended = 0 AND {ready_sql(settings)} "
                        "AND c.state = 'new' AND c.kind <> 'word_read'").fetchone()[0]
     if nxt is not None:
@@ -766,21 +767,17 @@ def character_wall(conn: sqlite3.Connection, settings: dict[str, Any]) -> dict[s
     return {"total": len(rows), "learning_now": now_level, "previous": before, "characters": [dict(r) for r in rows]}
 
 
-def current_level(conn: sqlite3.Connection) -> dict[str, Any] | None:
-    """The lowest level with a character that is not mastered yet; None when there are no characters (or every
-    one is mastered: then the highest level, so the tile still shows where you are)."""
-    rows = conn.execute(
-        "SELECT ch.level AS level, COUNT(*) AS n, COUNT(m.character_id) AS mastered FROM character ch "
-        "LEFT JOIN mastery m ON m.character_id = ch.id GROUP BY ch.level ORDER BY ch.level"
-    ).fetchall()
-    if not rows:
+def current_level(conn: sqlite3.Connection, settings: dict[str, Any]) -> dict[str, Any] | None:
+    """The level in progress (learning_now) with its characters, how many of them are in review or mastered, and
+    its words; None while nothing can be learned and nothing was reviewed."""
+    level = learning_now(conn, settings)
+    if level is None:
         return None
-    r = next((r for r in rows if r["mastered"] < r["n"]), rows[-1])
-    settings = get_settings(conn)
+    status = [r[0] for r in conn.execute(f"SELECT {CHARACTER_STATUS_SQL} FROM character ch WHERE ch.level = ?", (level,))]
     w = conn.execute(
         f"SELECT COUNT(*), SUM({words_learned_sql(settings)}), SUM(NOT {ready_sql(settings)}) FROM word wd "
-        "JOIN card c ON c.word_id = wd.id AND c.kind = 'word_read' WHERE wd.level = ?", (r["level"],)).fetchone()
-    return {"level": r["level"], "characters": r["n"], "mastered": r["mastered"],
+        "JOIN card c ON c.word_id = wd.id AND c.kind = 'word_read' WHERE wd.level = ?", (level,)).fetchone()
+    return {"level": level, "characters": len(status), "in_review": sum(s in ("review", "mastered") for s in status),
             "words": {"total": w[0], "learned": w[1] or 0, "locked": w[2] or 0}}
 
 
@@ -868,7 +865,6 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     reviews_today = one("SELECT COUNT(*) FROM review_log WHERE reviewed_at >= ?", today_s)
     levels = [r[0] for r in conn.execute("SELECT number FROM level ORDER BY number")]
     attention = sum(one(f"SELECT COUNT(*) FROM {t} WHERE missing IS NOT NULL") for t in ("guest", "place", "object", "character"))
-    level_now = current_level(conn)
     return {
         "items": items,
         "cards_total": cards_total,
@@ -901,7 +897,7 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "forecast": forecast_days,
         "activity": activity_stats(conn, settings, now),
         "week": week_stats(conn, settings, now),
-        "current_level": level_now,
+        "current_level": current_level(conn, settings),
         "wall": character_wall(conn, settings),
         "by_kind": by_kind,
         "levels": levels,
@@ -909,9 +905,9 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
 
 
 def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
-    """One row per level: characters, mastered, all its cards (new/learning/young/mature, due today) and the
-    same broken down by card type in `by_kind`; `available` (and `available_up_to` for this level and every one
-    below) is how many cards a review session would offer now."""
+    """One row per level: characters, mastered, whether it is the level in progress (`current`), all its cards
+    (new/learning/young/mature, due today) and the same broken down by card type in `by_kind`; `available` (and
+    `available_up_to` for this level and every one below) is how many cards a review session would offer now."""
     settings = get_settings(conn)
     tomorrow = iso(study_day_start(settings, now) + timedelta(days=1))
     levels = {
@@ -968,7 +964,9 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
         c = queue_counts(conn, {"mode": "due", **flt}, settings, now)
         return c["learning"] + c["review"] + c["new"]
 
+    current = learning_now(conn, settings)
     for n, lvl in levels.items():
+        lvl["current"] = n == current
         lvl["available"] = available({"level": n})
         lvl["available_up_to"] = available({"up_to": n})
         for kind, kc in lvl["by_kind"].items():

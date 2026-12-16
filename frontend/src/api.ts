@@ -109,6 +109,8 @@ export interface CardCounts {
 export interface LevelRow extends CardCounts {
   /** The same for this level and every level below it ("Up to N"). */
   available_up_to: number
+  /** the level in progress: the one of the next new card */
+  current: boolean
   number: number; title: string | null; notes: string | null; characters: number; mastered: number; words: number
   cards: Partial<Record<Kind, number>>
   by_kind: Partial<Record<Kind, CardCounts>>
@@ -281,7 +283,8 @@ export interface Dashboard {
   /** this calendar week, Monday to Sunday by study days, with its first and last date */
   week: { current: WeekStats; start: string; end: string }
   /** the lowest level with a character not mastered yet */
-  current_level: { level: number; characters: number; mastered: number; words: { total: number; learned: number; locked: number } } | null
+  /** the level in progress; `in_review`: its characters in review or mastered */
+  current_level: { level: number; characters: number; in_review: number; words: { total: number; learned: number; locked: number } } | null
 }
 
 export type CharStatus = 'new' | 'learning' | 'review' | 'mastered' | 'suspended' | 'attention'

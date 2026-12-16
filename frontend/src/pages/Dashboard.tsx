@@ -698,10 +698,12 @@ export default function DashboardPage() {
             {cl ? (
               <>
                 <div className="big-number">Level {cl.level}</div>
-                <div className="level-bar" role="img" aria-label={`${cl.mastered} of ${cl.characters} characters mastered`}>
-                  <span style={{ width: `${(100 * cl.mastered) / Math.max(1, cl.characters)}%` }} />
-                </div>
-                <p className="muted tile-line">{formatNumber(cl.mastered)} of {plural(cl.characters, 'character')} mastered</p>
+                {cl.characters > 0 && (
+                  <>
+                    <div className="level-bar" aria-hidden="true"><span style={{ width: `${(100 * cl.in_review) / cl.characters}%` }} /></div>
+                    <p className="muted tile-line">{formatNumber(cl.in_review)} of {plural(cl.characters, 'character')} in review or mastered</p>
+                  </>
+                )}
                 {cl.words.total > 0 && (
                   <p className="muted tile-line">
                     {L.t('words')}: {formatNumber(cl.words.learned)} learned of {formatNumber(cl.words.total)}
@@ -709,7 +711,7 @@ export default function DashboardPage() {
                   </p>
                 )}
               </>
-            ) : <p className="muted tile-line">{empty ? 'No levels yet.' : 'Every level is mastered.'}</p>}
+            ) : <p className="muted tile-line">{empty ? 'No levels yet.' : 'No cards ready to learn yet.'}</p>}
           </Tile>,
           <Tile key="milestones" title="Milestones" className="t-milestones" span={4}>
             {d.milestones.length === 0 ? <p className="muted tile-line">None reached yet.</p> : (
