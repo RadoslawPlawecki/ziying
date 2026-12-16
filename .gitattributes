@@ -1,0 +1,2 @@
+# sh fails on CRLF, which core.autocrlf would write on Windows
+*.sh text eol=lf
