@@ -85,3 +85,6 @@ export function filledNote(names: string[]): string {
 export function formatDue(d: DateLike | null | undefined): string {
   return d == null || d === '' ? '—' : formatDate(d)
 }
+
+/** A noun with a or an: the terms can be renamed, so the article follows the word ("an object", "a prop"). */
+export const withArticle = (noun: string) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`

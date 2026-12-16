@@ -2,7 +2,8 @@
    deleting sits behind the ⋯ menu and asks for the item's key typed by hand, because it also
    removes the review history. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { api } from '../api'
+import { api, type LinkedObject } from '../api'
+import { useLabels } from '../settings'
 import Icon from './Icon'
 import { Modal } from './Pickers'
 import { PopPanel, Presence } from './Presence'
@@ -32,7 +33,7 @@ export function MoreMenu({ label, children }: { label: string; children: ReactNo
   useEffect(() => {
     if (!open) return
     const click = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false) } } // this Esc is the menu's, not the page's
     document.addEventListener('mousedown', click)
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('mousedown', click); document.removeEventListener('keydown', key) }
@@ -57,13 +58,18 @@ export function DeleteMenuItem({ onClick, disabledReason }: { onClick: () => voi
 
 /** Deleting for good: the item's key (hanzi, initial, final or glyph) must be typed to confirm. */
 export function DeleteDialog({
-  what, keyText, onDelete, onClose, suspended, onSuspend, usedBy = 0,
+  what, keyText, onDelete, onClose, suspended, onSuspend, usedBy = 0, note, linked,
 }: {
-  what: string; keyText: string; onDelete: () => Promise<void>; onClose: () => void
+  what: string; keyText: string; onDelete: (withObject: boolean) => Promise<void>; onClose: () => void
   suspended: boolean; onSuspend: () => Promise<void>
   /** characters that use it: then it cannot be deleted, and the dialog says so and offers Suspend */
   usedBy?: number
+  /** one more line about what stays */
+  note?: ReactNode
+  /** a character that is also an object: the dialog asks whether the object goes too */
+  linked?: LinkedObject | null
 }) {
+  const L = useLabels()
   const [typed, setTyped] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -86,19 +92,34 @@ export function DeleteDialog({
       </Modal>
     )
   }
+  const suspendInstead = <button type="button" className="btn" disabled={busy} onClick={() => run(onSuspend)}>Suspend from review instead</button>
   return (
     <Modal title={`Delete ${what} for good?`} onClose={onClose} size="confirm"
-      onSubmit={(e) => { e.preventDefault(); if (ok) run(onDelete) }}
+      onSubmit={(e) => { e.preventDefault(); if (ok) run(() => onDelete(false)) }}
       footer={<>
-        {!suspended && <button type="button" className="btn" disabled={busy} onClick={() => run(onSuspend)}>Suspend from review instead</button>}
+        {/* with a linked object the footer holds its two answers, so Suspend moves up beside its explanation */}
+        {!suspended && !linked && suspendInstead}
         <span className="spacer" />
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
-        <button className="btn danger" data-primary disabled={!ok || busy}>Delete for good</button></>}>
+        {linked
+          ? <>
+              <button type="button" className="btn danger" disabled={!ok || busy || linked.used_by_others > 0} onClick={() => run(() => onDelete(true))}>Delete both</button>
+              <button className="btn danger" data-primary disabled={!ok || busy}>Keep {L.lc('object')}</button>
+            </>
+          : <button className="btn danger" data-primary disabled={!ok || busy}>Delete for good</button>}</>}>
       <div className="mini-form">
         <p>This removes it together with its cards and their whole review history. It cannot be undone in the app.</p>
+        {note && <p>{note}</p>}
+        {linked && (
+          <p><b>Also delete the {L.lc('object')} “{linked.meaning ?? linked.glyph}”?</b>{' '}
+            {linked.used_by_others > 0
+              ? `It stays: ${linked.used_by_others === 1 ? 'another character uses' : `${linked.used_by_others} other characters use`} it.`
+              : 'If you keep it, it is unlinked and keeps its glyph and its card.'}</p>
+        )}
         {!suspended && (
           <p className="tiny muted">To stop reviewing it but keep everything, suspend it instead.</p>
         )}
+        {!suspended && linked && <div className="button-row">{suspendInstead}</div>}
         <label>Type <b className="phrase" lang="zh-CN">{keyText}</b> to delete
           <input autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
         </label>

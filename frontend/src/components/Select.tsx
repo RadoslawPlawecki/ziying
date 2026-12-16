@@ -146,7 +146,7 @@ export default function Select({
               onKeyDown={onKeyDown} onKeyUp={(e) => { if (e.key === ' ') e.preventDefault() }} onBlur={() => setOpen(false)}>
         <span className={`select-text${current < 0 || value === '' ? ' is-empty' : ''}`}>{text}</span>
         {/* as wide as its longest option, so choosing another never moves what is next to it */}
-        <span className="select-sizer" aria-hidden="true">{[...options.map(([, l]) => l), placeholder].map((l) => <span key={l} data-label={l} />)}</span>
+        <span className="select-sizer" aria-hidden="true">{[...new Set([...options.map(([, l]) => l), placeholder])].map((l) => <span key={l} data-label={l} />)}</span>
       </button>
       {createPortal(
         <Presence>

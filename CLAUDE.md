@@ -48,6 +48,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/components/`: shared parts. Dialogs: `Modal` in `Pickers.tsx` on `DialogFrame.tsx`; `CreateDialog.tsx`,
   `ItemDialog.tsx`, `Select.tsx`, `Field.tsx`, `Toast.tsx`, `GroupedList.tsx`, `Peek.tsx`
 - `frontend/src/theme/`: colours (`themes.ts`), fonts (`fonts.ts`), background patterns (`patterns.ts`)
+- `frontend/src/entry.ts`: history entries (where a page was opened from);
+  `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages
 - `frontend/src/format.ts`: every date, time and number shown
 - `frontend/src/api.ts`: typed API client with a GET cache; `frontend/src/nav.ts`: pages and their G keys
 - `tests/`: backend tests and repository scans; frontend tests sit in `frontend/src/` as `*.test.ts(x)`
@@ -57,12 +59,16 @@ Playwright walkthrough, against a scratch app (never the user's):
 - Guest: a person for a pinyin initial (`f-`). Place: a location for a pinyin final (`-ei`)
 - Spot: one of the five areas of a place, one per tone (5 is the neutral tone)
 - Object: a component of a character (`冫`). Scene: the optional story that links guest, spot and objects
+- Linked object: an object that is also a character (`日`), one to one through `object.character_id`
+  - Shared, always the character's: the glyph, the stroke GIF and the recording. The object's own: name, notes, card
+  - Linked and unlinked only by the user (`link_object()`, `unlink_object()` in `content.py`), never automatically
+  - Its card has no sound, and asks meaning to glyph like every object
 - Card kinds, prompt to answer:
   - `guest`: initial to name; `place`: final to name; `object`: meaning to glyph
   - `scene_read`: hanzi to keyword and pinyin; `scene_write`: keyword to hanzi
   - `word_read`: word to meaning and pinyin
 - Level: an open-ended number. A guest, place or object without its own level uses the lowest level of the
-  characters that use it (`LEVEL_SQL`)
+  characters that use it (`LEVEL_SQL`); for a linked object, its own character counts too
 - A word card is locked until the `scene_read` card of each of its characters qualifies; the `word_unlock`
   setting says when (`introduced`, `review` or `mastered`)
 - Mastered: every card of the character is in state `review` with an interval of at least
@@ -75,8 +81,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 
 - `review_log` is append-only except for these operations: undo (`undo_last()` deletes the last row), rebuild
   (`rebuild()` rewrites the computed columns) and progress reset (`reset_progress()` empties it) in `reviews.py`, and
-  item deletion (`delete_item()` and `delete_word()` in `content.py`, `delete_character()` in `api.py`: the cards and
-  their log rows go with the item)
+  item deletion (`delete_item()`, `delete_word()` and `delete_character()` in `content.py`: the cards and their log rows go
+  with the item)
 - The scheduling state of a card is always reproducible from `review_log`. `rebuild()` uses the current scheduler
   settings, so results change after a settings change, by design; suspension and the introduction date survive it
 - The scheduler is pure: `preview()` and `apply()` behind the `Scheduler` protocol, no database, no clock
@@ -106,6 +112,8 @@ Playwright walkthrough, against a scratch app (never the user's):
   folder is missing, and skips the backup before a migration
 - New cards are ordered by the lesson position of characters of the item's own level only: a character of another
   level that uses the same guest, place or object must not move it (`ORDER_SQL` in `reviews.py`)
+- A linked object's new card comes at whichever is first: right before the first character that uses it, or right after
+  its own character's scene cards (`KIND_RANK_SQL` in `reviews.py`)
 - `DialogFrame` and other code check `selectOpen()` before acting on Esc: the first Esc belongs to an open `Select`
 - `ItemDialog.tsx`, `App.tsx` and the pages form an import cycle: constants a page reads while loading go into a
   file of their own, as `frontend/src/components/dialogFields.ts` does

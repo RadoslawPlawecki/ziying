@@ -7,7 +7,8 @@ import EditCell from '../components/EditCell'
 import EmptyState from '../components/EmptyState'
 import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
-import { BackLink } from '../components/Icon'
+import { useLeaveForm } from '../components/LeaveForm'
+import { KEY_SUBMIT } from '../keys'
 import { ITEM_STATUS, itemDue, itemStatus, statusLabel } from '../components/ItemFilters'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
@@ -21,7 +22,7 @@ import { showToast } from '../components/Toast'
 import { plural } from '../format'
 import { useLabels } from '../settings'
 import { Presence } from '../components/Presence'
-import { PeekPanel, type PeekItem } from '../components/Peek'
+import { PeekPanel, usePeeked } from '../components/Peek'
 import { UsedByGrid } from '../components/UsedBy'
 
 const FILTER_KEYS = ['level', 'status', 'used', 'spots']
@@ -157,14 +158,19 @@ export function PlaceDetail({ id }: { id: number }) {
   }
   const [deleting, setDeleting] = useState(false)
   // a character of a spot opens its peek panel here
-  const [peeked, setPeeked] = useState<PeekItem | null>(null)
+  const [peeked, setPeeked] = usePeeked()
   const spotEdit = useSpotEdit(p, id, load)
+  // the other fields save by themselves; while the spots are edited, Esc ends that first
+  const { back, dialog } = useLeaveForm({
+    list: '/library/places', dirty: spotEdit.dirty, busy: spotEdit.busy, unsaved: `What you changed in the ${L.lc('spots')} of ${p?.final ?? ''} is not saved.`,
+    save: spotEdit.editing ? () => { void spotEdit.save() } : undefined, stop: spotEdit.editing ? spotEdit.cancel : undefined,
+  })
 
   if (!p) return <div className="page"><p className={err ? 'error' : 'muted'}>{err || 'Loading…'}</p></div>
   return (
     <div className="page narrow">
       <PatternSurface as="header" className="page-band">
-        <BackLink href="#/library/places">{L.t('places')}</BackLink>
+        {back}
         <h1>{L.t('place')} {p.final}</h1>
         {p.name && <p className="muted band-sub">{p.name}</p>}
       </PatternSurface>
@@ -183,12 +189,12 @@ export function PlaceDetail({ id }: { id: number }) {
       </div>
       <div className="block-head spots-head">
         <h2>{L.t('spots')}</h2>
-        <div className="spot-edit-bar">
+        <div className="spot-edit-bar form-save">
           {spotEdit.editing ? (
             <>
               {spotEdit.dirty && <span className="unsaved" role="status">Unsaved changes</span>}
-              <button type="button" className="btn ghost" onClick={spotEdit.cancel} title="Esc">Cancel</button>
-              <button type="button" className="btn primary" onClick={spotEdit.save} disabled={spotEdit.busy} title="Ctrl+Enter">Save {L.lc('spots')}</button>
+              <button type="button" className="btn ghost" onClick={spotEdit.cancel}>Cancel</button>
+              <button type="button" className="btn primary" onClick={spotEdit.save} disabled={spotEdit.busy} aria-keyshortcuts="Control+Enter">Save {L.lc('spots')}<kbd aria-hidden="true">{KEY_SUBMIT}</kbd></button>
             </>
           ) : (
             <button type="button" className="btn" onClick={spotEdit.start}>Edit {L.lc('spots')}</button>
@@ -197,7 +203,6 @@ export function PlaceDetail({ id }: { id: number }) {
       </div>
       <p className="tiny muted">
         Each {L.lc('spot')} belongs to this {L.lc('place')} only. A {L.lc('spot')} where characters are set must keep a name.
-        {spotEdit.editing && ' Ctrl+Enter saves all five, Esc cancels.'}
       </p>
       {spotEdit.error && <p className="error" role="alert">{spotEdit.error}</p>}
       <div className={spotEdit.editing ? 'spots editing' : 'spots'}>
@@ -238,6 +243,7 @@ export function PlaceDetail({ id }: { id: number }) {
                       onSuspend={async () => { await api.post(`/api/content/places/${id}/suspend`, { suspended: true }); load() }}
                       onDelete={async () => { await api.del(`/api/content/places/${id}`); navigate('/library/places') }} />
       )}</Presence>
+      {dialog}
       {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
     </div>
   )
@@ -247,7 +253,8 @@ type SpotDraft = { tone: number; name: string; notes: string }
 const draftOf = (p: Place | null): SpotDraft[] => (p?.spots ?? []).map((s) => ({ tone: s.tone, name: s.name ?? '', notes: s.notes ?? '' }))
 
 /** The spots of a place view: read only until Edit spots; then Save stores all five at once (or none, on an
- *  error), Cancel or Esc discards, Ctrl+Enter saves. Leaving with unsaved changes asks first. No autosave. */
+ *  error) and Cancel discards. Its keys are the page's (useLeaveForm). Leaving with unsaved changes asks first.
+ *  No autosave. */
 export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<SpotDraft[]>([])
@@ -273,16 +280,6 @@ export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
       setBusy(false)
     }
   }, [id, draft, reload, p])
-
-  useEffect(() => {
-    if (!editing) return
-    const on = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); cancel() }
-      else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save() }
-    }
-    window.addEventListener('keydown', on)
-    return () => window.removeEventListener('keydown', on)
-  }, [editing, cancel, save])
 
   useEffect(() => {
     if (!dirty) return

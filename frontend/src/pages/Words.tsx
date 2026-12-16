@@ -6,7 +6,9 @@ import { api, ApiError, peek, type Word, type WordChip, type WordDictEntry, type
 import EmptyState from '../components/EmptyState'
 import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
-import { BackLink } from '../components/Icon'
+import { useLeaveForm } from '../components/LeaveForm'
+import { replaceWith } from '../entry'
+import { KEY_SUBMIT, KEY_SUBMIT_ANOTHER } from '../keys'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
@@ -17,7 +19,7 @@ import { showToast } from '../components/Toast'
 import { filledNote, formatDue } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
-import { focusRow, PeekPanel, type PeekItem } from '../components/Peek'
+import { PeekPanel, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
 
 const STATUS: [WordStatus, string][] = [
@@ -66,15 +68,8 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
   const load = useCallback(() => { api.get<Word[]>('/api/content/words').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
   // the peek panel: opened by a click or Enter, it follows J/K
-  const [peeked, setPeeked] = useState<PeekItem | null>(null)
-  const lastRow = useRef<number | null>(null)
-  const onActive = useCallback((w: Word | null) => { if (w) setPeeked((p) => (p == null ? p : (lastRow.current = w.id, { kind: 'word', id: w.id }))) }, [])
-  const closePeek = useCallback(() => {
-    const id = lastRow.current
-    setPeeked(null)
-    if (id != null) window.requestAnimationFrame(() => focusRow(`r:${id}`))
-  }, [])
-  const peekId = peeked?.kind === 'word' ? peeked.id : null
+  const { peeked, setPeeked, peekId, follow, openRow, closePeek } = useListPeek('word')
+  const onActive = useCallback((w: Word | null) => { if (w) follow(w.id) }, [follow])
   const [creating, setCreating] = useState(false)
   const created = (x: Word, closing: boolean) => {
     load()
@@ -134,7 +129,7 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
             { key: 'pinyin', width: 'minmax(6rem, 1fr)', label: 'Pinyin' }, { key: 'missing', width: '6rem', hideBelow: 760 },
             { key: 'due', width: 'var(--col-due)', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
           ]} statusLabels={STATUS_ORDER.map((st) => statusLabel(st))} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
-          rowKey={(w) => w.id} onOpen={(w) => { lastRow.current = w.id; setPeeked({ kind: 'word', id: w.id }) }} onActive={onActive} selected={peekId} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
+          rowKey={(w) => w.id} onOpen={(w) => openRow(w.id)} onActive={onActive} selected={peekId} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
           renderRow={(w, show) => {
             const missing = w.chars.filter((c) => c.missing).length
             return (
@@ -286,6 +281,8 @@ export function WordEditor({ id }: { id: number | null }) {
   const formRef = useRef(form)
   formRef.current = form
   const loadedText = useRef('')
+  /** what the form held before anything was changed, to know whether leaving loses something */
+  const start = useRef<WordForm>(EMPTY)
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -293,11 +290,12 @@ export function WordEditor({ id }: { id: number | null }) {
 
   const load = useCallback(() => {
     setAuto([])
-    if (id === null) { setW(null); setForm(EMPTY); setPicked(null); loadedText.current = ''; return }
+    if (id === null) { setW(null); setForm(EMPTY); start.current = EMPTY; setPicked(null); loadedText.current = ''; return }
     api.get<Word>(`/api/content/words/${id}`).then((x) => {
       setW(x)
       loadedText.current = x.text
-      setForm({ text: x.text, pinyin: x.pinyin, meaning: x.meaning, level: String(x.level), notes: x.notes ?? '' })
+      start.current = { text: x.text, pinyin: x.pinyin, meaning: x.meaning, level: String(x.level), notes: x.notes ?? '' }
+      setForm(start.current)
     }).catch((e) => setErr(e.message))
   }, [id])
   useEffect(load, [load])
@@ -342,8 +340,14 @@ export function WordEditor({ id }: { id: number | null }) {
   }
   const fc = (k: string) => (auto.includes(k) ? 'auto' : undefined)
 
-  const save = async (then: 'next' | 'close') => {
-    if (missing.length || saving) return
+  const duplicate = preview?.existing_id != null && preview.existing_id !== id
+  const { leave, back, dialog } = useLeaveForm({
+    list: '/library/words', busy: saving, save: (another) => save(another ? 'next' : 'close'),
+    dirty: (Object.keys(form) as (keyof WordForm)[]).some((k) => form[k] !== start.current[k]),
+    unsaved: id === null ? `${text || `The new ${L.lc('word')}`} has not been added yet.` : `What you changed in ${w?.text ?? `this ${L.lc('word')}`} is not saved.`,
+  })
+  async function save(then: 'next' | 'close') {
+    if (missing.length || saving || duplicate) return
     setSaving(true); setErr('')
     const body = { text, pinyin: form.pinyin, meaning: form.meaning, level: Number(form.level), notes: form.notes || null } // never lesson_order: a stored one stays as it is
     try {
@@ -353,34 +357,22 @@ export function WordEditor({ id }: { id: number | null }) {
         detail: saved.locked ? `Locked for now: ${saved.reason}. ${saved.hint}` : id === null ? '1 card ready for review' : 'Changes show from its next review',
         link: { label: 'Open', href: `#/words/${saved.id}` },
       })
-      if (then === 'close') navigate('/library/words')
-      else if (id === null) { setForm({ ...EMPTY, level: form.level }); setPicked(null); setAuto([]); setDict(null); textInput.current?.focus() }
-      else navigate('/words/new')
+      if (then === 'close') leave()
+      else if (id === null) {
+        start.current = { ...EMPTY, level: form.level }
+        setForm(start.current); setPicked(null); setAuto([]); setDict(null); textInput.current?.focus()
+      } else replaceWith('/words/new')
     } catch (e) {
       setErr(e instanceof ApiError && e.problems?.length ? e.problems.join('; ') : (e as Error).message)
     } finally { setSaving(false) }
   }
-  const saveRef = useRef(save)
-  saveRef.current = save
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey
-      if (mod && e.key === 'Enter') { e.preventDefault(); saveRef.current('next') }
-      else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveRef.current('close') }
-      else if (e.key === 'Escape' && !deleting) navigate('/library/words')
-    }
-    window.addEventListener('keydown', on)
-    return () => window.removeEventListener('keydown', on)
-  }, [deleting])
-
-  const duplicate = preview?.existing_id != null && preview.existing_id !== id
   const chips = preview?.chars ?? w?.chars ?? []
   const lock = useMemo(() => (preview ?? w), [preview, w])
 
   return (
     <div className="page narrow">
       <header className="edit-head">
-        <BackLink href="#/library/words">{L.t('words')}</BackLink>
+        {back}
         <h1>{id === null ? `New ${L.lc('word')}` : <>Edit <span className="hanzi-title" lang="zh-CN">{w?.text}</span></>}</h1>
       </header>
       {err && <p className="error">{err}</p>}
@@ -420,15 +412,16 @@ export function WordEditor({ id }: { id: number | null }) {
         <Field label="Notes" optional><textarea rows={3} value={form.notes} onChange={set('notes')} /></Field>
 
         {missing.length > 0 && <p className="muted tiny">To save, fill in: {missing.join(', ')}.</p>}
-        <div className="row-end">
+        <div className="row-end form-save">
           {w && <SuspendButton entity="words" id={w.id} suspended={!!w.card?.suspended} onDone={load} />}
           {w && <MoreMenu label={`More actions for ${w.text}`}><DeleteMenuItem onClick={() => setDeleting(true)} /></MoreMenu>}
-          <button type="button" className="btn" disabled={missing.length > 0 || saving || duplicate} onClick={() => save('next')} title="Ctrl+Enter">
-            Save and add next
+          <button type="button" className="btn" disabled={missing.length > 0 || saving || duplicate} onClick={() => save('next')} aria-keyshortcuts="Control+Shift+Enter">
+            Save and add next<kbd aria-hidden="true">{KEY_SUBMIT_ANOTHER}</kbd>
           </button>
-          <button className="btn primary" disabled={missing.length > 0 || saving || duplicate} title="Ctrl+S">Save and close</button>
+          <button className="btn primary" disabled={missing.length > 0 || saving || duplicate} aria-keyshortcuts="Control+Enter">Save<kbd aria-hidden="true">{KEY_SUBMIT}</kbd></button>
         </div>
       </form>
+      {dialog}
       <Presence>{deleting && w && (
         <DeleteDialog what={`${L.lc('word')} ${w.text}`} keyText={w.text} suspended={!!w.card?.suspended} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/words/${w.id}/suspend`, { suspended: true }); load() }}

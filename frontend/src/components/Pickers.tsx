@@ -112,6 +112,7 @@ function keyNav(
   e: React.KeyboardEvent, count: number, active: number, setActive: (i: number) => void, open: boolean,
   setOpen: (b: boolean) => void, choose: (i: number) => void,
 ) {
+  if (e.ctrlKey || e.metaKey) return // Ctrl/Cmd+Enter saves the form, it does not pick
   if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive(Math.min(count - 1, active + 1)) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(0, active - 1)) }
   else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false) }
@@ -235,7 +236,8 @@ export function ObjectTokens({ value, onChange, invalid, level }: { value: Match
           onChange={(e) => { setText(e.target.value); setOpen(true) }}
           onKeyDown={(e) => {
             if (e.key === 'Backspace' && text === '' && value.length) { e.preventDefault(); onChange(value.slice(0, -1)); return }
-            keyNav(e, count, active, setActive, open, setOpen, choose)
+            // the list shows only under a typed text: without one, Esc is the page's
+            keyNav(e, count, active, setActive, open && text.trim() !== '', setOpen, choose)
           }}
         />
       </div>

@@ -42,7 +42,20 @@ export interface Obj extends CardCols {
   image_path?: string | null; stroke_gif_path: string | null; missing: string[]
   /** false: no stroke data for this glyph, so no GIF can be made; null: stroke data not installed */
   has_stroke_data?: boolean | null
+  /** the character it is linked to: its glyph, recording and stroke GIF are shared */
+  character?: LinkedCharacter | null
 }
+/** The character an object also is. */
+export interface LinkedCharacter { id: number; hanzi: string; keyword: string | null; audio_url: string | null }
+/** The object a character also is; used_by_others = the other characters that have it as a component. */
+export interface LinkedObject { id: number; glyph: string; meaning: string | null; used_by_others: number }
+/** GET /api/glyph: what already has a glyph. */
+export interface GlyphMatches {
+  character: LinkedCharacter | null
+  object: { id: number; glyph: string; meaning: string | null; character_id: number | null } | null
+}
+/** GET /api/object-links: an object that could be linked to the character with the same glyph. */
+export interface LinkCandidate { id: number; glyph: string; meaning: string | null; character_id: number; keyword: string | null; pinyin: string | null; level: number }
 export interface ResolvedSpot { place_id: number; tone: number; name: string | null; notes: string | null; named: boolean }
 
 /** One result of /api/lookup: an existing guest, place or object. */
@@ -73,6 +86,7 @@ export interface Character {
   spot: ResolvedSpot | null
   level_title: string | null
   objects: { id: number; glyph: string; meaning: string | null; stroke_gif_path: string | null }[]
+  linked_object?: LinkedObject | null
   audio: Audio[]
   cards: { id: number; kind: Kind; state: string; suspended: number; due_at: string | null; interval_days: number | null; ease?: number | null; reps: number; lapses: number }[]
   /** words that use this character, with their card */

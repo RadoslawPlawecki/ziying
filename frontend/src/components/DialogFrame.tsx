@@ -8,6 +8,9 @@ import { selectOpen } from './Select'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/** True while a dialog is open (one that is closing no longer counts). */
+export const dialogOpen = () => !!document.querySelector('[aria-modal="true"]:not(.is-leaving)')
+
 /** The frame: `className` is the panel's look, `backdrop` an extra class for the backdrop.
  *  Esc closes; Ctrl/Cmd+Enter presses the primary button of a footer (.modal-foot), where there is one. */
 export function DialogFrame({ label, onClose, className, backdrop, children }: {

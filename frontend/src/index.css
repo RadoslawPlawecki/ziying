@@ -709,6 +709,7 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .back { margin: 18px 0 0; }
 .back-link { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--text-secondary); text-decoration: none; padding: 4px 0; }
 .back-link:hover { color: var(--text); }
+.back-link kbd { margin-left: 4px; padding: 2px 5px; font-size: 0.7rem; color: var(--text-muted); border-color: var(--border); }
 
 /* ------------------------------------------------------------------ character form */
 .form-section {
@@ -1289,7 +1290,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .toolbar-row .pop-trigger, .toolbar-actions .btn { height: 32px; box-sizing: border-box; }
 .toolbar-actions .toolbar-new { padding: 0 12px; gap: 6px; font-size: 0.9rem; }
 .toolbar-actions .more-menu .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; }
-.toolbar-new kbd, .modal-foot .btn kbd { margin-left: 2px; padding: 2px 5px; font-size: 0.7rem; border-color: color-mix(in srgb, currentColor 45%, transparent); opacity: 0.85; }
+.toolbar-new kbd, .modal-foot .btn kbd, .form-save kbd { margin-left: 2px; padding: 2px 5px; font-size: 0.7rem; border-color: color-mix(in srgb, currentColor 45%, transparent); opacity: 0.85; }
 .toolbar-count { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .pop { position: relative; }
 .popover {
@@ -1491,10 +1492,25 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .item-dialog-fields > .item-dialog-side { grid-column: 3; grid-row: 1 / span 2; text-align: left; }
 .item-dialog-fields.has-visual:has(.dialog-visual > :nth-child(2)) { grid-template-rows: auto auto 1fr; }
 .item-dialog-fields > .item-dialog-side:has(.dialog-visual > :nth-child(2)) { grid-row: 1 / span 3; }
+/* the link with a character (components/ObjectLink.tsx): a line of its own between the two rows */
+.dialog-link { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 32px; font-size: 0.9rem; color: var(--text-secondary); }
+.dialog-link .glyph { font-family: var(--font-hanzi); font-weight: 700; }
+.has-visual > .dialog-link { grid-column: 1 / span 2; }
+.item-dialog-fields.has-visual:has(.dialog-link) > .item-dialog-side { grid-row: 1 / span 3; }
+.item-dialog-fields.has-visual:has(.dialog-link):has(.dialog-visual > :nth-child(2)) { grid-template-rows: auto auto auto 1fr; }
+.item-dialog-fields.has-visual:has(.dialog-link) > .item-dialog-side:has(.dialog-visual > :nth-child(2)) { grid-row: 1 / span 4; }
+.item-dialog input[readonly] { background: var(--surface-2); cursor: default; }
 @media (max-width: 759px) {
-  .item-dialog-fields.has-visual, .item-dialog-fields.has-visual:has(.dialog-visual > :nth-child(2)) { grid-template-columns: 80px minmax(0, 1fr); grid-template-rows: none; }
-  .item-dialog-fields > .item-dialog-side, .item-dialog-fields > .item-dialog-side:has(.dialog-visual > :nth-child(2)) { grid-column: 1 / -1; grid-row: auto; }
+  .item-dialog-fields.item-dialog-fields.has-visual.has-visual { grid-template-columns: 80px minmax(0, 1fr); grid-template-rows: none; }
+  .item-dialog-fields.item-dialog-fields.has-visual.has-visual > .item-dialog-side.item-dialog-side { grid-column: 1 / -1; grid-row: auto; }
 }
+/* the character form: Also use as an object, with a link to it once there is one */
+.as-object { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 16px; }
+.as-object .check { flex-direction: row; }
+/* Import and backup: the characters that are also objects */
+.link-list { margin: 12px 0; }
+.link-list .check { display: flex; flex-wrap: wrap; min-height: 40px; }
+.link-list-glyph { font-family: var(--font-hanzi); font-size: 1.25rem; font-weight: 700; }
 .dialog-visual { display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 200px; }
 /* the stroke box, Replay as a small icon button in its bottom-right corner */
 .dialog-visual-box {
@@ -1594,15 +1610,18 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .streak-body { display: flex; flex-direction: column; gap: 8px; min-height: calc(2.6rem + 8px + 1.35rem); }
 .streak-body .tile-line { line-height: 1.5; }
 .start-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-/* Progress: the colours of the mosaic and its legend on an empty track; a 2 px gap in the tile's colour between segments,
+/* Progress: the colours of the mosaic and its legend on an empty track, an outline like New there; a 2 px gap in the tile's colour between segments,
    inside their widths, so these match the counts */
-.state-bar { display: flex; height: 10px; margin-top: 4px; border-radius: var(--r-chip); background: var(--border); overflow: hidden; }
+.state-bar { display: flex; height: 10px; margin-top: 4px; border-radius: var(--r-chip); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 70%, var(--surface)); overflow: hidden; }
 .state-bar > span { flex: none; box-sizing: border-box; }
 .state-bar > span + span { border-left: 2px solid var(--surface); }
 .state-bar > .w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); }
 .state-bar > .w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); }
 .state-bar > .w-mastered { background: var(--accent-fill); }
-.state-counts { display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; }
+.state-counts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-variant-numeric: tabular-nums; }
+/* too narrow for one line: two aligned columns, still from edge to edge */
+.t-progress { container-type: inline-size; }
+@container (max-width: 380px) { .state-counts { display: grid; grid-template-columns: auto auto; } }
 .state-counts > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .state-counts b { font-weight: 600; }
 .week-list { margin: 0; display: flex; flex-direction: column; }

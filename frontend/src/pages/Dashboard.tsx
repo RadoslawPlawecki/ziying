@@ -13,7 +13,7 @@ import { formatDate, formatDayMonth, formatDayRange, formatDayOfMonth, formatDur
 import { useLabels, type Labels } from '../settings'
 import { Presence } from '../components/Presence'
 import { openReview } from '../components/NothingToReview'
-import { PeekPanel, useAudioToggle, type PeekItem } from '../components/Peek'
+import { PeekPanel, useAudioToggle, usePeeked, type PeekItem } from '../components/Peek'
 import Tip from '../components/Tip'
 
 export function startReview(scope: SessionScope | Record<string, string | number | null | undefined>) {
@@ -524,23 +524,23 @@ function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
 }
 
 /** The characters by state: how many are in review, a bar of learning, in review and mastered (the empty track is
- *  the rest), and the labelled counts. Suspended and incomplete characters are named for screen readers only. */
+ *  the rest), and under its whole width the counts of those three and of the new ones. Suspended and incomplete characters are named for screen readers only. */
 export function ProgressBar({ characters }: { characters: WallChar[] }) {
   const n = (st: CharStatus) => characters.filter((c) => c.status === st).length
   const total = characters.length
   const parts = (['learning', 'review', 'mastered'] as const).map((st) => ({ st, label: WALL_STATE[st], n: n(st) }))
+  const legend = [...parts, { st: 'new' as const, label: WALL_STATE.new, n: n('new') }] // last, as the empty track is
   const rest = ([['new', 'new'], ['suspended', 'suspended'], ['attention', 'incomplete']] as const)
     .filter(([st]) => st === 'new' || n(st) > 0).map(([st, label]) => `${formatNumber(n(st))} ${label}`)
   return (
     <>
-      <div className="big-row"><span className="big-number">{formatNumber(n('review'))}</span><span className="muted">in review</span></div>
+      <div className="big-row"><span className="big-number">{formatNumber(n('review'))}</span> <span className="muted">in review</span></div>
       <div className="state-bar" role="img"
            aria-label={`${plural(total, 'character')}: ${[...parts.map((p) => `${formatNumber(p.n)} ${p.label.toLowerCase()}`), ...rest].join(', ')}`}>
         {parts.map((p) => p.n > 0 && <span key={p.st} className={`w-${p.st}`} style={{ width: `${(100 * p.n) / total}%` }} />)}
       </div>
       <p className="state-counts tile-line">
-        {parts.map((p) => <span key={p.st}><span className={`wall-swatch w-${p.st}`} aria-hidden="true" />{p.label} <b>{formatNumber(p.n)}</b></span>)}
-        <span className="muted">of {formatNumber(total)}</span>
+        {legend.map((p) => <span key={p.st}><span className={`wall-swatch w-${p.st}`} aria-hidden="true" />{p.label} <b>{formatNumber(p.n)}</b></span>)}
       </p>
     </>
   )
@@ -604,7 +604,7 @@ export default function DashboardPage() {
   const [err, setErr] = useState('')
   const [range, setRange] = useForecastRange()
   const [byLevel, setByLevel] = useState(false)
-  const [peeked, setPeeked] = useState<PeekItem | null>(null)
+  const [peeked, setPeeked] = usePeeked()
   const audio = useAudioToggle()
   const opener = useRef<HTMLElement | null>(null)
 
@@ -711,7 +711,7 @@ export default function DashboardPage() {
             {shows('streak') && (
               <Tile title="Streak" className="t-streak">
                 <div className="streak-body">
-                  <div className="big-number">{plural(d.streak.current, 'day')}</div>
+                  <div className="big-row"><span className="big-number">{formatNumber(d.streak.current)}</span> <span className="muted">{d.streak.current === 1 ? 'day' : 'days'}</span></div>
                   {d.streak.longest > d.streak.current && <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>}
                 </div>
               </Tile>

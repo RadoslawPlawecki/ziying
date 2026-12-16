@@ -1,7 +1,8 @@
 import Select from '../components/Select'
 import { useEffect, useState } from 'react'
-import { api, peek } from '../api'
-import { formatBytes, formatDateTime } from '../format'
+import { api, peek, type LinkCandidate } from '../api'
+import { formatBytes, formatDateTime, plural, withArticle } from '../format'
+import { showToast } from '../components/Toast'
 import { useLabels } from '../settings'
 
 interface Report {
@@ -79,7 +80,8 @@ export default function ImportPage() {
         . In characters.csv, <code>guest</code> is an initial, <code>place</code> a final, <code>objects</code> a space-separated
         list of glyphs in {L.lc('scene')} order and <code>audio</code> a |-separated list of paths inside your media folder. In
         guests.csv, <code>category</code> is male, female, fictional or custom. spots.csv names the {L.lc('spot')} of each tone
-        (1–5) of a {L.lc('place')}: <code>final, tone, name, notes</code>. words.csv has{' '}
+        (1–5) of a {L.lc('place')}: <code>final, tone, name, notes</code>. In objects.csv, the optional <code>character</code> is
+        the character the {L.lc('object')} also is, with the same glyph. words.csv has{' '}
         <code>word, pinyin, meaning, level, order, notes</code>; pinyin with tone marks or tone numbers (stored with marks).
         {' '}{L.t('words')} whose characters are not in your characters yet are imported with a warning and stay locked.{' '}
         <a href="/api/export/words.csv">Export words.csv</a>
@@ -112,6 +114,8 @@ export default function ImportPage() {
         </section>
       )}
 
+      <ObjectLinks />
+
       <h2 className="section-gap">Export</h2>
       <p className="muted">One JSON file with all content, cards, review history and settings. It doubles as a content import file.</p>
       <div className="button-row"><a className="btn" href="/api/export">Download full export</a></div>
@@ -139,5 +143,56 @@ export default function ImportPage() {
         </>
       )}
     </div>
+  )
+}
+
+/** Objects whose glyph is also a character's, to link by hand: nothing is chosen at first, and only what is chosen
+ *  gets linked. */
+function ObjectLinks() {
+  const L = useLabels()
+  const [found, setFound] = useState<LinkCandidate[] | null>(null)
+  const [chosen, setChosen] = useState<number[]>([])
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true); setErr('')
+    try { await f() } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  const find = async () => { setChosen([]); setFound(await api.get<LinkCandidate[]>('/api/object-links')) }
+  const link = async () => {
+    const { linked } = await api.post<{ linked: number }>('/api/object-links', { object_ids: chosen })
+    showToast({ text: `${plural(linked, L.lc('object'), L.lc('objects'))} linked` })
+    await find()
+  }
+  return (
+    <section aria-labelledby="sec-links">
+      <h2 className="section-gap" id="sec-links">Characters that are also {L.lc('objects')}</h2>
+      <p className="muted">
+        Linking {withArticle(L.lc('object'))} to the character with the same glyph shares the glyph, the recording and the strokes. Each keeps
+        its own name, notes and review cards.
+      </p>
+      <div className="button-row"><button type="button" className="btn" disabled={busy} onClick={() => run(find)}>Find characters that are also {L.lc('objects')}</button></div>
+      {err && <p className="error" role="alert">{err}</p>}
+      {found && found.length === 0 && <p className="muted" role="status">None left to link.</p>}
+      {found && found.length > 0 && (
+        <>
+          <ul className="plain-list link-list">
+            {found.map((c) => (
+              <li key={c.id}>
+                <label className="check">
+                  <input type="checkbox" checked={chosen.includes(c.id)}
+                         onChange={(e) => setChosen((x) => (e.target.checked ? [...x, c.id] : x.filter((i) => i !== c.id)))} />
+                  <span className="link-list-glyph" lang="zh-CN">{c.glyph}</span>
+                  <span>{c.meaning}</span>
+                  <span className="muted">character: {[c.keyword, c.pinyin, `Level ${c.level}`].filter(Boolean).join(', ')}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="button-row"><button type="button" className="btn primary" disabled={busy || chosen.length === 0} onClick={() => run(link)}>
+            {chosen.length ? `Link ${chosen.length} selected` : 'Link selected'}</button></div>
+        </>
+      )}
+    </section>
   )
 }

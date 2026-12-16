@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, peek, type Character, type Word } from '../api'
 import { formatDue, formatNumber, plural } from '../format'
+import { readEntry } from '../entry'
 import { typing } from '../keyboard'
 import { useLabels } from '../settings'
 import { GlyphSlot } from './CardLayout'
@@ -69,6 +70,43 @@ export const statusText = (s: string) => STATUS[s] ?? s
 /** Focus a list row again (after the panel closes). */
 export function focusRow(key: string) {
   ;(document.querySelector(`.glist-row[data-key="${key.replace(/"/g, '\\"')}"]`) as HTMLElement | null)?.focus({ preventScroll: true })
+}
+
+/** The item shown in the page's panel (null: closed). Coming back to the page (Back, or Esc in the editor opened
+ *  from the panel) opens the panel again where it was. */
+const left = new Map<string, PeekItem>() // by history entry
+export function usePeeked() {
+  const [peeked, setPeeked] = useState<PeekItem | null>(() => left.get(readEntry().key) ?? null)
+  useEffect(() => {
+    const { key } = readEntry()
+    if (peeked) left.set(key, peeked)
+    else left.delete(key)
+  }, [peeked])
+  return [peeked, setPeeked] as const
+}
+/** A character was added: panels left open on it as "not added yet" show the character from now on. */
+export function characterAdded(id: number, hanzi: string) {
+  for (const [key, it] of left) if (it.kind === 'missing' && it.hanzi === hanzi) left.set(key, { kind: 'character', id })
+}
+
+/** The panel of a list of characters or words: opened by a click or Enter on a row, it follows the list's focus. */
+export function useListPeek(kind: PeekKind) {
+  const [peeked, setPeeked] = usePeeked()
+  const peekId = peeked?.kind === kind ? peeked.id : null
+  const lastRow = useRef<number | null>(peekId) // the row the focus goes back to when the panel closes
+  const follow = useCallback((id: number) => setPeeked((p) => (p == null ? p : (lastRow.current = id, { kind, id }))), [kind, setPeeked])
+  const openRow = useCallback((id: number) => { lastRow.current = id; setPeeked({ kind, id }) }, [kind, setPeeked])
+  const closePeek = useCallback(() => {
+    const id = lastRow.current
+    setPeeked(null)
+    if (id != null) window.requestAnimationFrame(() => focusRow(`r:${id}`))
+  }, [setPeeked])
+  // reopened on coming back: the focus too, so J/K go on from that row
+  useEffect(() => {
+    const id = lastRow.current
+    if (id != null) window.requestAnimationFrame(() => focusRow(`r:${id}`))
+  }, [])
+  return { peeked, setPeeked, peekId, follow, openRow, closePeek }
 }
 
 export type PeekKind = 'character' | 'word'

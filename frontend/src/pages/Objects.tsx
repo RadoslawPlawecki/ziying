@@ -8,6 +8,7 @@ import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import Icon from '../components/Icon'
 import ItemDialog, { type DialogField } from '../components/ItemDialog'
+import { linkBody, withLink } from '../components/ObjectLink'
 import { LEVEL_AND_NOTES } from '../components/dialogFields'
 import { ITEM_STATUS, itemDue, itemStatus, statusLabel } from '../components/ItemFilters'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
@@ -19,9 +20,9 @@ import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
 import { loadStrokeData, strokeDataUrl } from '../strokes'
 import { Presence } from '../components/Presence'
-import { PeekPanel, type PeekItem } from '../components/Peek'
+import { PeekPanel, usePeeked } from '../components/Peek'
 
-const FILTER_KEYS = ['level', 'status', 'used', 'gif']
+const FILTER_KEYS = ['level', 'status', 'used', 'gif', 'linked']
 const DEFAULTS = { group: 'level', sort: 'level' }
 
 /** The fields of an object, editing and new. */
@@ -38,8 +39,11 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
   const [view, setView] = useListView('/library/objects', params, FILTER_KEYS, DEFAULTS)
   const fold = useFoldState(`objects-${view.group}`)
   const [editing, setEditing] = useState<number | null>(() => Number(params.get('open')) || null)
+  // the address can name another object while the page is open ("Also an object" in the peek panel)
+  const opened = Number(params.get('open')) || null
+  useEffect(() => { if (opened) { setPeeked(null); setEditing(opened) } }, [opened])
   // a character chip in the dialog opens that character's panel here
-  const [peeked, setPeeked] = useState<PeekItem | null>(null)
+  const [peeked, setPeeked] = usePeeked()
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const [noData, setNoData] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState<number | null>(null)
@@ -49,7 +53,8 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
   const created = (x: Obj, closing: boolean) => {
     load()
     // a GIF the same way as characters, when stroke data exists; the object is added even if this fails
-    strokeGifFor(x.glyph).then((blob) => blob && uploadMedia('stroke', { object_id: x.id }, blob, gifName(x.glyph)).then(load)).catch(() => {})
+    // (a linked object already has its character's)
+    if (!x.stroke_gif_path) strokeGifFor(x.glyph).then((blob) => blob && uploadMedia('stroke', { object_id: x.id }, blob, gifName(x.glyph)).then(load)).catch(() => {})
     if (closing) { setView({ q: '', filters: {} }); setFocusKey(`r:${x.id}`) }
   }
   const makeGif = async (o: Obj) => {
@@ -68,6 +73,7 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
     { key: 'status', label: 'Status', values: ITEM_STATUS.map(([k, l]) => [k, l] as [string, string]) },
     { key: 'used', label: 'Used', values: [['used', 'Used by characters'], ['unused', 'Not used yet']] },
     { key: 'gif', label: 'Stroke GIF', values: [['yes', 'Has a GIF'], ['no', 'No GIF yet'], ['na', 'N/A (no stroke data)']] },
+    { key: 'linked', label: 'Linked to a character', values: [['yes', 'Yes'], ['no', 'No']] },
   ], [rows])
   const f = view.filters
   const shown = useMemo(() => (rows ?? []).filter((o) =>
@@ -75,6 +81,7 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
     && levelPasses(f.level, o.level_effective)
     && (!f.status || itemStatus(o) === f.status)
     && (!f.used || (f.used === 'used') === (o.used_by ?? 0) > 0)
+    && (!f.linked || (f.linked === 'yes') === !!o.character)
     && (!f.gif || gifState(o) === f.gif)), [rows, view.q, f, noData]) // eslint-disable-line react-hooks/exhaustive-deps
   const sorted = useMemo(() => {
     const key: Record<string, (o: Obj) => unknown> = {
@@ -138,16 +145,18 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
         <ItemDialog entity="objects" id={o.id} title={`${L.lc('object')} ${o.glyph}`} keyText={o.glyph} suspended={!!o.card_suspended}
           heading={<>Edit {L.lc('object')} <span className="title-glyph" lang="zh-CN">{o.glyph}</span></>}
           usedBy={o.used_by ?? 0} usedHref={`#/library/characters?object_id=${o.id}`} onClose={() => setEditing(null)} onSaved={load}
-          initial={{ glyph: o.glyph, meaning: o.meaning ?? '', level: o.level != null ? String(o.level) : '', notes: o.notes ?? '' }}
-          fields={OBJECT_FIELDS}
+          initial={{ glyph: o.glyph, meaning: o.meaning ?? '', level: o.level != null ? String(o.level) : '', notes: o.notes ?? '', character_id: o.character ? String(o.character.id) : '' }}
+          fields={withLink(OBJECT_FIELDS, o, async () => { await api.put(`/api/content/objects/${o.id}`, { character_id: null }); load() })}
+          extraBody={(v) => (o.character ? {} : linkBody(v))}
+          deleteNote={o.character && <>The character <span lang="zh-CN">{o.character.hanzi}</span> stays as it is.</>}
           visual={(v) => (v.glyph.trim() === o.glyph
             ? <ObjectStrokes o={o} gifState={gifState(o)} busy={busy === o.id} onMakeGif={() => makeGif(o)} />
             : <StrokePreview glyph={v.glyph.trim()} />)}
           onOpenCharacter={(id) => { setEditing(null); setPeeked({ kind: 'character', id }) }} />
       )}</Presence>
       <Presence>{creating && (
-        <CreateDialog<Obj> entity="objects" noun={L.lc('object')} fields={OBJECT_FIELDS} visual={(v) => <StrokePreview glyph={v.glyph.trim()} />}
-          empty={{ glyph: '', meaning: '', level: '', notes: '' }} nameOf={(x) => x.glyph}
+        <CreateDialog<Obj> entity="objects" noun={L.lc('object')} fields={withLink(OBJECT_FIELDS, null)} toBody={linkBody} visual={(v) => <StrokePreview glyph={v.glyph.trim()} />}
+          empty={{ glyph: '', meaning: '', level: '', notes: '', character_id: '' }} nameOf={(x) => x.glyph}
           onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
       )}</Presence>
       {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}

@@ -21,7 +21,8 @@ from pathlib import Path
 # v0.2 databases (6) by migrate_to_v7(), which adds words, and v0.3/v0.4 ones (7) by migrate_to_v8(), which adds
 # the session phases and the typed keyword / pinyin of the review log. v0.5 databases (8) only get their
 # settings migrated to v9: the old default themes count as unset, so they move to the default, Sky after rain.
-SCHEMA_VERSION = 9
+# migrate_to_v10() adds object.character_id, the link between an object and the character it also is.
+SCHEMA_VERSION = 10
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 GUEST_CATEGORIES = ("male", "female", "fictional", "custom")
@@ -130,8 +131,10 @@ CREATE TABLE IF NOT EXISTS object (           -- one per component
   image_path TEXT,
   level INTEGER,
   stroke_gif_path TEXT,
-  missing TEXT
+  missing TEXT,
+  character_id INTEGER REFERENCES character(id) ON DELETE SET NULL  -- linked: the character this object also is
 );
+CREATE UNIQUE INDEX IF NOT EXISTS object_character ON object(character_id);  -- at most one object per character
 
 CREATE TABLE IF NOT EXISTS level (            -- open-ended; rows appear as numbers are used
   number INTEGER PRIMARY KEY,
@@ -309,6 +312,7 @@ def init_db(conn: sqlite3.Connection) -> None:
                 migrate_to_v7(conn)
             if has_content_tables(conn) and version < SCHEMA_VERSION:
                 migrate_to_v8(conn)
+                migrate_to_v10(conn)
             _run_script(conn, SCHEMA)
             backfill(conn)
             from .settings import migrate_appearance
@@ -506,6 +510,13 @@ def migrate_to_v8(conn: sqlite3.Connection) -> None:
     for table, column, definition in V8_COLUMNS:
         if table in tables(conn) and column not in columns(conn, table):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+def migrate_to_v10(conn: sqlite3.Connection) -> None:
+    """v0.6 -> v0.7: objects can be linked to the character they also are. Only the column is added here (its unique
+    index comes from SCHEMA, because ADD COLUMN cannot be UNIQUE). Nothing is linked: that is the user's choice."""
+    if "object" in tables(conn) and "character_id" not in columns(conn, "object"):
+        conn.execute("ALTER TABLE object ADD COLUMN character_id INTEGER REFERENCES character(id) ON DELETE SET NULL")
 
 
 def backfill(conn: sqlite3.Connection) -> None:

@@ -57,6 +57,14 @@ paths:
     Cancel first, then the spacer
   - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener. All of
     this is in `DialogFrame.tsx`, which the global search (`CommandSearch.tsx`) uses too; nothing else sets `aria-modal`
+- Full-page form (a character, a word, a place): `useLeaveForm()` in `frontend/src/components/LeaveForm.tsx` gives the back
+  link with its Esc cap, the "Discard changes?" dialog and the keys
+  - Esc and the back link go back in history, to the page that led here (`frontend/src/entry.ts`), or to the form's own
+    list when nothing did; the link is named after where it leads
+  - Save is Ctrl/Cmd+Enter, Save and add next has Shift too, as in create dialogs; the caps are on the buttons
+    (`.form-save`). Saving goes back to the same place as Esc
+  - fields filled in automatically are not a change of the user's
+  - a control that closes on Esc calls `preventDefault()`, so the page under it stays
 - Select: `frontend/src/components/Select.tsx`, a themed listbox. No native select element (a test checks)
 - Field: `frontend/src/components/Field.tsx`
   - label, control, helper and error are 6 px apart; field groups 16 px apart on pages, fields 12 px apart in dialogs
@@ -68,7 +76,8 @@ paths:
   - 40 px rows; group headers on `surface-2` with the count in a small chip
   - hover is a rounded tint 4 px in from the sides; over 300 rows the list is virtualised
 - Peek panel: `frontend/src/components/Peek.tsx`, 420 px at the right, for characters and words. The list keeps the
-  focus; moving to another row changes only the content
+  focus; moving to another row changes only the content. `usePeeked()` and `useListPeek()` hold its state: going back
+  to a page opens the panel it had open
 - Tooltip with layout: `Tip.tsx`. Popover or menu box: `PopPanel` in `Presence.tsx`. Empty page: `EmptyState.tsx`
 
 ## Layout
@@ -79,6 +88,8 @@ paths:
   list's toolbar, and 14 px between Dashboard tiles
 - Library toolbar order: search, Filter, Display, then New with its `N` key cap inside the button, then the ⋯ menu
 - The result count shows only while a search or filter is on
+- A linked object (also a character): no mark in the list (there is a filter), "Also an object" in the peek
+  panel, and the line of `ObjectLink.tsx` under Glyph in its dialogs. Its glyph is read-only until it is unlinked
 - New opens a dialog with Create and Create and add another. Characters open their full page instead; the full page
   for a word is in the ⋯ menu
 - Dashboard tile: a title, an optional link, an optional ⋯ menu, then the content. No icon beside the title. Rows
@@ -100,6 +111,7 @@ paths:
 - Mosaic states, in the legend and the Progress bar too: new an outline, learning and in review a 40 % tint of
   `warning` and `success`, mastered the full `accent-fill` with `on-accent` hanzi. Every pair stays at least ΔE00 15
   apart (`contrast.test.ts`)
+- A tile's main figure: `.big-row`, a `.big-number` and its unit or state beside it, muted, on one baseline
 - List state (search, filters, grouping, sort, columns) lives in the address through `useListView()`
 
 ## Motion

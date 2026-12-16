@@ -9,25 +9,37 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from . import labels as labels_mod
-from .content import CHARACTER_STATUS_SQL, LEVEL_SQL, answer_payload, card_label, card_level, card_parts, iso, prompt_payload, ready_sql, words_summary
+from .content import CHARACTER_STATUS_SQL, LEVEL_SQL, OBJECT_CHARACTERS_SQL, answer_payload, card_label, card_level, card_parts, iso, prompt_payload, ready_sql, words_summary
 from .db import Tx
 from .scheduler import CardState, Rating, ReviewContext, make_scheduler
 from .settings import get_settings, scheduler_from_settings
 
-KIND_RANK_SQL = ("CASE c.kind WHEN 'guest' THEN 0 WHEN 'place' THEN 1 WHEN 'object' THEN 2 "
-                 "WHEN 'scene_read' THEN 3 WHEN 'scene_write' THEN 4 ELSE 5 END")  # words come last
+NO_POSITION = 1000000  # a character without a lesson position comes after those that have one
+
+# A linked object (one that is also a character) is introduced at whichever comes first: right before the first
+# character that uses it as a component, or right after its own character's scene cards. This is the second case: its
+# own character is on the object's level, and no character of that level that uses it comes earlier or at the same place.
+AFTER_OWN_CHARACTER_SQL = f"""EXISTS (
+  SELECT 1 FROM object o JOIN character own ON own.id = o.character_id
+  WHERE o.id = c.object_id AND own.level = {LEVEL_SQL} AND NOT EXISTS (
+    SELECT 1 FROM character_object co JOIN character ch ON ch.id = co.character_id
+    WHERE co.object_id = o.id AND ch.level = own.level
+      AND COALESCE(ch.lesson_order, {NO_POSITION}) <= COALESCE(own.lesson_order, {NO_POSITION})))"""
+KIND_RANK_SQL = ("CASE c.kind WHEN 'guest' THEN 0 WHEN 'place' THEN 1 "
+                 f"WHEN 'object' THEN CASE WHEN {AFTER_OWN_CHARACTER_SQL} THEN 5 ELSE 2 END "
+                 "WHEN 'scene_read' THEN 3 WHEN 'scene_write' THEN 4 ELSE 6 END")  # words come last
 
 # order of a card within its level: the lesson position of its character, or of the first character of that level
-# that uses the guest / place / object (a character of another level does not count: its position means nothing
-# here); words keep the order they were added in (their cards' ids)
+# that uses the guest / place / object or is linked to the object (a character of another level does not count: its
+# position means nothing here); words keep the order they were added in (their cards' ids)
 ORDER_SQL = f"""
 COALESCE(
   (SELECT ch.lesson_order FROM character ch WHERE ch.id = c.character_id),
   (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.guest_id = c.guest_id AND ch.level = {LEVEL_SQL}),
   (SELECT MIN(ch.lesson_order) FROM character ch WHERE ch.place_id = c.place_id AND ch.level = {LEVEL_SQL}),
-  (SELECT MIN(ch.lesson_order) FROM character ch JOIN character_object co ON co.character_id = ch.id
-     WHERE co.object_id = c.object_id AND ch.level = {LEVEL_SQL}),
-  1000000
+  (SELECT MIN(ch.lesson_order) FROM character ch JOIN object o ON o.id = c.object_id
+     WHERE {OBJECT_CHARACTERS_SQL} AND ch.level = {LEVEL_SQL}),
+  {NO_POSITION}
 )
 """
 
@@ -203,7 +215,8 @@ def next_card(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str,
         ).fetchone()
         if row:
             return row
-    # 3. new cards in lesson order: level, lesson position, guest -> place -> object -> read -> write -> word;
+    # 3. new cards in lesson order: level, lesson position, guest -> place -> object -> read -> write -> word
+    #    (a linked object may come after its own character's cards, see KIND_RANK_SQL);
     #    only from the groups (words / other cards) whose daily limit is not used up
     if mode in ("due", "new") and counts["new"] > 0:
         left = new_left(conn, where, args, settings, now)

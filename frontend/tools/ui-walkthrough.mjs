@@ -375,6 +375,7 @@ async function levels(browser) {
 async function characters(browser) {
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
   await go(page, '#/library/characters?group=none')
+  await page.waitForSelector('.glist-row') // on a busy machine the previous page is still shown here
   await page.locator('h1').click()
   await page.keyboard.press('j')
   const first = await page.evaluate(() => document.activeElement?.dataset.key)
@@ -1072,6 +1073,7 @@ async function round6(browser) {
   await pause(500)
 
   await go(page, '#/library/characters?group=none')
+  await page.waitForSelector('.glist-row') // on a busy machine the previous page is still shown here
   await page.locator('h1').click()
   await page.keyboard.press('j')
   await page.keyboard.press('Enter')
@@ -1817,8 +1819,10 @@ async function v062(browser) {
       await page.getByRole('button', { name: 'Discard' }).click()
       await page.waitForSelector('.modal', { state: 'detached' })
       if (lib === 'places') continue // a place is edited on its own page
-      // editing: one with no notes
-      await page.locator('.glist-row').first().click()
+      // editing: one with no notes (an object that is not also a character: those get a line offering the link)
+      const hanzi = lib === 'objects' ? (await get('/api/content/characters')).map((c) => c.hanzi) : []
+      const glyphs = lib === 'objects' ? await page.locator('.glist-row .cell-hanzi').allTextContents() : []
+      await page.locator('.glist-row').nth(Math.max(0, glyphs.findIndex((g) => !hanzi.includes(g)))).click()
       await page.waitForSelector('.modal .used-section, .modal .item-dialog')
       await pause(300)
       await page.locator('.modal .field-notes textarea').fill('')
@@ -2036,13 +2040,284 @@ async function filters(browser) {
   await context.close()
 }
 
+// ------------------------------------------------------------------ a character that is also an object
+/** Three ways to link: the character form's checkbox, the suggestion in New object, and Import and backup. Then the
+ *  link's places: the chip and the filter, the peek panel, unlinking, and deleting with a choice. Everything it adds is
+ *  deleted at the end. */
+async function linkedObjects(browser) {
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+  const shot = (name) => page.screenshot({ path: join(out, `linked-${name}.png`) })
+  const objects = async () => call('GET', '/api/content/objects')
+  const some = (await call('GET', '/api/content/characters'))[0]
+  const model = await call('GET', `/api/content/characters/${some.id}`)
+  const base = { pinyin: model.pinyin, tone: model.tone, level: 1, guest_id: model.guest.id, place_id: model.place.id, object_ids: model.objects.map((o) => o.id) }
+  const made = []
+  for (const [hanzi, keyword] of [['申', 'state'], ['曰', 'say']]) made.push(await call('POST', '/api/content/characters', { ...base, hanzi, keyword }))
+
+  // 1. Also use as an object, in the form of a character
+  await go(page, '/#/characters/new')
+  await page.locator('.hanzi-input').fill('由')
+  await page.waitForTimeout(700)
+  const field = (label) => page.locator('.field', { has: page.locator('.field-label', { hasText: new RegExp(`^${label}`) }) })
+  await field('Keyword').locator('input').fill('cause')
+  await field('Level').locator('input').first().fill('1')
+  await field('Pinyin').locator('input').fill(model.pinyin)
+  await page.waitForTimeout(700)
+  for (const [label, key] of [['Guest', model.guest.initial], ['Place', model.place.final], ['Objects', model.objects[0].glyph]]) {
+    const input = field(label).locator('input').first()
+    if (!(await input.count())) continue // suggested from the pinyin already
+    await input.fill(key)
+    await page.waitForTimeout(400)
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(200)
+  }
+  const box = page.locator('.as-object input')
+  await box.focus()
+  await page.keyboard.press('Space')
+  const prefilled = await field('Object name').locator('input').inputValue()
+  await field('Object name').locator('input').fill('Reason')
+  await page.waitForTimeout(200)
+  await page.locator('.as-object').scrollIntoViewIfNeeded()
+  await shot('form')
+  await page.keyboard.press('Control+s')
+  await page.waitForTimeout(1200)
+  const you = (await objects()).find((o) => o.glyph === '由')
+  if (you?.character) made.push(you.character)
+  await go(page, '/#/library/objects?q=由')
+  const row = await page.evaluate(() => [...document.querySelectorAll('.glist-row .cell-main')].map((c) => c.textContent))
+  await shot('list')
+  step('a character with "Also use as an object": the name starts as the keyword; the object is in Objects, with its name alone, and has a new card of its own',
+    prefilled === 'cause' && you?.meaning === 'Reason' && you.card_state === 'new' && you.level_effective === 1 && row.join() === 'Reason',
+    JSON.stringify({ prefilled, you: you && [you.meaning, you.card_state, you.level_effective], row }))
+
+  // 2. the suggestion in New object, with the keyboard
+  await go(page, '/#/library/objects')
+  await page.keyboard.press('n')
+  await page.waitForSelector('.create-dialog')
+  await page.keyboard.type('申')
+  await page.waitForSelector('.dialog-link button')
+  const offer = await page.locator('.dialog-link').innerText()
+  await shot('suggestion')
+  await page.locator('.dialog-link button').focus()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  const after = await page.evaluate(() => ({
+    readOnly: document.querySelector('.create-dialog input.glyph').readOnly, name: document.querySelector('.field-meaning input').value,
+    focus: document.activeElement === document.querySelector('.field-meaning input'), line: document.querySelector('.dialog-link').innerText,
+  }))
+  await shot('linked-new')
+  await page.keyboard.press('Control+Enter')
+  await page.waitForTimeout(900)
+  const shen = (await objects()).find((o) => o.glyph === '申')
+  step('New object: the glyph of a character offers "Link to it"; linking fills the empty name with the keyword, locks the glyph and moves the focus to the name',
+    /申 is also a character \(state\)/.test(offer) && after.readOnly && after.name === 'state' && after.focus && /From character\s*申/.test(after.line) && shen?.character?.hanzi === '申',
+    JSON.stringify({ offer, after, linked: shen?.character?.hanzi }))
+
+  // 3. Import and backup: nothing chosen at first, only the chosen one gets linked
+  for (const c of ['曰', some.hanzi]) if (!(await objects()).some((o) => o.glyph === c)) await call('POST', '/api/content/objects', { glyph: c, meaning: `Object ${c}` })
+  await go(page, '/#/import')
+  await page.getByRole('button', { name: /^Find characters that are also/ }).click()
+  await page.waitForSelector('.link-list')
+  const list = await page.evaluate(() => ({ n: document.querySelectorAll('.link-list li').length, on: document.querySelectorAll('.link-list input:checked').length, off: [...document.querySelectorAll('button')].find((b) => b.textContent === 'Link selected')?.disabled }))
+  await page.locator('.link-list li', { hasText: 'say' }).locator('input').check()
+  await shot('find')
+  await page.getByRole('button', { name: 'Link 1 selected' }).click()
+  await page.waitForTimeout(700)
+  const left = await page.locator('.link-list li').count()
+  const now = await objects()
+  step('Find characters that are also objects: every box starts empty, and only the chosen object is linked',
+    list.n >= 2 && list.on === 0 && list.off === true && left === list.n - 1 && now.find((o) => o.glyph === '曰')?.character && !now.find((o) => o.glyph === some.hanzi)?.character,
+    JSON.stringify({ list, left }))
+
+  // 4. the filter, the peek panel, the link in the edit dialog, unlinking
+  await go(page, '/#/library/objects?linked=yes')
+  const filtered = await page.locator('.glist-row').count()
+  await go(page, '/#/library/characters?q=由')
+  await page.keyboard.press('j')
+  await page.locator('.cell-hanzi').first().click()
+  await page.waitForSelector('.memory-grid a')
+  const peekRow = await page.evaluate(() => { const a = document.querySelector('.memory-grid a'); return [a.closest('dd').previousElementSibling.textContent, a.textContent] })
+  await shot('peek')
+  await page.locator('.memory-grid a').click()
+  await page.waitForSelector('.item-dialog')
+  await page.waitForTimeout(700)
+  const dialog = await page.evaluate(() => ({ readOnly: document.querySelector('.item-dialog input.glyph').readOnly, href: document.querySelector('.dialog-link a')?.getAttribute('href') }))
+  await shot('edit')
+  await page.getByRole('button', { name: 'Unlink from character' }).click()
+  await page.waitForTimeout(200)
+  const asks = await page.locator('.dialog-link').innerText()
+  const still = (await objects()).find((o) => o.glyph === '由').character?.hanzi
+  await shot('unlink')
+  await page.locator('.dialog-link .danger').click()
+  await page.waitForTimeout(900)
+  const free = (await objects()).find((o) => o.glyph === '由')
+  const typed = await page.evaluate(() => document.querySelector('.item-dialog input.glyph').readOnly)
+  await page.keyboard.press('Escape')
+  step('the link shows in the filter, as "Also an object" in the peek panel and as "From character" in the dialog; Unlink asks first, then frees the glyph and keeps the card',
+    filtered === 3 && peekRow[0] === 'Also an object' && peekRow[1] === 'Reason' && dialog.readOnly && dialog.href === `#/characters/${you.character.id}`
+    && /Unlink from the character/.test(asks) && still === '由' && free.character === null && free.card_id === you.card_id && !typed,
+    JSON.stringify({ filtered, peekRow, dialog, asks, still, freed: free.character === null, typed }))
+
+  // 5. deleting a linked character: the object goes too, or stays
+  for (const [hanzi, choice, kept] of [['申', 'Delete both', false], ['曰', 'Keep object', true]]) {
+    await go(page, `/#/characters/${made.find((c) => c.hanzi === hanzi).id}`)
+    await page.waitForSelector('.as-object input:checked')
+    await page.locator('.more-menu button').first().click()
+    await page.locator('.menu-item.danger').click()
+    await page.waitForTimeout(300)
+    await page.keyboard.type(hanzi)
+    await page.waitForTimeout(150)
+    if (!kept) await shot('delete')
+    const asked = await page.locator('.modal-body').innerText()
+    await page.getByRole('button', { name: choice, exact: true }).click()
+    await page.waitForTimeout(900)
+    const o = (await objects()).find((x) => x.glyph === hanzi)
+    const gone = !(await call('GET', '/api/content/characters')).some((c) => c.hanzi === hanzi)
+    step(`deleting the linked character ${hanzi} asks about its object; ${choice} ${kept ? 'keeps it, unlinked' : 'deletes it too'}`,
+      /Also delete the object/.test(asked) && gone && (kept ? !!o && o.character === null : !o), JSON.stringify({ gone, object: o ? o.character : 'deleted' }))
+  }
+  await call('DELETE', `/api/content/characters/${you.character.id}`)
+  for (const g of ['由', '曰', some.hanzi]) {
+    const o = (await objects()).find((x) => x.glyph === g)
+    if (o && o.used_by === 0) await call('DELETE', `/api/content/objects/${o.id}`)
+  }
+  await context.close()
+}
+
+// ------------------------------------------------------------------ leaving a form page (Esc) and saving it from the keyboard
+async function formPages(browser) {
+  const { context, page } = await newPage(browser, { width: 1440, height: 560 })
+  const hash = () => page.evaluate(() => location.hash)
+  const list = '#/library/characters?group=none&sort=pinyin'
+  const field = (label) => page.locator('.field', { has: page.locator('.field-label', { hasText: new RegExp(`^${label}`) }) })
+  const esc = async () => { await page.keyboard.press('Escape'); await pause(500) }
+  const asks = () => page.locator('.modal:not(.is-leaving)', { hasText: 'Discard changes?' }).count()
+  const scrolled = () => page.evaluate(() => Math.round(scrollY))
+
+  // 1. untouched: straight back to the list, its filters and scroll position
+  await go(page, list)
+  await page.waitForSelector('.glist-row')
+  await page.evaluate(() => window.scrollTo(0, 180))
+  await pause(100)
+  const was = await scrolled()
+  const open = async (to) => { await page.evaluate((h) => { location.hash = h }, to); await page.waitForSelector('.edit-head, .page-band'); await pause(500) }
+  await open('#/characters/new')
+  const link = await page.locator('.back-link').innerText()
+  await esc()
+  const back = { hash: await hash(), y: await scrolled(), link: link.replace(/\s+/g, ' ') }
+  step('Esc on an untouched New character page returns to the list, with its filters and scroll position; the back link shows Esc',
+    back.hash === list && was > 0 && back.y === was && back.link === 'Characters Esc', JSON.stringify({ was, ...back }))
+
+  // 2. after typing in Keyword: the question, focus on Keep editing; Esc keeps, Discard leaves
+  await open('#/characters/new')
+  await field('Keyword').locator('input').fill('earth')
+  await esc()
+  const asked = { asks: await asks(), focus: await page.evaluate(() => document.activeElement?.textContent), hash: await hash() }
+  await page.screenshot({ path: join(out, 'form-discard.png') })
+  await esc()
+  const kept = { asks: await asks(), value: await field('Keyword').locator('input').inputValue(), focus: await page.evaluate(() => document.activeElement?.value), hash: await hash() }
+  await esc()
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await pause(500)
+  step('after typing in Keyword, Esc asks "Discard changes?" (focus on Keep editing); Esc keeps editing, Discard leaves',
+    asked.asks === 1 && asked.focus === 'Keep editing' && asked.hash === '#/characters/new' && kept.asks === 0 && kept.value === 'earth' && kept.focus === 'earth' &&
+      kept.hash === '#/characters/new' && await hash() === list, JSON.stringify({ asked, kept, after: await hash() }))
+
+  // 3. an open control takes its own Esc: the Tone select, a picker's list, the ⋯ menu
+  const some = (await get('/api/content/characters'))[0]
+  await go(page, list)
+  await open(`#/characters/${some.id}`)
+  const own = {}
+  await field('Tone').locator('.select-btn').click()
+  const opened = await page.locator('.select-pop').count()
+  await esc()
+  own.tone = opened === 1 && await page.locator('.select-pop').count() === 0 && await asks() === 0 && await hash() === `#/characters/${some.id}`
+  await field('Guest').locator('.picked').click()
+  await page.waitForSelector('.combo-list')
+  await esc()
+  own.guest = await page.locator('.combo-list').count() === 0 && await hash() === `#/characters/${some.id}`
+  await page.getByRole('button', { name: /^More actions for/ }).click()
+  await page.waitForSelector('.menu-pop')
+  await esc()
+  own.menu = await page.locator('.menu-pop').count() === 0 && await hash() === `#/characters/${some.id}`
+  await esc()
+  own.then = await hash() === list
+  step('Esc with the Tone select, a picker\'s list or the ⋯ menu open only closes that; the next Esc leaves', Object.values(own).every(Boolean), JSON.stringify(own))
+
+  // 4. from the peek panel: back to the panel, the focus on its row
+  await page.locator('.glist-row').nth(3).click()
+  await page.waitForSelector('aside.peek')
+  await pause(300)
+  const panel = () => page.evaluate(() => ({ name: document.querySelector('aside.peek')?.getAttribute('aria-label'), row: document.activeElement?.dataset?.key, y: Math.round(scrollY) }))
+  const before = await panel()
+  await page.keyboard.press('e')
+  await page.waitForSelector('.edit-head')
+  await pause(500)
+  await esc()
+  const after = await panel()
+  await page.keyboard.press('j')
+  await pause(300)
+  const next = await panel()
+  step('Edit from the peek panel, then Esc: the panel is open again on the same row, and J goes on from there',
+    !!before.name && JSON.stringify(before) === JSON.stringify(after) && next.row !== after.row && next.name !== after.name, JSON.stringify({ before, after, next }))
+
+  // 5. Ctrl+Enter saves and goes back; the caps are on the buttons of every form page
+  await open(`#/characters/${some.id}`)
+  const caps = await page.locator('.form-save .btn kbd').allInnerTexts()
+  const order = field('Notes').locator('textarea')
+  const notes = await order.inputValue()
+  await order.fill('Saved with the keyboard')
+  await page.keyboard.press('Control+Enter')
+  await page.waitForFunction((h) => location.hash === h, list, { timeout: 5000 }).catch(() => {})
+  const saved = (await get(`/api/content/characters/${some.id}`)).notes
+  const at = await hash()
+  await open(`#/characters/${some.id}`)
+  await field('Notes').locator('textarea').fill(notes)
+  await page.keyboard.press('Control+Enter')
+  await pause(700)
+  step('Ctrl+Enter saves a character and returns to the list; Save and Save and add next show their keys',
+    caps.join() === 'Ctrl+Enter,Ctrl+Shift+Enter' && saved === 'Saved with the keyboard' && at === list, JSON.stringify({ caps, saved, at }))
+
+  // 6. the other form pages: a word, and the spots of a place
+  const others = {}
+  const word = (await get('/api/content/words'))[0]
+  await go(page, '#/library/words?group=none')
+  await open(`#/words/${word.id}`)
+  await field('Meaning').locator('input').fill('changed')
+  await esc()
+  others.wordAsks = await asks() === 1
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await pause(500)
+  others.wordBack = await hash() === '#/library/words?group=none'
+  const place = (await get('/api/content/places'))[0]
+  await go(page, '#/library/places')
+  await open(`#/places/${place.id}`)
+  await page.getByRole('button', { name: 'Edit spots' }).click()
+  await page.locator('input.spot-name').first().fill('Changed')
+  others.placeCap = await page.locator('.form-save .btn kbd').allInnerTexts().then((t) => t.join()) === 'Ctrl+Enter'
+  await esc()
+  others.placeAsks = await asks() === 1
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await pause(300)
+  others.placeStays = await hash() === `#/places/${place.id}` && await page.locator('input.spot-name').count() === 0
+  await esc()
+  others.placeBack = await hash() === '#/library/places'
+  step('a word\'s page and a place\'s page work the same; in a place, Esc first ends editing its spots', Object.values(others).every(Boolean), JSON.stringify(others))
+  await context.close()
+}
+
 const browser = await chromium.launch()
 let files = []
 try {
   await setup(browser)
-  const only = process.env.WALK_ONLY // filters or v062 (with the review answer): setup and those checks only
-  if (only === 'v062') { await v062(browser); await round5(browser) } else await filters(browser)
+  const only = process.env.WALK_ONLY // filters, linked, forms or v062 (with the review answer): setup and those checks only
+  if (only === 'v062') { await v062(browser); await round5(browser) }
+  else if (only === 'linked') await linkedObjects(browser)
+  else if (only === 'forms') await formPages(browser)
+  else await filters(browser)
   if (!only) {
+    await linkedObjects(browser)
+    await formPages(browser)
     await sidebarFold(browser)
     await round6(browser)
     await foldRealtime(browser)

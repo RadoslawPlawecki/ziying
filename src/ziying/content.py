@@ -259,15 +259,25 @@ def ready_sql(settings: dict[str, Any] | None) -> str:
 
 READY_SQL = ready_sql(None)  # with the default unlock rule
 
+# The characters (alias ch) that give an object (alias o) its level and its place in the queue: those that use it
+# as a component, and the one it is linked to.
+def object_characters_sql(o: str = "o") -> str:
+    return f"(ch.id = {o}.character_id OR ch.id IN (SELECT co.character_id FROM character_object co WHERE co.object_id = {o}.id))"
+
+
+OBJECT_CHARACTERS_SQL = object_characters_sql()
+# The stroke GIF of an object (alias o): the linked character's, else its own.
+OBJECT_GIF_SQL = "COALESCE((SELECT lc.stroke_gif_path FROM character lc WHERE lc.id = o.character_id), o.stroke_gif_path)"
+
 # Level of the item behind card c: its own level, or (guest/place/object without one) the lowest
-# level of a character that uses it.
-LEVEL_SQL = """
+# level of a character that uses it; for a linked object, its own character counts too.
+LEVEL_SQL = f"""
 COALESCE(
   (SELECT ch.level FROM character ch WHERE ch.id = c.character_id),
   (SELECT COALESCE(g.level, (SELECT MIN(ch.level) FROM character ch WHERE ch.guest_id = g.id)) FROM guest g WHERE g.id = c.guest_id),
   (SELECT COALESCE(p.level, (SELECT MIN(ch.level) FROM character ch WHERE ch.place_id = p.id)) FROM place p WHERE p.id = c.place_id),
-  (SELECT COALESCE(o.level, (SELECT MIN(ch.level) FROM character ch JOIN character_object co ON co.character_id = ch.id
-     WHERE co.object_id = o.id)) FROM object o WHERE o.id = c.object_id),
+  (SELECT COALESCE(o.level, (SELECT MIN(ch.level) FROM character ch WHERE {OBJECT_CHARACTERS_SQL}))
+     FROM object o WHERE o.id = c.object_id),
   (SELECT w.level FROM word w WHERE w.id = c.word_id)
 )
 """
@@ -469,7 +479,38 @@ def object_row(conn: sqlite3.Connection, object_id: int) -> dict[str, Any] | Non
         return None
     out = dict(r)
     out["missing"] = json.loads(r["missing"]) if r["missing"] else []
+    out.update(linked_character(conn, r))
     return out
+
+
+def linked_character(conn: sqlite3.Connection, obj: sqlite3.Row) -> dict[str, Any]:
+    """What an object takes from the character it is linked to: who it is, its recording and its stroke GIF."""
+    ch = conn.execute(
+        "SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.level, ch.stroke_gif_path, "
+        "(SELECT a.path FROM audio a WHERE a.character_id = ch.id ORDER BY a.id LIMIT 1) AS audio FROM character ch WHERE ch.id = ?",
+        (obj["character_id"],)).fetchone() if obj["character_id"] else None
+    if ch is None:
+        return {"character": None}
+    return {"character": {**{k: ch[k] for k in ("id", "hanzi", "keyword", "pinyin", "level")}, "audio_url": media_url(ch["audio"])},
+            "stroke_gif_path": ch["stroke_gif_path"] or obj["stroke_gif_path"]}
+
+
+def glyph_matches(conn: sqlite3.Connection, glyph: str) -> dict[str, Any]:
+    """The character and the object with this glyph, or None for each (the forms suggest a link from it)."""
+    g = (glyph or "").strip()
+    ch = conn.execute(
+        "SELECT ch.id, ch.hanzi, ch.keyword, (SELECT a.path FROM audio a WHERE a.character_id = ch.id ORDER BY a.id LIMIT 1) AS audio "
+        "FROM character ch WHERE ch.hanzi = ?", (g,)).fetchone()
+    o = conn.execute("SELECT id, glyph, meaning, character_id FROM object WHERE glyph = ?", (g,)).fetchone()
+    found = {"id": ch["id"], "hanzi": ch["hanzi"], "keyword": ch["keyword"], "audio_url": media_url(ch["audio"])} if ch else None
+    return {"character": found, "object": dict(o) if o else None}
+
+
+def link_candidates(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Objects that are not linked although a character has the same glyph. Nothing is ever linked by itself."""
+    return [dict(r) for r in conn.execute(
+        "SELECT o.id, o.glyph, o.meaning, ch.id AS character_id, ch.keyword, ch.pinyin, ch.level FROM object o "
+        "JOIN character ch ON ch.hanzi = o.glyph WHERE o.character_id IS NULL ORDER BY ch.level, ch.lesson_order, ch.id")]
 
 
 def character_spot(conn: sqlite3.Connection, place_id: int | None, tone: int | None) -> dict[str, Any] | None:
@@ -516,11 +557,12 @@ def character_full(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | N
     out["objects"] = [
         dict(r)
         for r in conn.execute(
-            "SELECT o.id, o.glyph, o.meaning, o.stroke_gif_path FROM object o JOIN character_object co ON co.object_id = o.id "
+            f"SELECT o.id, o.glyph, o.meaning, {OBJECT_GIF_SQL} AS stroke_gif_path FROM object o JOIN character_object co ON co.object_id = o.id "
             "WHERE co.character_id = ? ORDER BY co.position",
             (char_id,),
         )
     ]
+    out["linked_object"] = linked_object(conn, char_id)
     out["audio"] = [
         {**dict(r), "url": media_url(r["path"])}
         for r in conn.execute("SELECT id, path, label, source FROM audio WHERE character_id = ? ORDER BY id", (char_id,))
@@ -554,6 +596,14 @@ def character_full(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | N
     out["missing"] = json.loads(ch["missing"]) if ch["missing"] else []
     out["problems"] = [m for _, m in character_problems(conn, dict(ch))]
     return out
+
+
+def linked_object(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | None:
+    """The object a character also is, with the number of other characters that use it as a component."""
+    r = conn.execute(
+        "SELECT o.id, o.glyph, o.meaning, (SELECT COUNT(*) FROM character_object co WHERE co.object_id = o.id "
+        "AND co.character_id <> o.character_id) AS used_by_others FROM object o WHERE o.character_id = ?", (char_id,)).fetchone()
+    return dict(r) if r else None
 
 
 def card_level(conn: sqlite3.Connection, card_id: int) -> int | None:
@@ -636,6 +686,73 @@ def set_character_objects(conn, char_id: int, object_ids: list[int]) -> None:
             )
 
 
+def link_object(conn, object_id: int, char_id: int) -> None:
+    """Link an object to the character it also is: one to one, and only when their glyphs are the same. The character's
+    glyph, recording and stroke GIF are shared from then on (if only the object had a GIF, the character gets it); the
+    name, the notes and the card stay the object's own. The card's scheduling is not touched."""
+    o = conn.execute("SELECT * FROM object WHERE id = ?", (object_id,)).fetchone()
+    ch = conn.execute("SELECT * FROM character WHERE id = ?", (char_id,)).fetchone()
+    if o is None:
+        raise ValueError(f"No object {object_id}")
+    if ch is None:
+        raise ValueError(f"No character {char_id}")
+    if o["glyph"] != ch["hanzi"]:
+        raise FieldError(f"{o['glyph']} cannot be linked to {ch['hanzi']}: the glyphs differ", "glyph")
+    if o["character_id"] == char_id:
+        return
+    with db.Tx(conn):
+        conn.execute("UPDATE object SET character_id = ? WHERE id = ?", (char_id, object_id))
+        if o["stroke_gif_path"] and not ch["stroke_gif_path"]:
+            conn.execute("UPDATE character SET stroke_gif_path = ? WHERE id = ?", (o["stroke_gif_path"], char_id))
+
+
+def unlink_object(conn, object_id: int) -> None:
+    """The object stays with its glyph, its card and the stroke GIF. The recording stays with the character: it belongs
+    to a pronunciation, not to a glyph."""
+    conn.execute(f"UPDATE object AS o SET stroke_gif_path = {OBJECT_GIF_SQL}, character_id = NULL WHERE id = ?", (object_id,))
+
+
+def link_objects(conn, object_ids: list[int]) -> int:
+    """Link the chosen objects to the characters with the same glyph: all of them or, if one has none, none."""
+    with db.Tx(conn):
+        for oid in object_ids:
+            r = conn.execute("SELECT o.glyph, ch.id FROM object o LEFT JOIN character ch ON ch.hanzi = o.glyph WHERE o.id = ?",
+                             (oid,)).fetchone()
+            if r is None or r["id"] is None:
+                raise ValueError(f"No character has the glyph of the object {r['glyph'] if r else oid}")
+            link_object(conn, oid, r["id"])
+    return len(object_ids)
+
+
+def save_linked_object(conn, char_id: int, name: Any = None) -> int:
+    """'Also use as an object' of the character form: the linked object is created or, when an object with this glyph
+    exists, linked. `name` sets its name; without one it keeps its own, and a new object takes the keyword."""
+    ch = conn.execute("SELECT hanzi, keyword FROM character WHERE id = ?", (char_id,)).fetchone()
+    name = None if blank(name) else str(name).strip()
+    with db.Tx(conn):
+        o = conn.execute("SELECT id, meaning FROM object WHERE glyph = ?", (ch["hanzi"],)).fetchone()
+        if o is None:
+            oid = conn.execute("INSERT INTO object(glyph, meaning) VALUES (?, ?)", (ch["hanzi"], name or ch["keyword"])).lastrowid
+        else:
+            oid = o["id"]
+            conn.execute("UPDATE object SET meaning = ? WHERE id = ?", (name or o["meaning"] or ch["keyword"], oid))
+        link_object(conn, oid, char_id)
+    return oid
+
+
+def delete_character(conn, char_id: int, with_object: bool = False) -> None:
+    """Delete a character with its cards and their log. Its linked object is unlinked and stays, unless `with_object`."""
+    with db.Tx(conn):
+        linked = linked_object(conn, char_id)
+        if linked:
+            if with_object and linked["used_by_others"]:
+                raise ValueError(f"{linked['used_by_others']} other character(s) use the object {linked['glyph']}; keep it or change them first")
+            unlink_object(conn, linked["id"])
+        conn.execute("DELETE FROM character WHERE id = ?", (char_id,))
+        if linked and with_object:
+            delete_item(conn, "objects", linked["id"])
+
+
 CHAR_FIELDS = ("keyword", "pinyin", "tone", "reading", "level", "lesson_order", "scene", "notes", "sketch_path",
                "stroke_gif_path", "source_url")
 
@@ -647,6 +764,7 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
     `place` and `objects` (initial, final, glyphs) are also accepted, but only for items that exist.
     Audio: `audio_auto` = a syllable ('tu3') attaches its recording (null removes the attached one);
     `audio_remove` = true removes every clip.
+    Object: `as_object` = true makes the character an object too, named `object_name` (see save_linked_object).
     """
     with db.Tx(conn):
         before = conn.execute("SELECT pinyin, tone FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
@@ -659,7 +777,13 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
                 "INSERT INTO character(hanzi, level) VALUES (?, ?)", (str(data["hanzi"]).strip(), int(data["level"]))
             ).lastrowid
         elif "hanzi" in data and not blank(data["hanzi"]):
-            conn.execute("UPDATE character SET hanzi = ? WHERE id = ?", (str(data["hanzi"]).strip(), char_id))
+            hanzi = str(data["hanzi"]).strip()
+            conn.execute("UPDATE character SET hanzi = ? WHERE id = ?", (hanzi, char_id))
+            # the glyph of a linked object is its character's
+            if conn.execute("SELECT 1 FROM object WHERE glyph = ? AND character_id IS NOT ?", (hanzi, char_id)).fetchone() \
+                    and linked_object(conn, char_id):
+                raise FieldError(f"The linked object cannot become {hanzi}: an object {hanzi} already exists. Unlink it first", "hanzi")
+            conn.execute("UPDATE object SET glyph = ? WHERE character_id = ?", (hanzi, char_id))
         sets = {k: data[k] for k in CHAR_FIELDS if k in data}
         if "tone" in sets:
             sets["tone"] = normalize_tone(sets["tone"])
@@ -707,6 +831,8 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
             # pinyin or tone changed by hand: the attached recording follows it
             if conn.execute("SELECT 1 FROM audio WHERE character_id = ? AND source = 'auto'", (char_id,)).fetchone():
                 attach_recording(conn, char_id, f"{split_tone(row['pinyin'])[0]}{row['tone']}")
+        if data.get("as_object"):
+            save_linked_object(conn, char_id, data.get("object_name"))
         sync_cards(conn)
     return char_id
 
@@ -743,7 +869,8 @@ SIMPLE = {
 
 
 def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = None) -> int:
-    """Create or update a guest, place or object; refuses an incomplete result."""
+    """Create or update a guest, place or object; refuses an incomplete result. For an object, `character_id` links it
+    (an empty name takes the keyword) and, on an existing one, null unlinks it."""
     table, key, cols, check = SIMPLE[entity]
     vals = {k: data[k] for k in cols if k in data}
     for k, v in list(vals.items()):
@@ -753,7 +880,18 @@ def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = N
         vals["level"] = int(vals["level"])
     if "category" in vals:
         vals["category"] = normalize_category(vals["category"])
+    link = data.get("character_id") if entity == "objects" else None
     with db.Tx(conn):
+        if link is not None and blank(vals.get("meaning")) and (item_id is None or "meaning" in vals):
+            ch = conn.execute("SELECT keyword FROM character WHERE id = ?", (int(link),)).fetchone()
+            vals["meaning"] = ch["keyword"] if ch else None
+        if entity == "objects" and item_id is not None and link is None:
+            now_linked = conn.execute("SELECT glyph, character_id FROM object WHERE id = ?", (item_id,)).fetchone()
+            if now_linked and now_linked["character_id"]:
+                if "character_id" in data:
+                    unlink_object(conn, item_id)
+                elif vals.get("glyph", now_linked["glyph"]) != now_linked["glyph"]:
+                    raise FieldError("The glyph comes from the linked character. Unlink the object to change it", "glyph")
         if item_id is None:
             if blank(vals.get(key)):
                 raise Incomplete(entity[:-1], [(key, f"{key} is missing")])
@@ -772,6 +910,8 @@ def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = N
         if entity == "places" and "spots" in data:
             for s in data["spots"] or []:
                 save_spot(conn, item_id, int(s.get("tone")), s)
+        if link is not None:
+            link_object(conn, item_id, int(link))
         sync_cards(conn)
     return item_id
 

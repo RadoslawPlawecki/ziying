@@ -15,7 +15,7 @@ import { compare, matches, useFoldState, useListView } from '../listState'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
 import { awaitingG, typing } from '../keyboard'
-import { AudioButton, focusRow, PeekPanel, useAudioToggle, type PeekItem } from '../components/Peek'
+import { AudioButton, PeekPanel, useAudioToggle, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
 
 export const STATUS: [CharacterRow['status'], string][] = [
@@ -126,15 +126,13 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
   ].filter(Boolean) as Column[]
 
   // the peek panel follows the list's focus; P plays the focused row's audio
-  const [peeked, setPeeked] = useState<PeekItem | null>(null)
-  const lastRow = useRef<number | null>(null) // the row the focus goes back to when the panel closes
+  const { peeked, setPeeked, peekId, follow, openRow, closePeek } = useListPeek('character')
   const activeRow = useRef<CharacterRow | null>(null)
   const audio = useAudioToggle()
   const onActive = useCallback((r: CharacterRow | null) => {
     activeRow.current = r
-    if (r) setPeeked((p) => (p == null ? p : (lastRow.current = r.id, { kind: 'character', id: r.id })))
-  }, [])
-  const openRow = useCallback((id: number) => { lastRow.current = id; setPeeked({ kind: 'character', id }) }, [])
+    if (r) follow(r.id)
+  }, [follow])
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e) || awaitingG()) return
@@ -144,12 +142,6 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
   }, [audio])
-  const closePeek = useCallback(() => {
-    const id = lastRow.current
-    setPeeked(null)
-    if (id != null) window.requestAnimationFrame(() => focusRow(`r:${id}`))
-  }, [])
-  const peekId = peeked?.kind === 'character' ? peeked.id : null
 
   return (
     <div className="page">

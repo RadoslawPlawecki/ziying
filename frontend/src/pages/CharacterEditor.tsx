@@ -4,15 +4,20 @@ import {
   api, ApiError, type Character, type DictionaryEntry, type Match, type Reading, type ResolvedSpot,
 } from '../api'
 import { navigate } from '../App'
+import { replaceWith } from '../entry'
+import { KEY_SUBMIT, KEY_SUBMIT_ANOTHER } from '../keys'
 import { toneName } from '../components/Details'
 import GifPlayer from '../components/GifPlayer'
-import Icon, { BackLink } from '../components/Icon'
+import Icon from '../components/Icon'
+import { useLeaveForm } from '../components/LeaveForm'
+import { characterAdded } from '../components/Peek'
 import { showToast } from '../components/Toast'
 import HistoryModal from '../components/History'
 import Field from '../components/Field'
+import { useGlyphMatches } from '../components/ObjectLink'
 import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
 import { EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
-import { filledNote, formatDateTime } from '../format'
+import { filledNote, formatDateTime, withArticle } from '../format'
 import { markSyllable, pinyinChange, toneFromPinyin } from '../pinyinInput'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
@@ -54,6 +59,9 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const [guest, setGuest] = useState<Match | null>(null)
   const [place, setPlace] = useState<Match | null>(null)
   const [objects, setObjects] = useState<Match[]>([])
+  /** Also use as an object; the name is null until it is typed, and then follows the keyword */
+  const [asObject, setAsObject] = useState(false)
+  const [objectName, setObjectName] = useState<string | null>(null)
   const [spot, setSpot] = useState<ResolvedSpot | null>(null)
   const [dict, setDict] = useState<DictionaryEntry | null>(null)
   const [reading, setReading] = useState<Reading | null>(null)
@@ -75,18 +83,27 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   guestRef.current = guest
   placeRef.current = place
   const loadedHanzi = useRef<string | null>(null)
+  /** what the form held before anything was changed, to know whether leaving loses something */
+  const start = useRef<{ form: Form; guest?: number; place?: number; objects: number[]; asObject: boolean }>({ form: EMPTY, objects: [], asObject: false })
+  /** a reading or a GIF chosen here (not the automatic ones) */
+  const [chosenMedia, setChosenMedia] = useState(false)
 
   // ------------------------------------------------------------------ load
   const fill = useCallback((c: Character) => {
     setCh(c)
     loadedHanzi.current = c.hanzi
-    setForm({
+    const loaded: Form = {
       hanzi: c.hanzi, keyword: c.keyword ?? '', pinyin: c.pinyin ?? '', tone: c.tone ? String(c.tone) : '', level: String(c.level),
       order: c.lesson_order != null ? String(c.lesson_order) : '', scene: c.scene ?? '', notes: c.notes ?? '', source_url: c.source_url ?? '',
-    })
+    }
+    setForm(loaded)
+    start.current = { form: loaded, guest: c.guest?.id, place: c.place?.id, objects: c.objects.map((o) => o.id), asObject: !!c.linked_object }
+    setChosenMedia(false)
     setGuest(guestMatch(c.guest))
     setPlace(placeMatch(c.place))
     setObjects(objectMatches(c.objects))
+    setAsObject(!!c.linked_object)
+    setObjectName(null)
     setSpot(c.spot)
     setAudio({ autoUrl: null, file: null, remove: false, note: '' })
     setGif(c.stroke_gif_url ? { blob: null, url: c.stroke_gif_url, state: 'existing' } : { blob: null, url: null, state: 'none' })
@@ -98,11 +115,15 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   const hanziInput = useRef<HTMLInputElement>(null)
   /** An empty form for the next character (keeps the level of the last one saved). */
-  const blank = useCallback(() => {
+  const blank = useCallback((hanzi = '') => {
     setCh(null)
-    setForm({ ...EMPTY, level: lastLevel() })
+    const empty = { ...EMPTY, hanzi, level: lastLevel() }
+    setForm(empty)
+    start.current = { form: empty, objects: [], asObject: false }
+    setChosenMedia(false)
     setAuto(lastLevel() ? ['level'] : [])
     setGuest(null); setPlace(null); setObjects([]); setSpot(null)
+    setAsObject(false); setObjectName(null)
     setDict(null); setReading(null)
     setAudio({ autoUrl: null, file: null, remove: false, note: '' })
     setGif({ blob: null, url: null, state: 'none' })
@@ -115,8 +136,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   useEffect(() => {
     if (id === null) {
-      blank()
-      if (prefill) setForm((f) => ({ ...f, hanzi: prefill }))
+      blank(prefill)
       return
     }
     api.get<Character>(`/api/content/characters/${id}`).then(fill).catch((e) => setErr(e.message))
@@ -136,6 +156,10 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   // ------------------------------------------------------------------ dictionary, audio and GIF as the hanzi is typed
   const glyph = [...form.hanzi.trim()].length === 1 ? form.hanzi.trim() : ''
+  const linkedObject = ch?.linked_object ?? null
+  const sameGlyph = useGlyphMatches(linkedObject ? '' : glyph)?.object ?? null
+  // the object's own name while it has one, else the keyword; a name typed here stays
+  const objectNameShown = objectName ?? (linkedObject ?? sameGlyph)?.meaning ?? form.keyword
   const isNewGlyph = glyph !== '' && glyph !== loadedHanzi.current
 
   useEffect(() => {
@@ -246,7 +270,13 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const autoNames: Record<string, string> = { keyword: 'keyword', pinyin: 'pinyin', tone: 'tone', level: 'level', guest: L.lc('guest'), place: L.lc('place') }
 
   // ------------------------------------------------------------------ save
-  /** then = 'next': an empty form for the next character; 'close': back to the list. */
+  // fields filled in automatically are no change of the user's: they come with the hanzi or pinyin typed here
+  const changed = (Object.keys(form) as (keyof Form)[]).some((k) => !auto.includes(k) && form[k] !== start.current.form[k])
+    || (!auto.includes('guest') && guest?.id !== start.current.guest) || (!auto.includes('place') && place?.id !== start.current.place)
+    || objects.map((o) => o.id).join() !== start.current.objects.join()
+    || asObject !== start.current.asObject || (asObject && objectName !== null && objectName !== (linkedObject?.meaning ?? ''))
+    || !!audio.file || audio.remove || chosenMedia
+  /** then = 'next': an empty form for the next character; 'close': back to where the page was opened from. */
   const save = async (then: 'next' | 'close') => {
     if (saving) return
     if (missing.length) { setTried(true); return }
@@ -256,6 +286,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
       order: form.order ? Number(form.order) : null, scene: form.scene || null, notes: form.notes || null, source_url: form.source_url || null,
       guest_id: guest!.id, place_id: place!.id, object_ids: objects.map((o) => o.id),
     }
+    if (asObject) { body.as_object = true; body.object_name = objectNameShown }
     if (reading) body.reading = reading.numbered
     if (audio.remove) body.audio_remove = true
     if (audio.auto !== undefined && !audio.file) body.audio_auto = audio.auto
@@ -265,14 +296,15 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
         : await api.put<Character>(`/api/content/characters/${id}`, body)
       if (audio.file) saved = await uploadMedia('audio', { character_id: saved.id }, audio.file, audio.file.name)
       if (gif.blob && (gif.state === 'ready')) saved = await uploadMedia('stroke', { character_id: saved.id }, gif.blob, gifName(saved.hanzi))
+      if (id === null) characterAdded(saved.id, saved.hanzi)
       setServerMissing([])
       setProblems([])
       setAuto([])
       try { window.localStorage?.setItem(LAST_LEVEL, String(saved.level)) } catch { /* private mode */ }
       showToast({ ...savedMessage(saved, id === null), link: { label: 'Open', href: `#/characters/${saved.id}` } })
-      if (then === 'close') navigate('/library/characters')
+      if (then === 'close') leave()
       else if (id === null) blank()
-      else navigate('/characters/new')
+      else replaceWith('/characters/new')
     } catch (e) {
       if (e instanceof ApiError) { setServerMissing(e.missing); setProblems(e.problems) }
       setErr((e as Error).message)
@@ -281,14 +313,9 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
     }
   }
 
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return
-      if (e.key === 'Enter') { e.preventDefault(); save('next') }
-      else if (e.key.toLowerCase() === 's') { e.preventDefault(); save('close') }
-    }
-    window.addEventListener('keydown', on)
-    return () => window.removeEventListener('keydown', on)
+  const { leave, back, dialog } = useLeaveForm({
+    list: '/library/characters', dirty: changed, busy: saving, save: (another) => save(another ? 'next' : 'close'),
+    unsaved: id === null ? `${glyph || 'The new character'} has not been added yet.` : `What you changed in ${ch?.hanzi ?? 'this character'} is not saved.`,
   })
 
   const [deleting, setDeleting] = useState(false)
@@ -336,7 +363,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
               <span className="reading-action">
                 {chosenRow(r)
                   ? <span className="reading-box reading-chosen"><Icon name="check" size={14} /><span aria-hidden="true">Chosen</span><span className="sr-only">Chosen reading</span></span>
-                  : <button type="button" className="btn small reading-box" onClick={() => chooseReading(r)}>Use</button>}
+                  : <button type="button" className="btn small reading-box" onClick={() => { chooseReading(r); setChosenMedia(true) }}>Use</button>}
               </span>
             </div>
           ))}
@@ -385,13 +412,14 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
         {glyph && gif.state === 'existing' && (
           <button className="btn small" onClick={() => {
             setGif({ blob: null, url: null, state: 'making' })
+            setChosenMedia(true)
             strokeGifFor(glyph).then((blob) => setGif(blob ? { blob, url: URL.createObjectURL(blob), state: 'ready' } : { blob: null, url: ch?.stroke_gif_url ?? null, state: 'existing' }))
           }}>Regenerate</button>
         )}
         <label className="btn small file-btn">Upload a GIF…
           <input type="file" accept="image/gif" className="sr-only" onChange={(e) => {
             const f = e.target.files?.[0]
-            if (f) setGif({ blob: f, url: URL.createObjectURL(f), state: 'ready' })
+            if (f) { setGif({ blob: f, url: URL.createObjectURL(f), state: 'ready' }); setChosenMedia(true) }
           }} />
         </label>
       </div>
@@ -417,7 +445,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   return (
     <div className="page editor-page">
       <header className="edit-head">
-        <BackLink href="#/library/characters">Characters</BackLink>
+        {back}
         <div className="editor-head">
           <h1>{id === null ? 'New character' : <>Edit <span className="title-glyph" lang="zh-CN">{ch?.hanzi}</span></>}</h1>
           {ch && <span className="level-chip">Level {ch.level}</span>}
@@ -490,6 +518,18 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
                    hint={`Order is the position in the ${L.lc('scene')}. Backspace removes the last ${L.lc('object')}.`}>
               <ObjectTokens value={objects} onChange={setObjects} invalid={invalid('objects')} level={form.level} />
             </Field>
+            <div className="as-object">
+              {/* unlinking is in the object's dialog, so a linked one cannot be unticked here */}
+              <label className="check"><input type="checkbox" checked={asObject} disabled={!!linkedObject} onChange={(e) => setAsObject(e.target.checked)} />
+                Also use as {withArticle(L.lc('object'))}</label>
+              {linkedObject && <a href={`#/library/objects?open=${linkedObject.id}`}>Open the {L.lc('object')}</a>}
+            </div>
+            {asObject && (
+              <Field label={`${L.t('object')} name`} hint={!linkedObject && sameGlyph
+                ? `The ${L.lc('object')} ${sameGlyph.glyph} exists already: it is linked on Save and keeps its card.` : undefined}>
+                <input value={objectNameShown} onChange={(e) => setObjectName(e.target.value)} placeholder={form.keyword} />
+              </Field>
+            )}
             <Field label={L.t('scene')} optional>
               <textarea rows={5} value={form.scene} onChange={set('scene')} />
             </Field>
@@ -512,9 +552,9 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
             )}
             {err && <p className="error">{err}</p>}
             {msg && <p className="ok" role="status">{msg}</p>}
-            <div className="button-row">
-              <button className="btn primary" disabled={saving} onClick={() => save('next')}>Save and add next <kbd>Ctrl+Enter</kbd></button>
-              <button className="btn" disabled={saving} onClick={() => save('close')}>Save and close <kbd>Ctrl+S</kbd></button>
+            <div className="button-row form-save">
+              <button className="btn primary" disabled={saving} aria-keyshortcuts="Control+Enter" onClick={() => save('close')}>Save<kbd aria-hidden="true">{KEY_SUBMIT}</kbd></button>
+              <button className="btn" disabled={saving} aria-keyshortcuts="Control+Shift+Enter" onClick={() => save('next')}>Save and add next<kbd aria-hidden="true">{KEY_SUBMIT_ANOTHER}</kbd></button>
               {ch && <span className="spacer" />}
               {ch && <SuspendButton entity="characters" id={ch.id} suspended={allSuspended} onDone={reloadCards} />}
               {ch && (
@@ -525,11 +565,12 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
             </div>
           </div>
       </div>
+      {dialog}
       <Presence>{history !== null && <HistoryModal cardId={history} onClose={() => setHistory(null)} />}</Presence>
       <Presence>{deleting && ch && (
-        <DeleteDialog what={ch.hanzi} keyText={ch.hanzi} suspended={allSuspended} onClose={() => setDeleting(false)}
+        <DeleteDialog what={ch.hanzi} keyText={ch.hanzi} suspended={allSuspended} linked={linkedObject} onClose={() => setDeleting(false)}
                       onSuspend={async () => { await api.post(`/api/content/characters/${ch.id}/suspend`, { suspended: true }); reloadCards() }}
-                      onDelete={async () => { await api.del(`/api/content/characters/${ch.id}`); navigate('/library/characters') }} />
+                      onDelete={async (withObject) => { await api.del(`/api/content/characters/${ch.id}?with_object=${withObject}`); navigate('/library/characters') }} />
       )}</Presence>
     </div>
   )

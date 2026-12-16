@@ -48,6 +48,14 @@ export function activeItem(path: string): string {
   return ''
 }
 
+/** The name of the page at an address: its sidebar item, or its own title where it has none. */
+export function pageName(address: string, t: (k: string) => string): string {
+  const path = address.split('?')[0]
+  if (path.startsWith('/summary')) return 'Session summary'
+  const id = activeItem(path)
+  return id === 'attention' ? 'Needs attention' : navItems(t).find((n) => n.id === id)?.label ?? 'Dashboard'
+}
+
 /** "Characters, Zìyǐng"; the dashboard is "Zìyǐng 字影". */
 export function documentTitle(path: string, t: (k: string) => string): string {
   const id = activeItem(path)

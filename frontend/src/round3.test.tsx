@@ -88,7 +88,7 @@ describe('the dashboard, round 3', () => {
   it('Progress: the number in review, a bar whose segments match the counts, labelled counts, the bar named for screen readers', async () => {
     await showDashboard()
     const p = tile('Progress')!
-    expect(p.textContent).toBe('Progress1in reviewLearning 1In review 1Mastered 1of 5')
+    expect(p.textContent).toBe('Progress1 in reviewLearning 1In review 1Mastered 1New 2')
     expect([...p.querySelectorAll<HTMLElement>('.state-bar > span')].map((x) => [x.className, x.style.width])).toEqual([['w-learning', '20%'], ['w-review', '20%'], ['w-mastered', '20%']])
     expect(within(p).getByRole('img').getAttribute('aria-label')).toBe('5 characters: 1 learning, 1 in review, 1 mastered, 2 new')
     cleanup()
@@ -110,6 +110,8 @@ describe('the dashboard, round 3', () => {
       return tile('Streak')!.textContent
     }
     expect(await text(11, 11)).toBe('Streak11 days')
+    expect([...tile('Streak')!.querySelectorAll('.big-row > *')].map((x) => [x.className, x.textContent])).toEqual([['big-number', '11'], ['muted', 'days']])
+    expect(await text(1, 1)).toBe('Streak1 day')
     expect(await text(3, 11)).toBe('Streak3 daysLongest 11 days')
     expect(await text(0, 11)).toBe('Streak0 daysLongest 11 days')
     expect(await text(0, 0)).toBe('Streak0 days')

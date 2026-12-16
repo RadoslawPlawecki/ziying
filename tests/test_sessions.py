@@ -270,7 +270,7 @@ def test_a_v04_database_gets_the_new_columns(tmp_path, monkeypatch):
     with closing(db.connect(path)) as c:
         assert db.needs_migration(c)
         db.init_db(c)
-        assert db.schema_version(c) == db.SCHEMA_VERSION == 9
+        assert db.schema_version(c) == db.SCHEMA_VERSION == 10
         for table, column, _ in db.V8_COLUMNS:
             assert column in db.columns(c, table)
         assert [tuple(r) for r in c.execute("SELECT phase, new_phase_at FROM session")] == [("reviews", None)]

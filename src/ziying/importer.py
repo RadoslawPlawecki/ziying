@@ -12,6 +12,8 @@ Content import rules
   * Scheduling data (cards, review log) is never touched by a content import.
   * Places may carry their spots: "spots": [{"tone": 1, "name": ..., "notes": ...}], or use
     spots.csv (final, tone, name, notes).
+  * An object may name the character it also is ("character": the same glyph): the two get linked. An empty value
+    never unlinks, and different glyphs are an error.
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ import sqlite3
 from typing import Any
 
 from . import db
-from .content import (blank, clean_word, sync_word_chars, word_problems, character_problems, guest_problems, normalize_category, normalize_pinyin, normalize_tone,
+from .content import (blank, link_object, clean_word, sync_word_chars, word_problems, character_problems, guest_problems, normalize_category, normalize_pinyin, normalize_tone,
                       object_problems, place_problems, sync_cards)
 
 CONTENT_FORMAT = "ziying-content/1"
@@ -227,7 +229,28 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
         if problems:
             rep.errors.append(f"character {hanzi}: " + "; ".join(m for _, m in problems))
 
+    import_links(conn, data.get("objects") or [], rep)
     import_words(conn, data.get("words") or [], rep)
+
+
+def import_links(conn: sqlite3.Connection, objects: list[dict[str, Any]], rep: Report) -> None:
+    """Link the objects that name a character, after both exist. Linking what is linked already changes nothing."""
+    for item in objects:
+        glyph, hanzi = _norm("glyph", item.get("glyph")), _norm("hanzi", item.get("character"))
+        if blank(glyph) or blank(hanzi):
+            continue
+        if glyph != hanzi:
+            rep.errors.append(f"object {glyph}: it cannot be linked to the character {hanzi}, the glyphs differ")
+            continue
+        row = conn.execute("SELECT id, character_id FROM object WHERE glyph = ?", (glyph,)).fetchone()
+        cid = _ref(conn, rep, "character", "hanzi", hanzi, "character", f"object {glyph}")
+        if row and cid and row["character_id"] != cid:
+            link_object(conn, row["id"], cid)
+            rep.changes.append(f"~ object {glyph}: linked to the character {hanzi}")
+            counts = rep.counts["objects"]
+            if counts["unchanged"] and not any(c.startswith((f"+ object {glyph}", f"~ object {glyph}: ")) for c in rep.changes[:-1]):
+                counts["unchanged"] -= 1
+                counts["updated"] += 1
 
 
 def import_words(conn: sqlite3.Connection, items: list[dict[str, Any]], rep: Report) -> None:
@@ -315,7 +338,7 @@ CSV_HEADERS = {
     "guests": ["initial", "name", "category", "level", "notes"],
     "places": ["final", "name", "level", "notes"],
     "spots": ["final", "tone", "name", "notes"],
-    "objects": ["glyph", "meaning", "level", "notes"],
+    "objects": ["glyph", "meaning", "level", "notes", "character"],
     "characters": [
         "hanzi", "keyword", "pinyin", "tone", "level", "order", "guest", "place", "objects",
         "scene", "notes", "audio", "sketch_path", "stroke_gif_path", "source_url",
@@ -363,8 +386,9 @@ def import_content(conn: sqlite3.Connection, data: dict[str, Any], dry_run: bool
 
 
 # ------------------------------------------------------------------------ full export / restore
+# restored in this order, with foreign keys on: an object points at the character it is linked to
 FULL_TABLES = (
-    "level", "guest", "place", "spot", "object", "character", "character_object", "audio", "word", "word_char",
+    "level", "guest", "place", "spot", "character", "object", "character_object", "audio", "word", "word_char",
     "card", "session", "review_log", "setting", "mastery", "milestone",
 )
 
@@ -384,7 +408,8 @@ def export_full(conn: sqlite3.Connection) -> dict[str, Any]:
         spots = [dict(s) for s in conn.execute("SELECT tone, name, notes FROM spot WHERE place_id = ? ORDER BY tone", (r["id"],))]
         out["places"].append({"final": r["final"], "name": r["name"], "notes": r["notes"], "level": r["level"], "spots": spots})
     out["objects"] = [dict(r) for r in conn.execute(
-        "SELECT glyph, meaning, notes, image_path, level, stroke_gif_path FROM object ORDER BY id")]
+        "SELECT o.glyph, o.meaning, o.notes, o.image_path, o.level, o.stroke_gif_path, ch.hanzi AS character "
+        "FROM object o LEFT JOIN character ch ON ch.id = o.character_id ORDER BY o.id")]
     chars = []
     for r in conn.execute(
         "SELECT ch.*, g.initial AS guest, p.final AS place_final FROM character ch "

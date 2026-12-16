@@ -25,8 +25,11 @@ paths:
 - Raise `SCHEMA_VERSION` by one and add `migrate_to_vN()`, called from `init_db()` under `version < N`
 - Make it safe to run twice: look at `columns()` or `tables()` before altering
 - `init_db()` runs every step in one transaction with foreign keys off, then checks them
+- `ADD COLUMN` cannot be UNIQUE: add the column in the migration and its unique index in `SCHEMA`, which runs after
+  (`migrate_to_v10()`)
 - A changed CHECK constraint needs a table rebuild that keeps every id (`migrate_to_v7()`)
-- Add a new table to `FULL_TABLES` in `src/ziying/importer.py`, or exports lose it
+- Add a new table to `FULL_TABLES` in `src/ziying/importer.py`, or exports lose it. A full restore inserts in that order
+  with foreign keys on, so a table comes after those it points at (`character` before `object`)
 - Test it: build the older database, set its `user_version`, run `init_db()`, compare rows
   (`tests/test_migration.py`; `tests/test_sessions.py` for added columns)
 - Update the tests that compare the schema version with a literal number
@@ -61,4 +64,5 @@ paths:
 
 - The dry run does the real import inside a transaction and rolls it back, so it reports exactly what would happen
 - One problem in any row writes nothing; importing the same file twice changes nothing
-- An empty value never erases a stored one. New items get their cards; existing cards and the review log do not change
+- Links between objects and characters are made last, when both exist (`import_links()`); different glyphs are an error
+- An empty value never erases a stored one, and never unlinks. New items get their cards; existing cards and the review log do not change

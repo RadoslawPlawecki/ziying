@@ -47,6 +47,10 @@ class SuspendIn(BaseModel):
     suspended: bool
 
 
+class LinkIn(BaseModel):
+    object_ids: list[int]
+
+
 class ConfirmIn(BaseModel):
     confirm: bool = False
 
@@ -311,8 +315,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return content.character_full(conn, char_id)
 
     @app.delete("/api/content/characters/{char_id}")
-    def delete_character(char_id: int, conn=Depends(get_conn)):
-        conn.execute("DELETE FROM character WHERE id = ?", (char_id,))
+    def delete_character(char_id: int, with_object: bool = False, conn=Depends(get_conn)):
+        content.delete_character(conn, char_id, with_object)
         return {"deleted": char_id}
 
     # ------------------------------------------------------------------ words
@@ -438,8 +442,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         kind = table
         if entity == "objects":
             used = "(SELECT COUNT(*) FROM character_object co WHERE co.object_id = t.id)"
-            lowest = ("(SELECT MIN(ch.level) FROM character ch JOIN character_object co ON co.character_id = ch.id "
-                      "WHERE co.object_id = t.id)")
+            lowest = f"(SELECT MIN(ch.level) FROM character ch WHERE {content.object_characters_sql('t')})"
         else:
             used = f"(SELECT COUNT(*) FROM character ch WHERE ch.{col} = t.id)"
             lowest = f"(SELECT MIN(ch.level) FROM character ch WHERE ch.{col} = t.id)"
@@ -456,9 +459,10 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         strokes_installed = entity == "objects" and strokes_dir.is_dir() and any(strokes_dir.iterdir())
         rows = []
         # lesson order: by the first character that uses the item (level, then its position in the level);
-        # items no character uses yet come last; then by key
+        # items no character uses yet come last
+        # (a linked object also counts as used by its own character); then by key
         link = {"guest": "FROM character ch WHERE ch.guest_id = t.id", "place": "FROM character ch WHERE ch.place_id = t.id",
-                "object": "FROM character ch JOIN character_object co ON co.character_id = ch.id WHERE co.object_id = t.id"}[table]
+                "object": f"FROM character ch WHERE {content.object_characters_sql('t')}"}[table]
         lesson = f"(SELECT MIN(ch.level * 1000000 + COALESCE(ch.lesson_order, 999999)) {link})"
         for r in conn.execute(f"SELECT t.*, {extra}{card_cols} FROM {table} t ORDER BY {lesson} IS NULL, {lesson}, t.{key}"):
             d = dict(r)
@@ -468,6 +472,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             if entity == "places":
                 d["spots"] = content.spots(conn, d["id"], with_characters=True)
             if entity == "objects":
+                d.update(content.linked_character(conn, r))
                 # can a stroke-order GIF be made? None when the stroke data is not installed at all
                 d["has_stroke_data"] = (resources.stroke_file(d["glyph"]) is not None) if strokes_installed else None
             rows.append(d)
@@ -519,6 +524,19 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
         make_routes(entity)
 
+    # ------------------------------------------------------------------ objects that are also characters
+    @app.get("/api/glyph")
+    def glyph_matches(glyph: str, conn=Depends(get_conn)):
+        return content.glyph_matches(conn, glyph)
+
+    @app.get("/api/object-links")
+    def link_candidates(conn=Depends(get_conn)):
+        return content.link_candidates(conn)
+
+    @app.post("/api/object-links")
+    def link_objects(body: LinkIn, conn=Depends(get_conn)):
+        return {"linked": content.link_objects(conn, body.object_ids)}
+
     # ------------------------------------------------------------------ levels
     @app.get("/api/levels")
     def levels(conn=Depends(get_conn)):
@@ -562,8 +580,11 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         if object_id is not None and kind != "stroke":
             raise HTTPException(400, "objects have a stroke GIF only")
         table, iid = ("character", character_id) if character_id is not None else ("object", object_id)
-        if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (iid,)).fetchone() is None:
+        row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (iid,)).fetchone()
+        if row is None:
             raise HTTPException(404, f"no such {table}")
+        if table == "object" and row["character_id"]:  # a linked object shares its character's GIF
+            table, iid = "character", row["character_id"]
         name = SAFE_NAME.sub("_", Path(file.filename or "file").name)[-80:]
         raw = await file.read()
         if kind == "stroke" and not raw.startswith((b"GIF87a", b"GIF89a")):
@@ -579,7 +600,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         else:
             column = "sketch_path" if kind == "sketch" else "stroke_gif_path"
             conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (rel_s, iid))
-        return content.character_full(conn, iid) if table == "character" else content.object_row(conn, iid)
+        return content.object_row(conn, object_id) if object_id is not None else content.character_full(conn, iid)
 
     @app.delete("/api/content/audio/{audio_id}")
     def delete_audio(audio_id: int, conn=Depends(get_conn)):

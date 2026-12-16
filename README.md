@@ -110,6 +110,21 @@ filtered by the item, and so is the last cell, *+n*. A guest's dialog is the sam
 guest, place or object that characters still use says so and offers to suspend it instead; nothing is deleted.
 Places open their page, where each spot shows its characters as the same hanzi cells.
 
+**A character that is also an object** (日 is a character, and a component of 明) can be one linked pair. The glyph, the
+stroke order and the recording are then the character's; the object keeps its own name (日: the character *day*, the
+object *Sun*), notes and review card. Nothing is linked unless you ask for it:
+
+- in a character's form, tick **Also use as an object** and name the object (the keyword at first). If an object with
+  that glyph exists, it is linked and keeps its card;
+- in an object's dialog, a glyph that is also a character offers **Link to it**;
+- **Import and backup** has **Find characters that are also objects**: choose which ones to link.
+
+The Objects list has a filter for linked objects, and the character's peek panel has an *Also an
+object* row. **Unlink from character** in the object's dialog separates them: the object keeps its glyph, strokes and
+card, the recording stays with the character. Deleting the character asks whether the object goes too; deleting the
+object leaves the character. The object's new card comes right before the first character that uses it or right after its
+own character's cards, whichever is first.
+
 Notifications appear at the bottom right, up to three: a title (*了 added to Level 9*), an optional line
 (*2 cards ready for review*), an action such as *Open* or *Undo*, and a close button. They go after 5 seconds,
 but not while the pointer or the focus is on them; errors stay until closed.
@@ -169,8 +184,14 @@ and lists the 多音字 that need your choice (it is in the ⋯ menu of the Char
 **Typing a hanzi fills in what it can**: the keyword (the dictionary's first meaning), pinyin and tone
 (when there is one reading), the guest and place its initial and final point to (only ones you already
 created), and the level of the last character you saved. Filled-in fields are marked until you change them.
-**Save and add next** (`Ctrl+Enter`) saves and opens an empty form for the next character; **Save and close**
-(`Ctrl+S`) returns to the list. A short message at the bottom confirms the save, with a link to the character.
+**Save** (`Ctrl+Enter`, also `Ctrl+S`) saves and goes back to where you opened the page from; **Save and add next**
+(`Ctrl+Shift+Enter`) saves and opens an empty form for the next character. A short message at the bottom confirms the
+save, with a link to the character.
+
+**Leaving a form page.** `Esc`, or the link above the title, leaves the page of a character, a word or a place and goes
+back to where you came from: the list with its filters and scroll position, the preview panel you opened *Edit* from,
+the Dashboard. If something has changed, it asks *Discard changes?* first; `Esc` there keeps editing. An open select,
+picker or menu takes the `Esc` for itself.
 
 **Lists.** Every library list has a search field, **Filter** (pick a field, then a value; it becomes a chip
 you can change or remove; works from the keyboard) and **Display** (group by, sort field and direction,
@@ -197,8 +218,8 @@ added (the word form has no position field; a position stored earlier is kept an
 words, guests, places and objects (at most five of each). None of them act while you type or during a review.
 
 **A place's spots** are shown read-only. **Edit spots** turns all five into fields; **Save spots** (`Ctrl+Enter`)
-stores them together, **Cancel** (`Esc`) drops the changes. Nothing is saved on its own: while there are
-unsaved changes the page says so and asks before you leave it.
+stores them together, **Cancel** drops the changes, and `Esc` ends the editing, asking first if something changed.
+Nothing is saved on its own: while there are unsaved changes the page says so and asks before you leave it.
 
 **Needs attention** lists incomplete items with a small form for exactly what each one misses (a category,
 a meaning, a spot name…), so they can be completed in place; their cards come back at once.
@@ -313,7 +334,7 @@ something to show, and stays. The other tiles in a row share the width of one th
    the median answer time of the last 14 days; shown from 20 answers), the reviews done and *Review all due*;
    its ⋯ menu starts sessions by card type or level. Beside it **Streak** (with the longest one while
    that is longer) and **Progress**: how many characters are in review, and a bar of those in learning, in review
-   and mastered, out of all.
+   and mastered, the new ones its empty part, with the four counts under it.
 2. **Characters**: every character as a 32 px cell with its hanzi, one row per level
    (long levels wrap within their row): outlined while new, on ochre in learning, green in review and the
    full accent colour when mastered, the legend under it. A narrow column on the left holds the level number and
@@ -429,14 +450,15 @@ and objects must exist or be in the same file (nothing is created as a stub). Re
 
 **JSON** (`format: "ziying-content/1"`; see `examples/example-content.json`) has `levels`, `guests`,
 `places` (each with `spots: [{tone, name, notes}]`), `objects`, `characters` and
-`words: [{text, pinyin, meaning, level, order, notes}]`.
+`words: [{text, pinyin, meaning, level, order, notes}]`. An object with `"character": "日"` is linked to that character;
+its glyph must be the same, or the import is refused.
 
 **CSV**, one file per kind, with these columns (templates on the Import page):
 
 - `guests.csv`: initial, name, category, level, notes
 - `places.csv`: final, name, level, notes
 - `spots.csv`: final, tone, name, notes
-- `objects.csv`: glyph, meaning, level, notes
+- `objects.csv`: glyph, meaning, level, notes, character (optional: the character it is linked to, the same glyph)
 - `characters.csv`: hanzi, keyword, pinyin, tone, level, order, guest, place, objects (space-separated glyphs in scene order), scene, notes, audio (`|`-separated), sketch_path, stroke_gif_path, source_url
 - `words.csv`: word, pinyin, meaning, level, order, notes (pinyin with tone marks or tone numbers)
 

@@ -618,7 +618,12 @@ describe('editing the spots of a place', () => {
     const calls = await renderPlace()
     fireEvent.click(screen.getByRole('button', { name: 'Edit spots' }))
     fireEvent.change(screen.getAllByLabelText(/Name of the spot/)[2], { target: { value: 'Yard' } })
-    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.keyDown(window, { key: 'Escape' }) // changed: asks first
+    expect(screen.getAllByLabelText(/Name of the spot/)).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(screen.queryByLabelText(/Name of the spot/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit spots' }))
+    fireEvent.keyDown(window, { key: 'Escape' }) // nothing changed: ends the editing
     expect(screen.queryByLabelText(/Name of the spot/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Edit spots' }))
     expect((screen.getAllByLabelText(/Name of the spot/)[2] as HTMLInputElement).value).toBe('') // discarded

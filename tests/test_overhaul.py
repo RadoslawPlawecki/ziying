@@ -305,7 +305,7 @@ def test_old_default_themes_count_as_unset_and_follow_the_default(tmp_path):
         db.init_db(c)
         s = get_settings(c)
         assert (s["light_theme"], s["dark_theme"], s["appearance_mode"]) == ("sky", "sky", "dark")
-        assert db.schema_version(c) == 9
+        assert db.schema_version(c) == db.SCHEMA_VERSION
 
 
 def test_explicit_theme_choices_stay(tmp_path):

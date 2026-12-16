@@ -15,7 +15,7 @@ import { CategorySelect, useCustomLabel } from '../components/Pickers'
 import { compare, matches, useFoldState, useListView } from '../listState'
 import { useLabels, useSettings } from '../settings'
 import { Presence } from '../components/Presence'
-import { PeekPanel, type PeekItem } from '../components/Peek'
+import { PeekPanel, usePeeked } from '../components/Peek'
 
 const FILTER_KEYS = ['level', 'status', 'category', 'used']
 const DEFAULTS = { group: 'category', sort: 'initial' }
@@ -40,7 +40,7 @@ export default function GuestsPage({ params }: { params: URLSearchParams }) {
   const fold = useFoldState(`guests-${view.group}`)
   const [editing, setEditing] = useState<number | null>(() => Number(params.get('open')) || null)
   // a character of the dialog's "Used by" opens that character's panel here
-  const [peeked, setPeeked] = useState<PeekItem | null>(null)
+  const [peeked, setPeeked] = usePeeked()
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Guest[]>('/api/content/guests').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])

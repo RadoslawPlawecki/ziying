@@ -72,7 +72,7 @@ export function DialogFields({ fields, values, patch, errors, visual }: {
 
 export default function ItemDialog({
   entity, id, title, heading, keyText, fields, initial, suspended, usedBy, usedHref, onClose, onSaved, visual,
-  onOpenCharacter, afterSave,
+  onOpenCharacter, afterSave, extraBody, deleteNote,
 }: {
   entity: ItemEntity; id: number; title: string; keyText: string; fields: DialogField[]; initial: Record<string, string>
   suspended: boolean; usedBy: number; usedHref: string; onClose: () => void; onSaved: () => void
@@ -80,6 +80,10 @@ export default function ItemDialog({
   visual?: (values: DialogValues) => ReactNode
   /** saves what is not the item's own (the custom category's name), after the item */
   afterSave?: (values: DialogValues) => Promise<void>
+  /** what is sent besides the changed fields (an object's link); nothing when it is empty */
+  extraBody?: (values: DialogValues) => Record<string, unknown>
+  /** one more line of the delete confirmation */
+  deleteNote?: ReactNode
   /** the dialog's heading, when it needs more than "Edit {title}" in plain text (a glyph in the CJK fonts) */
   heading?: ReactNode
   /** a character of "Used by" was clicked: the page closes the dialog and opens its peek panel */
@@ -95,16 +99,17 @@ export default function ItemDialog({
 
   const save = async (e: FormEvent) => {
     e.preventDefault()
-    if (!changed.length && !afterSave) { onClose(); return }
+    const extra = extraBody?.(values) ?? {}
+    if (!changed.length && !afterSave && !Object.keys(extra).length) { onClose(); return }
     setBusy(true)
     setErr('')
     try {
-      const body: Record<string, unknown> = {}
+      const body: Record<string, unknown> = { ...extra }
       for (const f of changed) {
         const v = (values[f.key] ?? '').trim()
         body[f.key] = f.kind === 'level' ? (v ? Number(v) : null) : v || null
       }
-      if (changed.length) await api.put(`/api/content/${entity}/${id}`, body)
+      if (Object.keys(body).length) await api.put(`/api/content/${entity}/${id}`, body)
       await afterSave?.(values)
       onSaved()
       refreshCounts()
@@ -118,7 +123,7 @@ export default function ItemDialog({
 
   if (deleting) {
     return (
-      <DeleteDialog what={title} keyText={keyText} suspended={suspended} usedBy={usedBy} onClose={() => { setDeleting(false); onClose() }}
+      <DeleteDialog what={title} keyText={keyText} suspended={suspended} usedBy={usedBy} note={deleteNote} onClose={() => { setDeleting(false); onClose() }}
                     onSuspend={async () => { await api.post(`/api/content/${entity}/${id}/suspend`, { suspended: true }); onSaved() }}
                     onDelete={async () => { await api.del(`/api/content/${entity}/${id}`); onSaved(); refreshCounts() }} />
     )

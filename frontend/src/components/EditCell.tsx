@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
-/** An input that saves on blur or Enter, and shows its saved value again if the save fails. */
+/** An input that saves on blur or Enter, and shows its saved value again if the save fails. Esc
+ *  brings the saved value back; with nothing changed, Esc belongs to the page or dialog. */
 export default function EditCell({
   value, onSave, label, className = 'cell', placeholder, lang, invalid, title,
 }: {
@@ -16,7 +17,7 @@ export default function EditCell({
   return (
     <input className={className} aria-label={label} value={v} placeholder={placeholder} lang={lang} aria-invalid={invalid || undefined} title={title}
            onChange={(e) => setV(e.target.value)} onBlur={commit}
-           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setV(value ?? '') }} />
+           onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape' && v !== (value ?? '')) { e.preventDefault(); setV(value ?? '') } }} />
   )
 }
 

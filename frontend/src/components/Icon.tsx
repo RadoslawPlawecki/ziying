@@ -67,9 +67,16 @@ export default function Icon({ name, size = 16 }: { name: IconName; size?: numbe
   )
 }
 
-/** "← Characters" above a page. */
-export function BackLink({ href, children }: { href: string; children: React.ReactNode }) {
+/** "← Characters" above a page. `onLeave`: on a form page a click does the same as Esc (the key cap says so);
+ *  opening the link in a new tab still works. */
+export function BackLink({ href, children, onLeave }: { href: string; children: React.ReactNode; onLeave?: () => void }) {
   return (
-    <p className="back"><a className="back-link" href={href}><Icon name="arrow-left" size={15} />{children}</a></p>
+    <p className="back">
+      <a className="back-link" href={href} aria-keyshortcuts={onLeave && 'Escape'} onClick={onLeave && ((e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+        e.preventDefault()
+        onLeave()
+      })}><Icon name="arrow-left" size={15} />{children}{onLeave && <kbd aria-hidden="true">Esc</kbd>}</a>
+    </p>
   )
 }

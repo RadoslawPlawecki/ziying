@@ -1,4 +1,5 @@
 import { mediaUrl, type Character, type Guest, type Spot } from '../api'
+import { withArticle } from '../format'
 import { useLabels } from '../settings'
 
 export const toneName = (t: number) => (t === 5 ? 'neutral tone' : `tone ${t}`)
@@ -115,6 +116,12 @@ export function MemoryGrid({ ch }: { ch: Character }) {
       <dd className="memory-objects">{ch.objects.length ? ch.objects.map((o) => (
         <div key={o.id} className="memory-object"><span className="glyph" lang="zh-CN">{o.glyph}</span><span>{o.meaning || <i className="muted">no meaning</i>}</span></div>
       )) : none}</dd>
+      {ch.linked_object && (
+        <>
+          <dt className="cat-object">Also {withArticle(L.lc('object'))}</dt>
+          <dd><a href={`#/library/objects?open=${ch.linked_object.id}`} title={`Open the ${L.lc('object')}`}>{ch.linked_object.meaning ?? ch.linked_object.glyph}</a></dd>
+        </>
+      )}
     </dl>
   )
 }

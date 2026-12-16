@@ -88,7 +88,7 @@ def bulk_missing_media(conn: sqlite3.Connection, apply: bool) -> dict[str, Any]:
         if resources.stroke_file(r["hanzi"])
     ] + [
         {"type": "object", "id": r["id"], "glyph": r["glyph"]}
-        for r in conn.execute("SELECT id, glyph FROM object WHERE stroke_gif_path IS NULL ORDER BY id")
+        for r in conn.execute("SELECT id, glyph FROM object WHERE stroke_gif_path IS NULL AND character_id IS NULL ORDER BY id")
         if resources.stroke_file(r["glyph"])
     ]
     no_stroke_data = [

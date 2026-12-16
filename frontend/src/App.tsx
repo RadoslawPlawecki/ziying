@@ -5,6 +5,7 @@ import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
 import ToastHost from './components/Toast'
 import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
+import { enter, hashOf, readEntry, type Entry } from './entry'
 import { documentTitle, navItems, prefetchRoute, redirectOf } from './nav'
 import { useLabels } from './settings'
 import DashboardPage from './pages/Dashboard'
@@ -23,31 +24,26 @@ import LicencesPage from './pages/Licences'
 import LevelsPage from './pages/Levels'
 import { Presence } from './components/Presence'
 
-export interface Route { path: string; params: URLSearchParams; key: string }
+export interface Route { path: string; params: URLSearchParams; key: string; entry: Entry }
 
-/* Each history entry gets a key (in history.state), so Back can bring back where the page was scrolled to. */
+/** Where each history entry was scrolled to, for Back. */
 const scrollOf = new Map<string, number>()
-function entryKey(): string {
-  const st = window.history?.state as { key?: string } | null
-  if (st?.key) return st.key
-  const key = Math.random().toString(36).slice(2, 10)
-  window.history?.replaceState?.({ ...(st ?? {}), key }, '', window.location.href)
-  return key
-}
 
 /** Wait at most this long for a page's data before showing it with placeholders. */
 export const DATA_WAIT_MS = 300
 
-function parseHash(): Route {
+/** The page of the address now; `from`: the address that led to it. */
+function parseHash(from: string | null = null): Route {
   const raw = window.location.hash.replace(/^#/, '') || '/'
   const [path, query] = raw.split('?')
   const moved = redirectOf(path || '/')
+  const entry = readEntry(from)
   if (moved) {
     // an old address (the Cards tabs): show the library page and put its address in place, query and all
     window.history?.replaceState?.(window.history.state, '', `#${moved}${query ? `?${query}` : ''}`)
-    return { path: moved, params: new URLSearchParams(query || ''), key: entryKey() }
+    return { path: moved, params: new URLSearchParams(query || ''), key: entry.key, entry }
   }
-  return { path: path || '/', params: new URLSearchParams(query || ''), key: entryKey() }
+  return { path: path || '/', params: new URLSearchParams(query || ''), key: entry.key, entry }
 }
 
 /** Ask the sidebar to count again (after adding, deleting or answering). */
@@ -117,7 +113,7 @@ function useFoldReflow(collapsed: boolean, main: React.RefObject<HTMLElement | n
 
 export default function App() {
   const L = useLabels()
-  const [route, setRoute] = useState<Route>(parseHash)
+  const [route, setRoute] = useState<Route>(() => parseHash())
   // the sidebar follows the address at once; the page itself waits (up to DATA_WAIT_MS) for its data
   const [navPath, setNavPath] = useState(route.path)
   const pending = useRef(0)
@@ -129,14 +125,19 @@ export default function App() {
   const mainRef = useRef<HTMLElement>(null)
   const [searching, setSearching] = useState(false)
   useEffect(() => {
+    let at = route.entry // the entry of the last page asked for
+    enter(at)
     const on = (e: HashChangeEvent) => {
+      const next = parseHash(hashOf(e.oldURL))
+      if (next.key === at.key) return // back after a refusal, below
       if (!canLeave()) {
-        window.history.replaceState(null, '', e.oldURL) // stay: put the old address back without a new hashchange
+        window.history.go(at.n - next.entry.n || -1) // stay: return to the entry of the page on screen
         return
       }
       leaveGuard = null
+      at = next.entry
+      enter(at)
       scrollOf.set(shownKey.current, window.scrollY)
-      const next = parseHash()
       setNavPath(next.path)
       const token = ++pending.current
       const show = () => {
@@ -150,7 +151,7 @@ export default function App() {
     window.addEventListener('hashchange', on)
     window.addEventListener('beforeunload', unload)
     return () => { window.removeEventListener('hashchange', on); window.removeEventListener('beforeunload', unload) }
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const loadCounts = useCallback(() => { api.get<SidebarCounts>('/api/sidebar').then(setCounts).catch(() => {}) }, [])
   useEffect(() => {
     if (route.path === '/review') return
