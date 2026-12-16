@@ -1599,7 +1599,6 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .level-bar { height: 6px; border-radius: var(--r-chip); background: var(--border); overflow: hidden; }
 .level-bar span { display: block; height: 100%; background: var(--rate-3); }
 .tile-list li { padding: 7px 0; font-size: 0.92rem; }
-.dash-foot { margin-top: 18px; }
 /* layout: rows of tiles on 12 shares (--span); a tile a row does not show leaves its share to the others.
    Today 7 | Streak and Mastered stacked 5; Characters 12; Next N days 6 | Activity 6; Recall, Hardest, New 4 each;
    This week, Current level, Milestones 4 each; Recent sessions 12. Narrow windows wrap the tiles. */

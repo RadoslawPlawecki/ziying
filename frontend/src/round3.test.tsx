@@ -159,6 +159,11 @@ describe('the dashboard, round 3', () => {
     expect(row.children).toHaveLength(1)
   })
 
+  it('nothing follows the last row of tiles: no line of totals', async () => {
+    await showDashboard()
+    expect(document.querySelector('.page.dash')!.lastElementChild!.className).toBe('dash-rows')
+  })
+
   it('this week has no points row; the current level names its words; recent sessions are a table', async () => {
     await showDashboard()
     expect([...tile('This week, 30 November – 6 December')!.querySelectorAll('dt')].map((d) => d.textContent)).toEqual(['Reviews', 'Recalled', 'Typical answer', 'Per active day', 'Active days'])

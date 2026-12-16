@@ -743,15 +743,6 @@ export default function DashboardPage() {
         <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} />
       )}
       <KeyStart onStart={() => { if (!peeked) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
-      <p className="tiny muted dash-foot parts">
-        <span>{plural(d.items.characters, 'character')}</span>
-        <span>{formatNumber(d.items.guests)} {L.lc('guests')}</span>
-        <span>{formatNumber(d.items.places)} {L.lc('places')}</span>
-        <span>{formatNumber(d.items.objects)} {L.lc('objects')}</span>
-        <span>{formatNumber(d.items.words)} {L.lc('words')}</span>
-        <span>{plural(d.cards_total, 'card')}</span>
-        {d.suspended > 0 && <span>{formatNumber(d.suspended)} suspended</span>}
-      </p>
     </div>
   )
 }
