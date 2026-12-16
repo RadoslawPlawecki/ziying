@@ -126,6 +126,13 @@ Playwright walkthrough, against a scratch app (never the user's):
 - For non-trivial changes, present a plan and wait for approval
 - Done means: backend and frontend tests pass, the TypeScript check and the build pass, and the walkthrough has no
   failed step and no console error
+- Commits follow Conventional Commits, in English: `<type>(<scope>): <description>`
+  - types: `feat`, `fix`, `refactor`, `style`, `docs`, `test`, `perf`, `chore`, `build`, `ci`
+  - the title is short and says what changed; never "update", "changes" or "various fixes". A larger change gets a body
+    with the reasons and the technical decisions
+  - one logical change per commit: unrelated changes go into separate ones
+  - read `git status` and the whole diff before writing the message, and describe only what is in it
+  - after a change, propose the message or the split into commits; commit and push only when the user says so
 - Commit the rebuilt `src/ziying/static/` together with the source change
 - Beta: no changelog file and no version bumps until v1.0.0, unless the user asks; the changelog starts with v1.0.0
 - Screenshots are for checking your own work: never save or commit them, and delete any you create
