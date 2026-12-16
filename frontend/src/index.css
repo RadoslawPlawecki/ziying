@@ -532,7 +532,7 @@ details[open] > summary::before { transform: none; }
 /* separate pieces of one line: a 12 px gap instead of a separator character */
 .parts { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 2px; }
 p.parts, dd.parts { display: flex; }
-.command-more { margin-left: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.command-more { margin-left: 12px; font-weight: 400; }
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .button-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
 .button-row.end { justify-content: flex-end; }
@@ -1552,7 +1552,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .command-input input:focus { outline: none; }
 .command-input kbd { margin: 0; font-size: 0.72rem; color: var(--text-secondary); border-color: var(--border); }
 .command-results { max-height: 56vh; overflow-y: auto; padding: 6px; }
-.command-group { padding: 8px 8px 4px; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.command-group { padding: 8px 8px 4px; font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); }
 .command-option { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: var(--r-control); cursor: pointer; color: var(--text-secondary); }
 .command-option[aria-selected='true'] { background: var(--surface-2); color: var(--text); }
 .command-main { color: var(--text); font-weight: 600; white-space: nowrap; }

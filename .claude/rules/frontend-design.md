@@ -15,7 +15,8 @@ paths:
 - Icons come from `frontend/src/components/Icon.tsx`
 - The terms guest, place, spot, object, scene and word can be renamed: get them, and the rating names, from
   `useLabels()`
-- `tests/test_design_rules.py` checks gradients, blur, shadows, violet tokens, emoji in navigation and middle dots
+- `tests/test_design_rules.py` checks gradients, blur, shadows, capitals, violet tokens, emoji in navigation and
+  middle dots
 
 ## Themes
 

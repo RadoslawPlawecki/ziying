@@ -37,6 +37,10 @@ def test_no_gradients():
     assert hits(r"(linear|radial|conic)-gradient\(") == []  # allowlist: none
 
 
+def test_no_all_caps_labels():
+    assert hits(r"text-transform:\s*uppercase|textTransform|font-variant(-caps)?:[^;]*small-caps") == []
+
+
 def test_no_backdrop_filter():
     assert hits(r"backdrop-filter") == []
 
