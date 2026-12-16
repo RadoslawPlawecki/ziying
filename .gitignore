@@ -35,3 +35,7 @@ export*.json
 CLAUDE.local.md
 .claude/settings.local.json
 artifacts/
+
+# Feedback notes and screenshots, kept on this machine (.claude/skills/feedback)
+/feedback/
+/FEEDBACK.md
