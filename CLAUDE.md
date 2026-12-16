@@ -1,0 +1,124 @@
+# Zìyǐng 字影
+
+## What this is
+
+- A local-first spaced-repetition app for Chinese characters, with memory-palace mnemonics. In beta.
+- Backend: Python, FastAPI and SQLite in `src/ziying/`.
+- Frontend: React, TypeScript and Vite in `frontend/`, built into `src/ziying/static/`, which is committed.
+
+## Commands
+
+From the repository root:
+
+- Start the app: `uv run ziying` (port 8714; `--no-browser`, `--port N`)
+- Work on throwaway data: `uv run ziying --data <folder> run --port N` (`--data` goes before the command)
+- Download recordings, dictionary and stroke data, once: `uv run ziying setup` (asks first)
+- All backend tests: `uv run pytest`
+- One test file: `uv run pytest tests/test_scheduler.py`
+- Back up: `uv run ziying backup`
+- Restore, with the app stopped: `uv run ziying restore <zip>`
+- Replay the review log through the current scheduler settings: `uv run ziying rebuild`
+
+From `frontend/`, with Node 20.19+ or 22.12+:
+
+- Dev server: `npm run dev` (port 5173, proxies `/api` and `/media` to an app running on port 8714)
+- Build into the package: `npm run build`
+- TypeScript check alone: `npx tsc -b`
+- All tests: `npm test`; one file: `npm test -- src/format.test.ts`
+- On Node 21: `npm run build:node21`, `npm run test:node21`, and for the dev server
+  `node --import ./tools/node21-compat.mjs node_modules/vite/bin/vite.js`
+
+Playwright walkthrough, against a scratch app (never the user's):
+
+- Make an empty scratch folder and copy into it the `resources` folder of a data folder where `setup` has run
+- From the root: `uv run ziying --data <scratch folder> run --no-browser --port 8716`
+- From `frontend/`: `node tools/ui-walkthrough.mjs http://127.0.0.1:8716 [output folder outside the repository]`
+
+## Where things live
+
+- `src/ziying/db.py`: data folder, connections, schema, migrations, `Tx`
+- `src/ziying/scheduler/`: the `Scheduler` protocol (`base.py`) and the algorithm (`sm2_steps.py`)
+- `src/ziying/settings.py`: defaults and validation; `src/ziying/labels.py`: the renameable terms
+- `src/ziying/content.py`: items, completeness, card sync, levels, word unlocking
+- `src/ziying/reviews.py`: queue, sessions, answering, undo, rebuild, statistics
+- `src/ziying/importer.py`: import, export, full restore; `src/ziying/backup.py`: backup zips
+- `src/ziying/api.py`: every route; `src/ziying/cli.py`: every command
+- `src/ziying/resources.py`: what `setup` downloads; `src/ziying/licenses/`: licence texts
+- `frontend/src/pages/`: one file per page, routed in `frontend/src/App.tsx`
+- `frontend/src/components/`: shared parts. Dialog frame: `Modal` in `Pickers.tsx`; also `CreateDialog.tsx`,
+  `ItemDialog.tsx`, `Select.tsx`, `Field.tsx`, `Toast.tsx`, `GroupedList.tsx`, `Peek.tsx`
+- `frontend/src/theme/`: colours (`themes.ts`), fonts (`fonts.ts`), background patterns (`patterns.ts`)
+- `frontend/src/format.ts`: every date, time and number shown
+- `frontend/src/api.ts`: typed API client with a GET cache; `frontend/src/nav.ts`: pages and their G keys
+- `tests/`: backend tests and repository scans; frontend tests sit in `frontend/src/` as `*.test.ts(x)`
+
+## Domain vocabulary
+
+- Guest: a person for a pinyin initial (`f-`). Place: a location for a pinyin final (`-ei`)
+- Spot: one of the five areas of a place, one per tone (5 is the neutral tone)
+- Object: a component of a character (`冫`). Scene: the optional story that links guest, spot and objects
+- Card kinds, prompt to answer:
+  - `guest`: initial to name; `place`: final to name; `object`: meaning to glyph
+  - `scene_read`: hanzi to keyword and pinyin; `scene_write`: keyword to hanzi
+  - `word_read`: word to meaning and pinyin
+- Level: an open-ended number. A guest, place or object without its own level uses the lowest level of the
+  characters that use it (`LEVEL_SQL`)
+- A word card is locked until the `scene_read` card of each of its characters qualifies; the `word_unlock`
+  setting says when (`introduced`, `review` or `mastered`)
+- Mastered: every card of the character is in state `review` with an interval of at least
+  `mastered_interval_days` (21 by default), kept in the `mastery` table
+- Level in progress: the level of the next new card that is not a word; when none is left, the highest level with a
+  reviewed card (`learning_now()` in `reviews.py`). The only meaning of "current level" anywhere in the app
+
+## Hard rules
+
+- `review_log` is append-only except for these operations: undo (`undo_last()` deletes the last row), rebuild
+  (`rebuild()` rewrites the computed columns) and progress reset (`reset_progress()` empties it) in `reviews.py`, and
+  item deletion (`delete_item()` and `delete_word()` in `content.py`, `delete_character()` in `api.py`: the cards and
+  their log rows go with the item)
+- The scheduling state of a card is always reproducible from `review_log`. `rebuild()` uses the current scheduler
+  settings, so results change after a settings change, by design; suspension and the introduction date survive it
+- The scheduler is pure: `preview()` and `apply()` behind the `Scheduler` protocol, no database, no clock
+- Schema changes are numbered, idempotent migrations (`PRAGMA user_version`), each with a test
+- Never invent learning data, and never show placeholder numbers in the UI
+- Local-first: no CDN and no network calls at runtime, except the setup the user confirms. Fonts, icons and
+  libraries are bundled
+- Every bundled asset is listed with its licence on the Licences page (`frontend/src/pages/Licences.tsx`)
+- No references to third-party courses, their products or method names (`tests/test_names.py`)
+- A whole review works from the keyboard alone
+- The app never judges typed answers: it shows the correct answer next to what was typed, and the user rates
+- Dates are en-GB, always through `frontend/src/format.ts`. An item's date (due dates in lists, panels and tables)
+  always includes the year; a short message about the next few days ("Next card due on 16 December") may omit the
+  current year; the Dashboard header keeps its full date
+- Hanzi always use the system CJK stack (`--font-hanzi`); no CJK font is bundled
+
+## Known pitfalls
+
+- `~/Ziying` is the user's real data and the default of every command. Pass `--data` or set `ZIYING_HOME`
+- On Windows a running app locks `ziying.exe`: after a version change `uv run` fails until the app is stopped.
+  `uv run --no-sync <command>` works meanwhile. Never stop the user's app
+- SQLite connections need `check_same_thread=False`, and each request gets its own (`get_conn` in `api.py`)
+- `with db.connect() as c` does not close the connection: use `contextlib.closing`
+- Pydantic request models live at module level in `api.py`; inside a function FastAPI reads the body as a query
+  parameter and answers 422
+- CLI commands open the database through `_open()` or `prepare_database()`: `connect()` alone fails when the data
+  folder is missing, and skips the backup before a migration
+- New cards are ordered by the lesson position of characters of the item's own level only: a character of another
+  level that uses the same guest, place or object must not move it (`ORDER_SQL` in `reviews.py`)
+- `Modal` and other code check `selectOpen()` before acting on Esc: the first Esc belongs to an open `Select`
+- `ItemDialog.tsx`, `App.tsx` and the pages form an import cycle: constants a page reads while loading go into a
+  file of their own, as `frontend/src/components/dialogFields.ts` does
+- The dev server does not proxy `/resources`, so recordings and stroke data do not load there; check them in a build
+- Do not rebuild the frontend while a walkthrough runs: the app serves the same static files
+- `tests/test_names.py` scans every file, this one too, for forbidden words; write MiB for megabytes
+
+## Workflow
+
+- For non-trivial changes, present a plan and wait for approval
+- Done means: backend and frontend tests pass, the TypeScript check and the build pass, and the walkthrough has no
+  failed step and no console error
+- Commit the rebuilt `src/ziying/static/` together with the source change
+- Beta: no CHANGELOG entries and no version bumps until v1.0.0, unless the user asks
+- Screenshots are for checking your own work: never save or commit them, and delete any you create
+- Visual checks use Sky after rain, light and dark, plus one other theme family
+- When you change a convention, update this file or the matching file in `.claude/rules/` in the same change

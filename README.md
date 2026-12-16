@@ -486,7 +486,7 @@ npm run fonts                    # copies the bundled fonts from their @fontsour
 npm run screenshots -- <url> [dir] [font ...]   # every theme and version, against a scratch copy
 npm run screenshots:patterns -- <url> [dir]    # patterns On/Off in every variant + contrast check (empty scratch folder)
 npm run screenshots:v05 -- <url> [dir]         # sessions, summaries, the create dialog, spots, heatmap (empty scratch folder)
-node tools/ui-walkthrough.mjs <url> [dir]      # v0.6.1 checks, sidebar video + screenshots (empty scratch folder)
+node tools/ui-walkthrough.mjs <url> [dir]      # drives the whole interface, sidebar video + screenshots (scratch folder holding only resources/)
 ```
 
 The screenshot scripts write to a folder outside the repository (the system temp folder when none is given)

@@ -30,3 +30,8 @@ frontend/node_modules/
 ziying-export*.json
 *-export.json
 export*.json
+
+# Local Claude Code files and scratch output
+CLAUDE.local.md
+.claude/settings.local.json
+artifacts/

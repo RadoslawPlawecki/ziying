@@ -20,7 +20,7 @@ from pathlib import Path
 # user_version of the v0.5 schema. Databases of v0.1 (user_version 1-5) are upgraded by migrate_to_v6(),
 # v0.2 databases (6) by migrate_to_v7(), which adds words, and v0.3/v0.4 ones (7) by migrate_to_v8(), which adds
 # the session phases and the typed keyword / pinyin of the review log. v0.5 databases (8) only get their
-# settings migrated to v9: the old default themes count as unset, so they move to the new default, Xuan.
+# settings migrated to v9: the old default themes count as unset, so they move to the default, Sky after rain.
 SCHEMA_VERSION = 9
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")

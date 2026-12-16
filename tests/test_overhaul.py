@@ -1,6 +1,6 @@
 """v0.6 (UI overhaul): the about endpoint and the repository URL, the global search, the sidebar counts, the
 dashboard's week stats with an honest previous week, the current level, the Levels chips, and the one-time
-move of the old default themes to Xuan."""
+move of the old default themes to Sky after rain."""
 
 import json
 from contextlib import closing
@@ -216,7 +216,12 @@ def test_recent_sessions_carry_recalled_and_the_last_review(loaded):
     assert s["reviewed"] == 6 and s["recalled"] == 4 and s["last_review"]
 
 
-# ------------------------------------------------------------------ settings: old defaults move to Xuan, once
+# ------------------------------------------------------------------ settings: old defaults move to Sky after rain, once
+def test_a_new_install_starts_on_sky_after_rain_and_follows_the_system(client):
+    s = client.get("/api/settings").json()["settings"]
+    assert (s["appearance_mode"], s["light_theme"], s["dark_theme"]) == ("system", "sky", "sky")
+
+
 def _db_at_v8(path, rows):
     with closing(db.connect(path)) as c:
         db.init_db(c)
@@ -243,6 +248,19 @@ def test_explicit_theme_choices_stay(tmp_path):
         db.init_db(c)
         s = get_settings(c)
         assert (s["light_theme"], s["dark_theme"]) == ("ink", "focus")
+
+
+def test_a_database_from_v060_follows_the_default_or_keeps_its_choice(tmp_path):
+    """v0.6.0 (schema 9 already) had another default, but stored only what was chosen: without a stored theme it is
+    on Sky after rain, and a stored Xuan was a choice."""
+    for rows, expected in (({}, ("sky", "sky")), ({"dark_theme": "xuan"}, ("sky", "xuan"))):
+        path = tmp_path / f"v9-{len(rows)}.db"
+        _db_at_v8(path, rows)
+        with closing(db.connect(path)) as c:
+            c.execute("PRAGMA user_version = 9")
+            db.init_db(c)
+            s = get_settings(c)
+            assert (s["light_theme"], s["dark_theme"]) == expected
 
 
 def test_the_move_runs_once(tmp_path):
