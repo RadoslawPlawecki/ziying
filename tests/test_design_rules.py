@@ -173,3 +173,57 @@ def test_default_card_labels_have_no_middle_dot():
     out = labels.effective({})
     assert out["review_scene_read"] == "Scene (read)" and out["review_scene_write"] == "Scene (write)"
     assert not [v for v in out.values() if "\u00b7" in str(v)]
+
+
+# Spacing: every margin, padding and gap is a --space token (4, 8, 12, 16, 24, 32, 48 px), 0, or a 1 px hairline.
+SPACING_CSS = re.compile(
+    r"(?<![\w-])((?:margin|padding)(?:-(?:top|bottom|left|right|inline|block)(?:-start|-end)?)?|gap|row-gap|column-gap)"
+    r"\s*:\s*([^;}]*)"
+)
+SPACING_JS = re.compile(
+    r"\b((?:margin|padding)(?:Top|Bottom|Left|Right|Inline|Block)?(?:Start|End)?|gap|rowGap|columnGap)"
+    r"\s*:\s*('[^']*'|\"[^\"]*\"|`[^`]*`|-?\d*\.?\d+)"
+)
+# allowlist: (file, text on the line, why)
+SPACING_ALLOW = [
+    ("WritingQuiz.tsx", "renderer: 'svg'", "hanzi-writer's own option: the drawing's inset in its SVG, not CSS"),
+    ("index.css", ".heatmap {", "chart marks: the activity cells 3 px apart"),
+    ("index.css", ".heat-col {", "chart marks: the activity cells 3 px apart"),
+    ("index.css", ".heat-days {", "chart marks: the weekday names on the cells' 3 px rhythm"),
+]
+# the forecast's bars are 2 px apart (BAR_GAP in pages/Dashboard.tsx): a chart mark, set inline from a constant
+
+
+def _raw_px(value: str) -> list[str]:
+    return [n for n in re.findall(r"(-?\d*\.?\d+)px", value) if abs(float(n)) > 1]
+
+
+def test_spacing_uses_only_the_tokens():
+    bad = []
+    for p in sources():
+        lines = without_comments(p.read_text(encoding="utf-8")).splitlines()
+        for i, line in enumerate(lines, 1):
+            if any(p.name == f and t in line for f, t, _ in SPACING_ALLOW):
+                continue
+            for m in SPACING_CSS.finditer(line):
+                if _raw_px(m.group(2)):
+                    bad.append(f"{p.relative_to(ROOT)}:{i}: {m.group(0).strip()[:100]}")
+            if p.suffix in (".ts", ".tsx"):
+                for m in SPACING_JS.finditer(line):
+                    v = m.group(2)
+                    number = re.fullmatch(r"-?\d*\.?\d+", v)  # React reads a bare number as px
+                    if (number and abs(float(v)) > 1) or (not number and _raw_px(v)):
+                        bad.append(f"{p.relative_to(ROOT)}:{i}: {m.group(0).strip()[:100]}")
+    assert bad == []
+
+
+def test_the_spacing_scan_catches_raw_values():
+    assert _raw_px("8px 12px") == ["8", "12"] and _raw_px("1px 0 -1px") == []
+    assert SPACING_CSS.search(".x { padding: 0 10px; }") and not SPACING_CSS.search(".x { scroll-margin: 10px; }")
+    assert SPACING_JS.search("style={{ marginTop: 6 }}") and SPACING_JS.search("style={{ gap: '6px' }}")
+
+
+def test_the_spacing_tokens_are_the_scale():
+    css = (SRC / "index.css").read_text(encoding="utf-8")
+    scale = dict(re.findall(r"--space-(\d):\s*(\d+)px", css))
+    assert scale == {"1": "4", "2": "8", "3": "12", "4": "16", "5": "24", "6": "32", "7": "48"}
