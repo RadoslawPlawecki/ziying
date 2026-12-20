@@ -30,6 +30,8 @@
 //     "+n" and the heading "Used by 100 characters" (a link) opens the filtered Characters list; the character edit page at 1440, 1280 and
 //     1024 px (no horizontal overflow, paired cards aligned); a toast (bottom right, left-aligned, 5 s, held
 //     while hovered).
+//   - spacing: the key gaps of the spacing system, from bounding boxes within 1 px, on the Dashboard, the Characters
+//     list, a create dialog and the New character page.
 // Any console error, page error or failed request fails the run. Then screenshots in Xuan paper, Ink night and
 // Focus dark at 1440×900: the sidebar expanded and collapsed (one item hovered), Dashboard with the sidebar
 // expanded and collapsed, Levels, Characters with one row hovered and with the peek panel, Guests, Places, the
@@ -1598,6 +1600,123 @@ async function round9(browser) {
   }
 }
 
+// ------------------------------------------------------------------ the spacing system: key gaps, measured
+/** The gaps of .claude/rules/frontend-design.md (Spacing system), from bounding boxes, each within 1 px. */
+async function spacing(browser) {
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 }, { reducedMotion: 'reduce' })
+  const near = (v, want) => Math.abs(v - want) <= 1
+  const check = (name, got) => {
+    const bad = Object.entries(got).filter(([, [v, want]]) => !near(v, want))
+    step(`spacing, ${name}`, bad.length === 0, bad.length ? bad.map(([k, [v, want]]) => `${k} ${v} (want ${want})`).join('; ') : 'all within 1 px')
+  }
+  /** Box helpers run in the page: the inner edge of a box (inside its border), and the left edge of a text node. */
+  const helpers = () => {
+    window.__r = (el) => el.getBoundingClientRect()
+    window.__inner = (el) => {
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el)
+      return { top: r.top + parseFloat(cs.borderTopWidth), left: r.left + parseFloat(cs.borderLeftWidth),
+        right: r.right - parseFloat(cs.borderRightWidth), bottom: r.bottom - parseFloat(cs.borderBottomWidth) }
+    }
+    window.__pads = (el) => { const cs = getComputedStyle(el); return [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].map(parseFloat) }
+    window.__textLeft = (el) => {
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.textContent.trim() ? 1 : 3) })
+      const n = w.nextNode(); if (!n) return NaN
+      const range = document.createRange(); range.selectNodeContents(n); return range.getBoundingClientRect().left
+    }
+  }
+  try {
+    // Dashboard: 32 px above the header, 24 px to the tiles, tiles 24 px apart both ways, 24 px padding on every side
+    await go(page, '#/')
+    await page.evaluate(helpers)
+    const dash = await page.evaluate(() => {
+      const pg = __r(document.querySelector('main .page')), head = __r(document.querySelector('.dash-head'))
+      const rows = [...document.querySelectorAll('.dash-rows > .dash-row')]
+      const wide = rows.find((r) => r.children.length > 1)
+      const [a, b] = wide ? [...wide.children].map(__r) : []
+      const tile = document.querySelector('.dtile')
+      const first = tile.firstElementChild
+      return {
+        'page top to header': [head.top - pg.top, 32],
+        'header to first tile': [__r(rows[0]).top - head.bottom, 24],
+        'tile to tile, across': [b.left - a.right, 24],
+        'row to row': [__r(rows[1]).top - __r(rows[0]).bottom, 24],
+        'tile padding top': [__r(first).top - __inner(tile).top, 24],
+        'tile padding left': [__r(first).left - __inner(tile).left, 24],
+        'tile padding, all sides': [new Set(__pads(tile)).size === 1 ? __pads(tile)[0] : -1, 24],
+      }
+    })
+    check('Dashboard: header 32 px down and 24 px above the tiles, tiles 24 px apart, 24 px padding all round', dash)
+
+    // a Library list: header, toolbar, list; 40 px rows whose text starts under the group title's
+    await go(page, '#/library/characters?group=level')
+    await page.evaluate(helpers)
+    const list = await page.evaluate(() => {
+      const pg = __r(document.querySelector('main .page')), head = __r(document.querySelector('.lib-head'))
+      const bar = __r(document.querySelector('.list-toolbar')), gl = __r(document.querySelector('.glist'))
+      const rows = [...document.querySelectorAll('.glist-row')].slice(0, 3).map(__r)
+      const toggle = document.querySelector('.glist-toggle'), row = document.querySelector('.glist-row')
+      return {
+        'page top to header': [head.top - pg.top, 32],
+        'header to toolbar': [bar.top - head.bottom, 24],
+        'toolbar to list': [gl.top - bar.bottom, 12],
+        'row pitch': [rows[1].top - rows[0].top, 40],
+        'row text under the group title': [__textLeft(row) - __textLeft(toggle), 0],
+      }
+    })
+    check('Characters: header 32 px down, 24 px to the toolbar, 12 px to the list, 40 px rows aligned with the group title', list)
+
+    // a dialog: 24 px padding, 4 px from label to control, 12 px between fields
+    await go(page, '#/library/guests')
+    await page.keyboard.press('n')
+    await page.waitForSelector('.modal .field')
+    await pause(300)
+    await page.evaluate(helpers)
+    const dlg = await page.evaluate(() => {
+      const body = document.querySelector('.modal-body'), head = document.querySelector('.modal-head')
+      const fields = [...body.querySelectorAll('.field')].filter((f) => f.offsetParent)
+      const f0 = fields[0], label = f0.querySelector('.field-label'), control = label.nextElementSibling
+      const hp = __pads(head), bp = __pads(body), fp = __pads(document.querySelector('.modal-foot'))
+      return {
+        'header padding': [hp.every((v) => v === hp[0]) ? hp[0] : -1, 24],
+        'body padding': [bp.every((v) => v === bp[0]) ? bp[0] : -1, 24],
+        'footer padding left and right': [fp[1] === fp[3] ? fp[1] : -1, 24],
+        'body to first field': [__r(f0).top - __r(body).top, 24],
+        'label to control': [__r(control).top - __r(label).bottom, 4],
+        'field to the field under it': [__r(fields.find((f) => __r(f).top >= __r(f0).bottom)).top - __r(f0).bottom, 12],
+        'field beside field': [__r(fields[1]).left - __r(f0).right, 16],
+        'title and body share a left edge': [__r(head.querySelector('h2')).left - __r(f0).left, 0],
+      }
+    })
+    check('a create dialog: 24 px padding, 4 px label to control, 12 px between fields', dlg)
+    await page.keyboard.press('Escape')
+
+    // New character: the page header, then cards with 24 px padding, 16 px between field groups
+    await go(page, '#/characters/new')
+    await page.waitForSelector('.editor-grid .form-section')
+    await page.evaluate(helpers)
+    const form = await page.evaluate(() => {
+      const pg = __r(document.querySelector('main .page')), hd = document.querySelector('.edit-head')
+      const back = __r(hd.querySelector('.back')), h1 = __r(hd.querySelector('h1'))
+      const card = document.querySelector('.editor-grid .form-section'), kids = [...card.children].filter((c) => c.offsetParent)
+      const field = card.querySelector('.field'), label = field.querySelector('.field-label'), control = label.nextElementSibling
+      const cp = __pads(card)
+      return {
+        'page top to back link': [back.top - pg.top, 32],
+        'back link to title': [h1.top - back.bottom, 8],
+        'header to first card': [__r(card).top - __r(hd).bottom, 24],
+        'card padding, all sides': [cp.every((v) => v === cp[0]) ? cp[0] : -1, 24],
+        'card top to heading': [__r(kids[0]).top - __inner(card).top, 24],
+        'heading to first field group': [__r(kids[1]).top - __r(kids[0]).bottom, 16],
+        'field group to field group': [__r(kids[2]).top - __r(kids[1]).bottom, 16],
+        'label to control': [__r(control).top - __r(label).bottom, 4],
+      }
+    })
+    check('New character: back link 32 px down, title 8 px under it, cards 24 px under the header with 24 px padding, groups 16 px apart, 4 px label to control', form)
+  } finally {
+    await context.close()
+  }
+}
+
 // ------------------------------------------------------------------ v0.6.2: page headers and the lists
 /** Every Due cell: the full date with its year (format.ts formatDue), or a dash for a new card. */
 const DUE = /^(—|\d{1,2} (January|February|March|April|May|June|July|August|September|October|November|December) \d{4})$/
@@ -2310,14 +2429,16 @@ const browser = await chromium.launch()
 let files = []
 try {
   await setup(browser)
-  const only = process.env.WALK_ONLY // filters, linked, forms or v062 (with the review answer): setup and those checks only
+  const only = process.env.WALK_ONLY // filters, linked, forms, spacing or v062 (with the review answer): setup and those checks only
   if (only === 'v062') { await v062(browser); await round5(browser) }
+  else if (only === 'spacing') await spacing(browser)
   else if (only === 'linked') await linkedObjects(browser)
   else if (only === 'forms') await formPages(browser)
   else await filters(browser)
   if (!only) {
     await linkedObjects(browser)
     await formPages(browser)
+    await spacing(browser)
     await sidebarFold(browser)
     await round6(browser)
     await foldRealtime(browser)
