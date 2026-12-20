@@ -840,7 +840,7 @@ async function round5(browser) {
     rows: [...document.querySelectorAll('.tc-row:not(.tc-head)')].map((r) => r.textContent),
     marks: document.querySelectorAll('.typed-compare [class^="d-"], .typed-compare svg').length,
   }))
-  // 9. the spacing: three equal blocks over the divider's width with shared baselines; "You typed" 40 px after the
+  // 9. the spacing: three equal blocks over the divider's width with shared baselines; "You typed" 48 px after the
   // column of the correct answers, which fits the longest (120 px at least)
   const answer = await page.evaluate(() => {
     const r1 = (n) => Math.round(n * 10) / 10
@@ -873,10 +873,10 @@ async function round5(browser) {
     return out
   })
   const near = (xs, d = 1) => spread(xs) <= d
-  step('Review answer (v0.6.2): guest, place and objects in three equal blocks, 32 px apart, over the divider\'s width; labels on one baseline, first values on one baseline; "You typed" 40 px after the correct answers (a column of 120 px at least, as wide as the longest), its heading on its left edge',
+  step('Review answer (v0.6.2): guest, place and objects in three equal blocks, 32 px apart, over the divider\'s width; labels on one baseline, first values on one baseline; "You typed" 48 px after the correct answers (a column of 120 px at least, as wide as the longest), its heading on its left edge',
     answer.widths.length === 3 && near(answer.widths) && answer.gaps.every((g) => Math.abs(g - 32) <= 0.5) && answer.ends.every((e) => Math.abs(e) <= 0.5) && answer.objects > 0 &&
-    near(answer.labels, 0.5) && near(answer.values, 0.5) && answer.correctLeft === 160 && Math.abs(answer.headLeft) <= 1 &&
-    Math.abs(answer.gap.column - 40) <= 1 && answer.gap.width === 120 && Math.abs(answer.longGap.text - 40) <= 1, JSON.stringify(answer))
+    near(answer.labels, 0.5) && near(answer.values, 0.5) && answer.correctLeft === 168 && Math.abs(answer.headLeft) <= 1 &&
+    Math.abs(answer.gap.column - 48) <= 1 && answer.gap.width === 120 && Math.abs(answer.longGap.text - 48) <= 1, JSON.stringify(answer))
   const red1 = await incorrectFree()
   step('Review: a wrong answer shows the correct one, then what was typed, plain under one "You typed" heading; nothing in the Incorrect colour',
     wrong.head === 'You typed' && wrong.rows.length === 2 && wrong.rows[0].endsWith('You typed H') && wrong.rows[1].endsWith('You typed tǎ') &&
@@ -1590,9 +1590,9 @@ async function round9(browser) {
     await page.keyboard.press('ArrowDown')
     const create = page.getByRole('option', { name: /Create/ })
     if (await create.count()) { await create.first().click(); await page.waitForSelector('.modal'); await pause(200); await measure('create dialog'); await page.keyboard.press('Escape') }
-    const bad = gaps.filter((g) => Math.abs(Number(g.split(' ').at(-1)) - 6) > 0.5)
-    step('every form: 6 px between a field and its helper text (character editor, new word, place page, create dialog)',
-      gaps.length >= 4 && bad.length === 0 && gaps.some((g) => g.startsWith('create dialog')), `${gaps.length} measured; ${bad.join('; ') || 'all 6'}`)
+    const bad = gaps.filter((g) => Math.abs(Number(g.split(' ').at(-1)) - 4) > 0.5)
+    step('every form: 4 px between a field and its helper text (character editor, new word, place page, create dialog)',
+      gaps.length >= 4 && bad.length === 0 && gaps.some((g) => g.startsWith('create dialog')), `${gaps.length} measured; ${bad.join('; ') || 'all 4'}`)
   } finally {
     await context.close()
   }

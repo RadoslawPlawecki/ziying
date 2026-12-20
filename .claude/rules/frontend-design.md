@@ -11,20 +11,33 @@ paths:
 - No coloured card stripes, emoji icons, eyebrow badges or ALL-CAPS labels
 - No middle dot (U+00B7) as a separator: use a gap (`.parts`), a label and value, a comma or a new line
 - No filler or explanatory microcopy. Copy is specific ("了 added to Level 9") and numbers are real
-- Radii: 6 px tiles, 4 px controls, 999 px chips (`--r-tile`, `--r-control`, `--r-chip`)
-- Icons come from `frontend/src/components/Icon.tsx`
+- Radii: 6 px tiles, 4 px controls, 999 px chips (`--r-tile`, `--r-control`, `--r-chip`); icons from `Icon.tsx`
 - The terms guest, place, spot, object, scene and word can be renamed: get them, and the rating names, from
   `useLabels()`
-- `tests/test_design_rules.py` checks gradients, blur, shadows, capitals, violet tokens, emoji in navigation and
-  middle dots
+- `tests/test_design_rules.py` checks gradients, blur, shadows, capitals, violet, emoji, middle dots and spacing
+
+## Spacing system
+
+- Only the tokens: `--space-1` 4px, `--space-2` 8px, `--space-3` 12px, `--space-4` 16px, `--space-5` 24px,
+  `--space-6` 32px, `--space-7` 48px. No raw pixel values for margin, padding or gap (0 and 1 px hairlines aside)
+- Proximity: the closer two things belong together, the smaller the gap
+  - label to field, or text to its own helper: 4px; items inside one component: 8px
+  - fields in a group, rows in a list: 12px (rows split by a divider: `calc(var(--space-3) / 2)` on each side)
+  - groups inside a card or dialog: 16–24px; sections and tiles on a page: 24–32px; page header to content: 24px
+- Containers: padding equal on all sides (cards and dialogs 24px, popovers 12px); the inner gap never exceeds it
+- Controls (buttons, inputs, chips, key caps) have a fixed height; only their horizontal padding is a token
+- Room for an element of fixed size is that size, named in `index.css` (`--peek-w`, `--chevron-size`), not a gap
+- Chart marks are not layout: the forecast's 2 px bar gap stays (`BAR_GAP`)
+- Alignment: elements in one row share a baseline or a centre line; repeated rows share one column grid
+- The same kind of element always gets the same gap everywhere in the app
+- Verify layout changes by measuring gaps in Playwright (bounding boxes, within 1px), not only by screenshots
 
 ## Themes
 
 - `frontend/src/theme/themes.ts` is the only place for colours. Components use `var(--token)`; a hex, `rgb()` or
   `hsl()` value anywhere else fails `frontend/src/theme/registry.test.ts`
 - To add a theme:
-  - an entry in `THEMES` with a light and a dark variant that define every token in `TOKENS`; `extend()` fills in
-    the ones added in v0.6
+  - an entry in `THEMES`, light and dark variants defining every token in `TOKENS` (`extend()` fills in v0.6 ones)
   - its motif in `THEME_PATTERNS` (`frontend/src/theme/patterns.ts`)
   - its id in `THEMES` of `src/ziying/settings.py`, and in the lists of `registry.test.ts` and `patterns.test.tsx`
   - `contrast.test.ts` must pass: 7:1 for text, 4.5:1 for secondary text, accent, category, rating and status
@@ -53,21 +66,19 @@ paths:
 - Dialog: `Modal` in `frontend/src/components/Pickers.tsx`, shown inside `<Presence>`
   - header with title and close button, a body that scrolls on its own, a footer; at most 85vh high
   - 720 px wide (`edit`) or 480 px (`confirm`)
-  - footer order: secondary and destructive actions, a spacer, Cancel, the primary action. Create dialogs put
-    Cancel first, then the spacer
-  - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener. All of
-    this is in `DialogFrame.tsx`, which the global search (`CommandSearch.tsx`) uses too; nothing else sets `aria-modal`
+  - footer: secondary and destructive actions, a spacer, Cancel, the primary action (create dialogs: Cancel first)
+  - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener: all in
+    `DialogFrame.tsx`, also used by `CommandSearch.tsx`; nothing else sets `aria-modal`
 - Full-page form (a character, a word, a place): `useLeaveForm()` in `frontend/src/components/LeaveForm.tsx` gives the back
   link with its Esc cap, the "Discard changes?" dialog and the keys
-  - Esc and the back link go back in history, to the page that led here (`frontend/src/entry.ts`), or to the form's own
-    list when nothing did; the link is named after where it leads
-  - Save is Ctrl/Cmd+Enter, Save and add next has Shift too, as in create dialogs; the caps are on the buttons
-    (`.form-save`). Saving goes back to the same place as Esc
+  - Esc and the back link go back to the page that led here (`frontend/src/entry.ts`), else to the form's list; the
+    link is named after where it leads
+  - Save is Ctrl/Cmd+Enter, Save and add next adds Shift; caps on the buttons (`.form-save`). Saving goes where Esc does
   - fields filled in automatically are not a change of the user's
   - a control that closes on Esc calls `preventDefault()`, so the page under it stays
 - Select: `frontend/src/components/Select.tsx`, a themed listbox. No native select element (a test checks)
 - Field: `frontend/src/components/Field.tsx`
-  - label, control, helper and error are 6 px apart; field groups 16 px apart on pages, fields 12 px apart in dialogs
+  - label, control, helper and error are 4 px apart; field groups 16 px apart on pages, fields 12 px apart in dialogs
   - "optional" is the only text beside a label; help goes under the control
   - a Level field is 80 px wide
 - Toast: `showToast()` from `frontend/src/components/Toast.tsx`; confirmations go after 5 s, errors stay
@@ -75,42 +86,34 @@ paths:
   - header and rows share one column grid, so fixed meta columns (Status, Due) line up
   - 40 px rows; group headers on `surface-2` with the count in a small chip
   - hover is a rounded tint 4 px in from the sides; over 300 rows the list is virtualised
-- Peek panel: `frontend/src/components/Peek.tsx`, 420 px at the right, for characters and words. The list keeps the
-  focus; moving to another row changes only the content. `usePeeked()` and `useListPeek()` hold its state: going back
-  to a page opens the panel it had open
+- Peek panel: `Peek.tsx`, 420 px at the right, for characters and words. The list keeps the focus; another row changes
+  only the content. `usePeeked()` and `useListPeek()` hold its state: going back to a page reopens it
 - Tooltip with layout: `Tip.tsx`. Popover or menu box: `PopPanel` in `Presence.tsx`. Empty page: `EmptyState.tsx`
 
 ## Layout
 
-- Edit pages (`.edit-head`) and banners (`.page-band`): 32 px above the header, 8 px between the back link and the
-  title, 24 px to the first card
-- Lists (`.lib-head`) and the Dashboard (`.dash-head`): 30 px above the header, 14 px under it; then 10 px under a
-  list's toolbar, and 14 px between Dashboard tiles
+- Every page header (`.edit-head`, `.page-band`, `.lib-head`, `.dash-head`): 32 px above it, 24 px to the content;
+  8 px between a back link and the title, 12 px under a list's toolbar, 24 px between Dashboard tiles
 - Library toolbar order: search, Filter, Display, then New with its `N` key cap inside the button, then the ⋯ menu
 - The result count shows only while a search or filter is on
 - A linked object (also a character): no mark in the list (there is a filter), "Also an object" in the peek
   panel, and the line of `ObjectLink.tsx` under Glyph in its dialogs. Its glyph is read-only until it is unlinked
-- New opens a dialog with Create and Create and add another. Characters open their full page instead; the full page
-  for a word is in the ⋯ menu
+- New opens a dialog (Create, Create and add another); Characters open their full page, a word's is in the ⋯ menu
 - Dashboard tile: a title, an optional link, an optional ⋯ menu, then the content. No icon beside the title. Rows
   have dividers between them, none under the last
-- Dashboard rows, on 12 shares:
-  - Today 7, Streak above Progress 5; Characters with Words 12; Next N days 6, Activity 6; Hardest 6, New this
-    week 6; This week 6, Milestones 6; Recent sessions 12
-  - a hidden tile leaves its width to the others in its row; an empty row collapses
-  - Characters (62 %) and Words (38 %) share a tile: a hairline with 24 px on both sides, each with its heading and
-    Open link, stacked below 1100 px. Words is never cut off: beside 1 or 2 levels it may
-    make the tile taller, never above the mosaic's limit of 10 rows
-- No teasers, no flicker: a tile appears once it has something real to show, never as a placeholder, and then stays,
-  as thresholds look at all data so far (This week shows zeros on a Monday). They are in `dashboard_tiles()` in
-  `src/ziying/reviews.py`:
+- Dashboard rows, on 12 shares: Today 7, Streak above Progress 5; Characters with Words 12; Next N days 6, Activity 6;
+  Hardest 6, New this week 6; This week 6, Milestones 6; Recent sessions 12. A hidden tile leaves its width to its row;
+  an empty row collapses
+- Characters (62 %) and Words (38 %) share a tile, each with its heading and Open link, a hairline with 24 px on both
+  sides, stacked below 1100 px. Words is never cut off: it may make the tile taller, never above the mosaic's 10 rows
+- No teasers, no flicker: a tile appears once it has something real to show and then stays (thresholds look at all
+  data so far; This week shows zeros on a Monday), in `dashboard_tiles()` in `src/ziying/reviews.py`:
   - no characters: only Get started (New character, Import), no other tile and no zeros
   - Today, Progress, Characters with Words: 1 character. Streak, Activity, This week: the first review
   - Next N days: a card has got a due date. Milestones: 1 reached. Recent sessions: 1 with reviews
   - Hardest (2 misses in 30 days) and New this week (7 days) keep their own windows
-- Mosaic states, in the legend and the Progress bar too: new an outline, learning and in review a 40 % tint of
-  `warning` and `success`, mastered the full `accent-fill` with `on-accent` hanzi. Every pair stays at least ΔE00 15
-  apart (`contrast.test.ts`)
+- Mosaic states (legend and Progress bar too): new an outline, learning and in review a 40 % tint of `warning` and
+  `success`, mastered `accent-fill` with `on-accent` hanzi; every pair ΔE00 15 apart at least (`contrast.test.ts`)
 - A tile's main figure: `.big-row`, a `.big-number` and its unit or state beside it, muted, on one baseline
 - List state (search, filters, grouping, sort, columns) lives in the address through `useListView()`
 
@@ -119,9 +122,8 @@ paths:
 - Popovers, menus and dialogs: 140 ms in, 100 ms out, scale 0.97, transform and opacity only (`.pop-anim`)
 - Sidebar width: 200 ms; icons never move sideways. The page keeps its old width until the end, so nothing reflows
 - Group fold: 180 ms; groups over 100 rows fade in instead. Page change: 120 ms fade with a 4 px rise
-- Everything honours `prefers-reduced-motion` (`tests/test_design_rules.py`): one rule in `frontend/src/index.css` turns
-  every transition off, each animation has its own reduced rule beside it, and scripts ask `prefersReducedMotion()`.
-  Stroke order then plays only when asked to
+- `prefers-reduced-motion` (`tests/test_design_rules.py`): one rule in `index.css` turns every transition off, each
+  animation has its own reduced rule, scripts ask `prefersReducedMotion()`; stroke order then plays only when asked
 
 ## Sidebar
 
@@ -143,6 +145,5 @@ paths:
 
 - Keyboard focus is a 2 px ring in `--focus-ring`; never remove it without an equal replacement
 - Colour is never the only cue: add a label, an icon or a shape
-- When the user might not know why an action is unavailable, use `aria-disabled` with the reason in
-  `aria-describedby`, as the Too easy button does; it keeps its normal content, greyed
-- Plain `disabled` is fine where the reason is obvious, such as Save with a required field still empty
+- An action unavailable for a reason the user may not know: `aria-disabled`, the reason in `aria-describedby`, its
+  content greyed (the Too easy button). Plain `disabled` where it is obvious (Save with a required field empty)

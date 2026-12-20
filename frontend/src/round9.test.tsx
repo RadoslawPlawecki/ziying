@@ -1,4 +1,4 @@
-/* Round 9: one Field for every form (label, control, helper, error; index.css spaces them 6 px apart). */
+/* Round 9: one Field for every form (label, control, helper, error; index.css spaces them 4 px apart). */
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import Field from './components/Field'
