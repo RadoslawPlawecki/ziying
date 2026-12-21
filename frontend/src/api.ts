@@ -157,6 +157,8 @@ export interface AppSettings {
   rating_sound_volume: number
   quiz_good_max_mistakes: number
   quiz_hard_max_mistakes: number
+  /** writing reviews: draw freely, then compare with the numbered strokes and rate (off: the stroke-by-stroke quiz) */
+  free_drawing: boolean
 }
 
 export interface LabelsPayload {
@@ -196,6 +198,8 @@ export interface ReviewCard {
   level: number | null
   prompt: { initial?: string; final?: string; meaning?: string; hanzi?: string; keyword?: string; word?: string }
   quiz: boolean
+  /** a writing card drawn freely (the free_drawing setting): after the reveal, the strokes numbered beside the drawing */
+  free?: boolean
   buttons: Button[]
   reps: number
   lapses: number

@@ -11,7 +11,7 @@ function settings(over: Record<string, unknown> = {}, labels: Record<string, str
       scheduler: { name: 'sm2-steps', params: {} }, new_per_day: 10, new_words_per_day: 5, word_unlock: 'introduced', introduce_lowest_level_first: true,
       guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus', ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', sidebar_library_open: true, day_start_hour: 4,
       mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false, rating_sounds: false, rating_sound_volume: 40,
-      quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, ...over,
+      quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, free_drawing: false, ...over,
     },
     category_labels: { male: 'Male', female: 'Female', fictional: 'Fictional', custom: 'Custom' },
     labels: { preset: 'custom', labels: { ...DEFAULT_LABELS, ...labels }, presets: {}, preset_titles: {}, keys: Object.keys(DEFAULT_LABELS) },
@@ -63,6 +63,60 @@ async function startReview(over: Record<string, unknown> = {}) {
   await screen.findByText('土')
   await act(async () => { await new Promise((r) => setTimeout(r, 20)) }) // the answer side is fetched ahead
 }
+
+describe('free drawing', () => {
+  it('a writing card drawn freely: a plain pad, then the character with its strokes numbered beside it; the user rates', async () => {
+    window.HTMLCanvasElement.prototype.getContext = (() => ({ scale() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} })) as never
+    const WRITE = { ...CARD, kind: 'scene_write', kind_label: 'Scene (write)', prompt: { keyword: 'Soil' }, quiz: false, free: true }
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (init?.method === 'POST') posted.push({ url, body: init.body ? JSON.parse(String(init.body)) : null })
+      if (url === '/api/sessions' && init?.method === 'POST') return json({ session_id: 1 })
+      if (url === '/api/sessions/1/next') return json({ done: false, card: WRITE, counts: { learning: 0, review: 0, new: 1 }, reviewed: 0 })
+      if (url === '/api/cards/7/answer') return json({ ...ANSWER, kind: 'scene_write' })
+      if (url === '/api/cards/7/strokes') return json({ strokes: ['M 100 100 L 900 100', 'M 500 800 L 500 0'], medians: [[[100, 500], [900, 500]], [[500, 800], [500, 100]]] })
+      return json({})
+    }))
+    render(<SettingsProvider initial={settings({ free_drawing: true })}><ReviewPage params={new URLSearchParams('mode=due')} /></SettingsProvider>)
+    await screen.findByText('Draw the character, then compare.')
+    expect(document.querySelector('.drawpad')).not.toBeNull()
+    expect(document.querySelector('.quiz')).toBeNull()
+    expect(document.querySelector('.numbered-strokes')).toBeNull() // not before the answer
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(document.querySelectorAll('.numbered-strokes .stroke-num')).toHaveLength(2))
+    expect([...document.querySelectorAll('.numbered-strokes text')].map((t) => t.textContent)).toEqual(['1', '2'])
+    expect(document.querySelectorAll('.numbered-strokes path')).toHaveLength(2)
+    expect(document.querySelector('#suggestion-reason')).toBeNull() // no suggested rating: the user compares
+    await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
+    expect(posted.filter((p) => p.url.endsWith('/answer')).map((p) => (p.body as { rating: number }).rating)).toEqual([3])
+  })
+
+  it('a word card after a freely drawn writing card has no drawing pad: Meaning, then Pinyin, the Tab cap in Meaning', async () => {
+    window.HTMLCanvasElement.prototype.getContext = (() => ({ scale() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} })) as never
+    const WRITE = { ...CARD, kind: 'scene_write', kind_label: 'Scene (write)', prompt: { keyword: 'Soil' }, quiz: false, free: true }
+    const WORD = { ...CARD, card_id: 8, kind: 'word_read', kind_label: 'Word', prompt: { word: '土地' }, quiz: false, free: false }
+    let served = 0
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (init?.method === 'POST') posted.push({ url, body: init.body ? JSON.parse(String(init.body)) : null })
+      if (url === '/api/sessions' && init?.method === 'POST') return json({ session_id: 1 })
+      if (url === '/api/sessions/1/next') { served += 1; return json({ done: false, card: served === 1 ? WRITE : WORD, counts: { learning: 0, review: 0, new: 2 }, reviewed: served - 1 }) }
+      if (url === '/api/cards/7/answer') return json({ ...ANSWER, kind: 'scene_write' })
+      if (url === '/api/cards/7/strokes') return json({ strokes: ['M 100 100 L 900 100'], medians: [[[100, 500], [900, 500]]] })
+      return json({})
+    }))
+    render(<SettingsProvider initial={settings({ free_drawing: true })}><ReviewPage params={new URLSearchParams('mode=due')} /></SettingsProvider>)
+    await screen.findByText('Draw the character, then compare.')
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(document.querySelector('.numbered-strokes')).not.toBeNull())
+    await act(async () => { fireEvent.keyDown(window, { key: '3' }) })
+    await screen.findByText('土地')
+    expect(document.querySelector('.card-layout.card-word_read')).not.toBeNull()
+    expect(document.querySelector('.drawpad, .numbered-strokes, .writing')).toBeNull()
+    expect([...document.querySelectorAll('.answer-pair > .answer-field .field-label')].map((l) => l.textContent)).toEqual(['Meaning', 'Pinyin'])
+    expect(document.querySelector('.answer-pair > .answer-field:first-child .key-hint')?.textContent).toBe('Tab')
+  })
+})
 
 describe('review playback', () => {
   it('the prompt side shows no media; revealing starts the audio and the GIF', async () => {

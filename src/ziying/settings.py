@@ -36,6 +36,7 @@ DEFAULTS: dict[str, Any] = {
     "rating_sound_volume": 40,  # its volume, 0-100 %
     "quiz_good_max_mistakes": 0,  # writing quiz: up to this many mistakes suggests Good
     "quiz_hard_max_mistakes": 2,  # ...up to this many suggests Too hard; more (or 'show answer') suggests Incorrect
+    "free_drawing": False,  # writing reviews: draw without the stroke-by-stroke check, then compare and rate yourself
 }
 
 MODES = ("light", "dark", "system")
@@ -53,7 +54,7 @@ REMOVED = ("reviews_per_day", "daily_goal")
 log = logging.getLogger(__name__)
 _logged: set[tuple[str, str]] = set()
 BOOL_SETTINGS = ("introduce_lowest_level_first", "autoplay_audio", "autoplay_gif", "loop_gif", "rating_sounds",
-                 "sidebar_library_open")
+                 "sidebar_library_open", "free_drawing")
 
 
 def category_label(settings: dict[str, Any], category: str | None) -> str | None:

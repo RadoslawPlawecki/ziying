@@ -10,7 +10,7 @@ export function testSettings(over: Record<string, unknown> = {}): SettingsRespon
       guest_custom_category_label: 'Custom', labels_preset: 'memory-palace', labels: {}, appearance_mode: 'dark', light_theme: 'sky', dark_theme: 'focus',
       ui_font: 'source-sans-3', scene_font: 'same', background_patterns: 'on', sidebar_library_open: true, day_start_hour: 4,
       mastered_interval_days: 21, autoplay_audio: true, autoplay_gif: true, loop_gif: false, rating_sounds: false, rating_sound_volume: 40,
-      quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, ...over,
+      quiz_good_max_mistakes: 0, quiz_hard_max_mistakes: 2, free_drawing: false, ...over,
     },
     category_labels: { male: 'Male', female: 'Female', fictional: 'Fictional', custom: 'Custom' },
     labels: { preset: 'memory-palace', labels: { ...DEFAULT_LABELS }, presets: {}, preset_titles: {}, keys: Object.keys(DEFAULT_LABELS) },

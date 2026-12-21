@@ -23,6 +23,7 @@ const BOOLS: [keyof AppSettings, string][] = [
   ['autoplay_audio', 'Play audio when the answer is shown'],
   ['autoplay_gif', 'Play stroke GIF when the answer is shown'],
   ['loop_gif', 'Loop the GIF (otherwise it plays once and holds the last frame)'],
+  ['free_drawing', 'Free drawing in writing reviews: draw without stroke checks, then compare with the numbered strokes'],
 ]
 
 const generalOf = (d: SettingsResponse) =>

@@ -13,6 +13,7 @@ import Icon from '../components/Icon'
 import { CategorySelect, useCustomLabel, EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
 import Tip from '../components/Tip'
 import WritingQuiz from '../components/WritingQuiz'
+import NumberedStrokes from '../components/NumberedStrokes'
 import { formatDuration, formatMinutes, formatNumber, plural } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { suggestRating, type QuizResult } from '../quiz'
@@ -479,10 +480,14 @@ function CardView({
   )
   // the writing area stays after the reveal (what you wrote, next to the answer); the quiz stops taking strokes.
   // Keyed by card and session step: a card shown again (a learning step) starts with a fresh quiz and message.
+  // Each child has a key of its own: two siblings with one key left a pad behind on the next card (a word card).
   const workKey = `${card.card_id}-${step}`
+  // free drawing (the free_drawing setting): a plain pad, and once the answer is shown the character with its
+  // strokes numbered beside what was drawn; the user compares and rates (no suggestion)
   const writing = (size: number) => (
     <div className={readOnly ? 'writing frozen' : 'writing'}>
-      {card.quiz ? <WritingQuiz key={workKey} cardId={card.card_id} size={size} onChange={onQuiz} /> : <DrawPad key={workKey} ref={pad} size={size} />}
+      {card.quiz ? <WritingQuiz key={`${workKey}-quiz`} cardId={card.card_id} size={size} onChange={onQuiz} /> : <DrawPad key={`${workKey}-pad`} ref={pad} size={size} />}
+      {card.free && shown && <NumberedStrokes key={`${workKey}-strokes`} cardId={card.card_id} size={size} label="The character with its strokes numbered" />}
     </div>
   )
   const slot = (glyph: string | null, before: 'empty' | 'static') => (
@@ -534,7 +539,7 @@ function CardView({
       <CharHeader slot={slot(it?.glyph ?? null, 'empty')} title={{ text: p.meaning, tooltip: p.meaning }}
                   meta={it
                     ? { text: L.t('object') }
-                    : { text: card.quiz ? 'Which component is it? Write it stroke by stroke.' : 'Which component is it? Write or draw it.' }} />
+                    : { text: card.quiz ? 'Which component is it? Write it stroke by stroke.' : card.free ? 'Which component is it? Draw it, then compare.' : 'Which component is it? Write or draw it.' }} />
     )
     body = <div className="prompt-work">{writing(260)}</div>
     if (shown) answerBody = <>{notes(it.notes)}{usedBy(shown.used_by)}</>
@@ -576,7 +581,7 @@ function CardView({
     header = (
       <CharHeader slot={slot(it?.hanzi ?? null, 'empty')} title={{ text: p.keyword, tooltip: p.keyword }}
                   sub={it ? { text: pinyinLine(it.pinyin) }
-                    : { text: card.quiz ? 'Write the character stroke by stroke.' : 'Write the character.', hint: true, small: true }} />
+                    : { text: card.quiz ? 'Write the character stroke by stroke.' : card.free ? 'Draw the character, then compare.' : 'Write the character.', hint: true, small: true }} />
     )
     body = <div className="prompt-work">{writing(300)}{field('Character', 'Type it if you can…')}</div>
   }
@@ -593,7 +598,8 @@ function CardView({
   return (
     <CardLayout kind={card.kind}>
       {header}
-      <div className="card-prompt">{body}</div>
+      {/* keyed by card and step: nothing of one card's prompt (a drawing pad) is reused for the next one */}
+      <div key={workKey} className="card-prompt">{body}</div>
       {phase === 'revealed' && (
         <div className="card-answer" role="region" aria-label="Answer">
           {shown ? answerBody : <p className="muted">Loading the answer…</p>}

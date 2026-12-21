@@ -290,6 +290,8 @@ def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, A
     pv = sched.preview(st, make_ctx(settings, now, card["id"]))
     lab = labels_mod.effective(settings)
     glyph = quiz_glyph(conn, card)
+    strokes = bool(glyph and resources.stroke_file(glyph))
+    free = bool(settings.get("free_drawing"))
     blocked = too_easy_blocked(conn, session_id, card["id"])
     return {
         "card_id": card["id"],
@@ -298,7 +300,10 @@ def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, A
         "state": card["state"],
         "level": card_level(conn, card["id"]),
         "prompt": prompt_payload(conn, card),
-        "quiz": bool(glyph and resources.stroke_file(glyph)),
+        # a writing card with stroke data: checked stroke by stroke (quiz), or drawn freely and then shown beside the
+        # character with its strokes numbered (free, the free_drawing setting)
+        "quiz": strokes and not free,
+        "free": strokes and free,
         "buttons": [
             {"rating": int(r), "label": lab[f"rating_{int(r)}"], "interval": format_interval(pv[r], now),
              "days": pv[r].interval_days,
