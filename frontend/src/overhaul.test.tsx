@@ -274,16 +274,20 @@ describe('the source code link', () => {
 })
 
 describe('levels', () => {
-  const kinds = { cards_total: 4, states: { new: 1, learning: 1, young: 1, mature: 1, suspended: 0, paused: 0 }, due_today: 1, available: 2, progress: { new: 1, learning: 1, review: 1, mastered: 1 } }
+  const kinds = { cards_total: 4, states: { new: 1, learning: 1, young: 1, mature: 1, suspended: 0, paused: 0 }, due_today: 1, due_now: 1, available: 2, progress: { new: 1, learning: 1, review: 1, mastered: 1 } }
   const level = (n: number, chars: number, mastered: number, due: number): LevelRow => ({
     number: n, title: null, notes: null, characters: chars, mastered, words: 0, cards_total: chars * 2, cards: {},
-    states: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0, paused: 0 }, due_today: due, available: due, available_up_to: due,
+    states: { new: 0, learning: 0, young: 0, mature: 0, suspended: 0, paused: 0 }, due_today: due, due_now: due, available: due, available_up_to: due,
     by_kind: { scene_read: kinds, guest: { ...kinds, progress: { new: 0, learning: 0, review: 0, mastered: 2 } } },
   })
   it('no level is marked as the current one; levels with nothing due are folded; Review N or Up to date', async () => {
-    mockFetch((url) => (url === '/api/levels' ? [level(1, 2, 2, 0), level(2, 2, 1, 0), level(3, 2, 0, 3)]
+    mockFetch((url) => (url === '/api/levels' ? [level(1, 2, 2, 0), { ...level(2, 2, 1, 0), due_today: 3 }, level(3, 2, 0, 3)]
       : url === '/api/content/characters' ? [char(1, '一'), char(2, '二'), char(3, '三', { level: 2 }), char(4, '四', { level: 2 }), char(5, '五', { level: 3 }), char(6, '六', { level: 3 })]
-        : url === '/api/content/words' ? [] : {}))
+        : url === '/api/content/words' ? [{ id: 9, text: '五六', pinyin: 'wǔ liù', meaning: 'five six', level: 3, lesson_order: null, status: 'locked' }]
+          : url === '/api/content/guests' ? [{ id: 1, initial: 'x-', name: 'Guest X', category: 'male', notes: null, level: null, level_effective: 3, missing: [], card_state: 'review' }]
+            : url === '/api/content/places' ? [{ id: 2, final: '-a', name: 'Place A', notes: null, level: null, level_effective: 3, missing: [], spots: [] }]
+              : url === '/api/content/objects' ? [{ id: 3, glyph: '口', meaning: 'Mouth', notes: null, level: null, level_effective: 3, missing: [], stroke_gif_path: null },
+                { id: 4, glyph: '冫', meaning: 'Ice', notes: null, level: null, level_effective: null, missing: [], stroke_gif_path: null }] : {}))
     const { default: LevelsPage } = await import('./pages/Levels')
     await show(<LevelsPage />)
     const heads = [...document.querySelectorAll('.glist-head')] as HTMLElement[]
@@ -291,10 +295,19 @@ describe('levels', () => {
     expect(open).toEqual(['false', 'false', 'true']) // only level 3 has due cards
     expect(document.body.textContent).not.toContain('current')
     expect(within(heads[0]).getByText('Up to date')).toBeTruthy()
+    // level 2's reviews are due later today: a session started now would show none of them, so no Review button
+    expect(within(heads[1]).getByText('Up to date')).toBeTruthy()
+    expect(within(heads[1]).queryByRole('button', { name: /^Review/ })).toBeNull()
+    expect(document.body.textContent).toContain('3 levels, 3 cards due.')
     expect(within(heads[2]).getByRole('button', { name: 'Review 3' })).toBeTruthy()
-    // the summary row of an open level: one chip per card kind with new / learning / in review / mastered
-    const chips = [...document.querySelectorAll('.kind-chip')].map((c) => c.getAttribute('aria-label'))
-    expect(chips).toContainEqual(expect.stringMatching(/: 0 new, 0 learning, 0 in review, 2 mastered$/))
+    // no summary row of card kinds; an open level lists, in learning order, its guests, places, objects, characters
+    // and words (a part with no level yet is in none)
+    expect(document.querySelector('.kind-chip')).toBeNull()
+    const group = heads[2].closest('.glist-group') ?? document
+    const rows = [...group.querySelectorAll('.glist-row')]
+    expect(rows.map((r) => r.getAttribute('data-key')!.replace(/^r:/, ''))).toEqual(['g1', 'p2', 'o3', 'c5', 'c6', 'w9'])
+    expect(rows[0].textContent).toContain('Guest X')
+    expect(rows.slice(0, 3).map((r) => r.getAttribute('href'))).toEqual(['#/library/guests?open=1', '#/places/2', '#/library/objects?open=3'])
     // the Review button does not fold the group; R on the focused header starts the review
     fireEvent.click(within(heads[2]).getByRole('button', { name: 'Review 3' }))
     expect(heads[2].querySelector('.glist-toggle')!.getAttribute('aria-expanded')).toBe('true')

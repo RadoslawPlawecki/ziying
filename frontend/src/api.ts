@@ -116,7 +116,10 @@ export interface CardCounts {
   /** the Levels page's chips: review = in review below the mastered interval */
   progress?: { new: number; learning: number; review: number; mastered: number }
   states: { new: number; learning: number; young: number; mature: number; suspended: number; paused: number; locked?: number }
+  /** Learning cards and reviews due before the study day ends, including reviews due later today. */
   due_today: number
+  /** Cards due now (learning, and reviews due by now): what a review session shows besides new cards. Levels' Review N. */
+  due_now: number
   /** Cards a review session would offer now: due and learning cards, plus new cards within today's limits. */
   available: number
 }

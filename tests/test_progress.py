@@ -61,6 +61,37 @@ def test_a_finished_level_offers_nothing_to_review(client):
     assert client.get("/api/levels").json()[1]["available"] == 0
 
 
+def test_a_level_counts_as_due_only_what_a_session_would_show_now(client):
+    """Levels' Review N counts cards due now (learning and reviews due by now), as the session it starts does:
+    a review due later today is in due_today but not in due_now."""
+    from datetime import timedelta
+
+    from ziying import db
+    from ziying.content import iso
+
+    assert upload(client, LEVELLED, dry_run=False)["applied"]
+    client.put("/api/settings", json={"introduce_lowest_level_first": False, "new_per_day": 100})
+    sid = post(client, "/api/sessions", {"mode": "due", "level": 1})["session_id"]
+    drain(client, sid, rating=4)
+    later = iso(client.clock.t + timedelta(hours=2))  # 12:00, before the study day ends at 04:00 tomorrow
+    conn = db.connect()
+    conn.execute("UPDATE card SET due_at = ? WHERE state = 'review'", (later,))
+    conn.close()
+    level = {lv["number"]: lv for lv in client.get("/api/levels").json()}[1]
+    assert level["due_today"] > 0
+    assert level["due_now"] == level["available"] == 0
+    assert all(k["due_now"] == 0 for k in level["by_kind"].values())
+    sid = post(client, "/api/sessions", {"mode": "due", "level": 1})["session_id"]
+    assert client.get(f"/api/sessions/{sid}/next").json()["done"]
+    # two hours on, the same cards are due now, and the session shows them
+    client.clock.t += timedelta(hours=2)
+    level = {lv["number"]: lv for lv in client.get("/api/levels").json()}[1]
+    assert level["due_now"] == level["due_today"] == level["available"] > 0
+    assert level["due_now"] == sum(k["due_now"] for k in level["by_kind"].values())
+    sid = post(client, "/api/sessions", {"mode": "due", "level": 1})["session_id"]
+    assert len(drain(client, sid)) == level["due_now"]
+
+
 def test_new_cards_come_level_by_level_and_in_lesson_order(client):
     assert upload(client, LEVELLED, dry_run=False)["applied"]
     client.put("/api/settings", json={"new_per_day": 100})

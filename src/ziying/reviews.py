@@ -937,7 +937,9 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
 def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
     """One row per level: characters, mastered, all its cards
     (new/learning/young/mature, due today) and the same broken down by card type in `by_kind`; `available` (and
-    `available_up_to` for this level and every one below) is how many cards a review session would offer now."""
+    `available_up_to` for this level and every one below) is how many cards a review session would offer now, and
+    `due_now` the part of it that is not new: cards in learning and reviews due by now (Levels' Review N). A review
+    due later today is in `due_today` only, since a session started now does not show it."""
     settings = get_settings(conn)
     tomorrow = iso(study_day_start(settings, now) + timedelta(days=1))
     levels = {
@@ -990,15 +992,15 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
                     target["progress"]["mastered" if (r["interval_days"] or 0) >= mastered_days else "review"] += 1
     # what a session would offer right now (due and learning cards, new cards within today's limits): when it is
     # 0 the review buttons are switched off, so a finished level does not look like it still has work
-    def available(flt: dict[str, Any]) -> int:
+    def available(flt: dict[str, Any]) -> tuple[int, int]:
         c = queue_counts(conn, {"mode": "due", **flt}, settings, now)
-        return c["learning"] + c["review"] + c["new"]
+        return c["learning"] + c["review"] + c["new"], c["learning"] + c["review"]
 
     for n, lvl in levels.items():
-        lvl["available"] = available({"level": n})
-        lvl["available_up_to"] = available({"up_to": n})
+        lvl["available"], lvl["due_now"] = available({"level": n})
+        lvl["available_up_to"] = available({"up_to": n})[0]
         for kind, kc in lvl["by_kind"].items():
-            kc["available"] = available({"level": n, "kinds": [kind]})
+            kc["available"], kc["due_now"] = available({"level": n, "kinds": [kind]})
     return list(levels.values())
 
 

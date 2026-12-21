@@ -251,7 +251,7 @@ describe('Levels', () => {
   it('opens at the top: nothing scrolls, only levels with something due are open', async () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll
-    const lv = (number: number, due: number): LevelRow => ({ number, characters: 1, mastered: 0, due_today: due, cards_total: 2, by_kind: {} } as unknown as LevelRow)
+    const lv = (number: number, due: number): LevelRow => ({ number, characters: 1, mastered: 0, due_today: due, due_now: due, cards_total: 2, by_kind: {} } as unknown as LevelRow)
     mockFetch((url) => (url === '/api/levels' ? [lv(1, 0), lv(2, 3)] : url === '/api/content/characters' ? [char(1, '一'), char(2, '二', { level: 2 })] : []))
     const { default: LevelsPage } = await import('./pages/Levels')
     await show(<LevelsPage />)
