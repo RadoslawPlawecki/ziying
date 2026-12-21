@@ -59,6 +59,14 @@ def test_cedict_parsing(tmp_path):
     lv = {r["numbered"]: r for r in cedict.lookup(tmp_path / "c.db", "绿")}
     assert lv["lu:4"]["marked"] == "lǜ" and lv["lu:4"]["short_gloss"] == "green"
     assert cedict.short_gloss(["surname Gan", "dry", "to do"]) == "dry; to do"
+    # pointers to other entries and references inside a gloss are dropped (feedback of 16 December)
+    assert cedict.short_gloss(["erhua variant of 一點|一点[yi1 dian3]", "a bit"]) == "a bit"
+    assert cedict.short_gloss(["also pr. [shang4 mian5]", "above; the aforementioned"]) == "above; the aforementioned"
+    assert cedict.short_gloss(["see 上面|上面[shang4 mian4]", "variant of 跡|迹[ji4]", "CL:個|个[ge4]", "trace"]) == "trace"
+    assert cedict.short_gloss(["a little (Taiwan pr. for 一點|一点[yi1 dian3])"]) == "a little"
+    # only pointers: a reading's hint keeps them, a word's meaning stays empty
+    assert cedict.short_gloss(["variant of 跡|迹[ji4]"]) == "variant of 跡|迹[ji4]"
+    assert cedict.short_gloss(["variant of 跡|迹[ji4]", "see 跡[ji4]"], fallback=False) == ""
 
 
 # ------------------------------------------------------------------ 7b. attaching audio in the editor
@@ -119,6 +127,25 @@ def test_attached_recording_is_stored_on_save_and_follows_pinyin(client):
     assert [a["source"] for a in ch["audio"]] == ["user"]  # your own file is not replaced by a pinyin change
     ch = client.put(f"/api/content/characters/{ch['id']}", json={"audio_remove": True}).json()
     assert ch["audio"] == []
+
+
+def test_free_drawing_turns_the_writing_quiz_into_a_free_drawing(client):
+    """The free_drawing setting: a writing card with stroke data is drawn freely (free) instead of checked stroke by
+    stroke (quiz); the stroke data is still served, for the numbered strokes beside the drawing. Off by default."""
+    install_fake_resources(client.home)
+    make_tu(client)
+    assert client.get("/api/settings").json()["settings"]["free_drawing"] is False
+
+    def write_card():
+        sid = post(client, "/api/sessions", {"mode": "new", "kinds": ["scene_write"]})["session_id"]
+        return client.get(f"/api/sessions/{sid}/next").json()["card"]
+    card = write_card()
+    assert (card["quiz"], card["free"]) == (True, False)
+    assert client.put("/api/settings", json={"free_drawing": True}).status_code == 200
+    card = write_card()
+    assert (card["quiz"], card["free"]) == (False, True)
+    assert client.get(f"/api/cards/{card['card_id']}/strokes").json()["medians"]
+    assert client.put("/api/settings", json={"free_drawing": "yes"}).status_code == 400
 
 
 def test_answer_payload_has_media_and_the_prompt_never_does(client):

@@ -64,10 +64,25 @@ def single_char_readings(lines: Iterable[str]) -> dict[str, dict[str, list[str]]
     return out
 
 
-def short_gloss(glosses: list[str], limit: int = 60) -> str:
-    """A hint: the first meanings that are not 'surname …' or 'variant of …'."""
-    useful = [g for g in glosses if not re.match(r"(surname|(old |unofficial )?variant of|used in|see )", g, re.I)]
-    picked = useful or glosses
+# a gloss that only points at another entry ("erhua variant of 一點|一点[yi1 dian3]", "also pr. [shang4 mian5]", "see 上面")
+POINTER = re.compile(r"(surname|(old |archaic |unofficial |erhua |japanese |taiwan )?variant of|used in|see |also pr\.|also written|"
+                     r"also called|abbr\. for|cl:|taiwan pr\.|erhua of|pr\. \[)", re.I)
+# a reference to another entry inside a gloss: 一點|一点[yi1 dian3], or a bare [pin1 yin1]
+REFERENCE = re.compile(r"\S*\[[a-z:]+[1-5]?( [a-z:]+[1-5]?)*\]", re.I)
+
+
+def clean_gloss(g: str) -> str:
+    """A gloss without its references: a bracket that holds one goes, and a gloss that still names one is dropped."""
+    g = re.sub(r"\s*\([^()]*\[[^\]]*\][^()]*\)", "", g).strip()
+    return "" if REFERENCE.search(g) else g
+
+
+def short_gloss(glosses: list[str], limit: int = 60, fallback: bool = True) -> str:
+    """A hint and a word's meaning: the first meanings that are not 'surname …' or a pointer to another entry
+    ('variant of …', 'see …', 'also pr. …'), without references to other entries. When only those are left: all
+    of them as they are (a reading's hint), or nothing with `fallback` off (a new word's meaning stays empty)."""
+    useful = [c for c in (clean_gloss(g) for g in glosses if not POINTER.match(g)) if c]
+    picked = useful or (glosses if fallback else [])
     text = ""
     for g in picked:
         nxt = f"{text}; {g}" if text else g
@@ -168,4 +183,5 @@ def lookup_word(db_file: Path, text: str) -> dict:
         ).fetchall()
     finally:
         conn.close()
-    return {"available": True, "entries": [dict(r) for r in rows]}
+    # the short gloss again from the full one, so a dictionary built before a change of short_gloss() follows it
+    return {"available": True, "entries": [{**dict(r), "short_gloss": short_gloss(r["gloss"].split("/"), fallback=False)} for r in rows]}
