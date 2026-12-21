@@ -347,6 +347,10 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   // its state on a second, muted line, and has no action
   const recordingState = audio.file || (audio.autoUrl && (id === null || audio.auto !== undefined)) ? 'Added when you save' : 'Attached'
   const recordingName = audio.file ? 'Your file' : currentAudio[0]?.source === 'user' && !audio.autoUrl ? 'Your recording' : 'Recording'
+  // the attached recording is the chosen reading's syllable: the chosen row, outlined, says so (and its state); a
+  // row of its own only for the user's own file, or when no row of the list stands for it
+  const ownFile = Boolean(audio.file) || (currentAudio[0]?.source === 'user' && !audio.autoUrl)
+  const inList = !ownFile && Boolean(playing) && (dict?.readings.length ?? 0) > 1 && Boolean(dict?.readings.some(chosenRow))
   const audioCard = (
     <section className="panel ed-right audio-card" aria-labelledby="sec-audio">
       <h2 id="sec-audio">Audio</h2>
@@ -359,10 +363,12 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
         <div className="readings">
           <p className="tiny">{glyph} has several readings (多音字). Choose one:</p>
           {dict.readings.map((r) => (
-            <div key={r.numbered} className={`reading${chosenRow(r) ? ' chosen' : ''}`}>
+            <div key={r.numbered} className={`reading${chosenRow(r) ? ' chosen' : ''}${chosenRow(r) && inList ? ' attached-row' : ''}`}>
               <PlayButton url={r.audio_url} label={`Play ${r.pinyin}`} />
               <span className="reading-pinyin">{r.pinyin}</span>
-              <span className="reading-gloss" title={r.short_gloss ?? undefined}>{r.short_gloss}</span>
+              {chosenRow(r) && inList
+                ? <span className="reading-rec" title={r.short_gloss ?? undefined}><span className="reading-gloss one-line">{r.short_gloss}</span><span className="reading-rec-state">{recordingState}</span></span>
+                : <span className="reading-gloss" title={r.short_gloss ?? undefined}>{r.short_gloss}</span>}
               <span className="reading-action">
                 {chosenRow(r)
                   ? <span className="reading-box reading-chosen"><Icon name="check" size={14} /><span aria-hidden="true">Chosen</span><span className="sr-only">Chosen reading</span></span>
@@ -376,7 +382,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
         <p className="tiny">Dictionary: <b>{dict.readings[0].pinyin}</b>, {dict.readings[0].short_gloss}</p>
       )}
       <div className="attached">
-        {audio.file || playing ? (
+        {inList ? null : audio.file || playing ? (
           <div className="reading recording">
             {audio.file ? <span /> : <PlayButton url={playing} label="Play the attached audio" />}
             <span className="reading-pinyin">{audio.file ? '' : audio.autoUrl ? marked(audio.auto) : currentAudio[0]?.source === 'user' ? '' : marked(currentAudio[0]?.label)}</span>
@@ -409,7 +415,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
           ? <GifPlayer key={gif.url} src={gif.url} autoplay loop size={200} label={`Stroke order of ${glyph || ch?.hanzi}`} />
           : <span className="muted tiny stroke-frame-note">{gif.state === 'making' ? 'Making the stroke-order GIF…' : glyph ? 'No stroke GIF.' : 'Type a hanzi to make its stroke-order GIF.'}</span>}
       </div>
-      {gif.url && <p className="tiny muted">{gif.state === 'ready' ? 'Preview; stored on Save.' : 'Stored.'}</p>}
+      {gif.url && gif.state === 'ready' && <p className="tiny muted">Preview; stored on Save.</p>}
       {gif.state === 'missing' && <p className="tiny muted">No stroke data for {glyph}{dict && !dict.strokes_installed ? ' (stroke data not installed: Settings → Resources)' : ''}. You can upload a GIF.</p>}
       <div className="button-row card-actions">
         {glyph && gif.state === 'existing' && (
