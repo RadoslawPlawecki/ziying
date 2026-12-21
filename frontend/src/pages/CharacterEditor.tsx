@@ -59,7 +59,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const [guest, setGuest] = useState<Match | null>(null)
   const [place, setPlace] = useState<Match | null>(null)
   const [objects, setObjects] = useState<Match[]>([])
-  /** Also use as an object; the name is null until it is typed, and then follows the keyword */
+  /** Also use as an object, and the name typed for it (null or blank: the object's own name, else the keyword) */
   const [asObject, setAsObject] = useState(false)
   const [objectName, setObjectName] = useState<string | null>(null)
   const [spot, setSpot] = useState<ResolvedSpot | null>(null)
@@ -158,8 +158,10 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const glyph = [...form.hanzi.trim()].length === 1 ? form.hanzi.trim() : ''
   const linkedObject = ch?.linked_object ?? null
   const sameGlyph = useGlyphMatches(linkedObject ? '' : glyph)?.object ?? null
-  // the object's own name while it has one, else the keyword; a name typed here stays
-  const objectNameShown = objectName ?? (linkedObject ?? sameGlyph)?.meaning ?? form.keyword
+  // the name field is empty with the name it gets as its placeholder: the object's own while it has one, else the
+  // keyword; left empty it takes that one on Save (save_linked_object), a name typed here replaces it
+  const objectNamePlaceholder = (linkedObject ?? sameGlyph)?.meaning ?? form.keyword
+  const objectNameTyped = objectName?.trim() ?? ''
   const isNewGlyph = glyph !== '' && glyph !== loadedHanzi.current
 
   useEffect(() => {
@@ -274,7 +276,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const changed = (Object.keys(form) as (keyof Form)[]).some((k) => !auto.includes(k) && form[k] !== start.current.form[k])
     || (!auto.includes('guest') && guest?.id !== start.current.guest) || (!auto.includes('place') && place?.id !== start.current.place)
     || objects.map((o) => o.id).join() !== start.current.objects.join()
-    || asObject !== start.current.asObject || (asObject && objectName !== null && objectName !== (linkedObject?.meaning ?? ''))
+    || asObject !== start.current.asObject || (asObject && objectNameTyped !== '')
     || !!audio.file || audio.remove || chosenMedia
   /** then = 'next': an empty form for the next character; 'close': back to where the page was opened from. */
   const save = async (then: 'next' | 'close') => {
@@ -286,7 +288,8 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
       order: form.order ? Number(form.order) : null, scene: form.scene || null, notes: form.notes || null, source_url: form.source_url || null,
       guest_id: guest!.id, place_id: place!.id, object_ids: objects.map((o) => o.id),
     }
-    if (asObject) { body.as_object = true; body.object_name = objectNameShown }
+    if (asObject) { body.as_object = true; if (objectNameTyped) body.object_name = objectNameTyped }
+    else if (start.current.asObject) body.as_object = false // unticked: the object is unlinked and stays
     if (reading) body.reading = reading.numbered
     if (audio.remove) body.audio_remove = true
     if (audio.auto !== undefined && !audio.file) body.audio_auto = audio.auto
@@ -519,15 +522,18 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
               <ObjectTokens value={objects} onChange={setObjects} invalid={invalid('objects')} level={form.level} />
             </Field>
             <div className="as-object">
-              {/* unlinking is in the object's dialog, so a linked one cannot be unticked here */}
-              <label className="check"><input type="checkbox" checked={asObject} disabled={!!linkedObject} onChange={(e) => setAsObject(e.target.checked)} />
+              {/* the only place that links and unlinks: unticking a linked one unlinks it on Save */}
+              <label className="check"><input type="checkbox" checked={asObject} onChange={(e) => setAsObject(e.target.checked)} />
                 Also use as {withArticle(L.lc('object'))}</label>
               {linkedObject && <a href={`#/library/objects?open=${linkedObject.id}`}>Open the {L.lc('object')}</a>}
             </div>
+            {linkedObject && !asObject && (
+              <p className="tiny muted as-object-note">The {L.lc('object')} <span lang="zh-CN">{linkedObject.glyph}</span> is unlinked on Save; it keeps its name, its card and the strokes.</p>
+            )}
             {asObject && (
               <Field label={`${L.t('object')} name`} hint={!linkedObject && sameGlyph
                 ? `The ${L.lc('object')} ${sameGlyph.glyph} exists already: it is linked on Save and keeps its card.` : undefined}>
-                <input value={objectNameShown} onChange={(e) => setObjectName(e.target.value)} placeholder={form.keyword} />
+                <input value={objectName ?? ''} onChange={(e) => setObjectName(e.target.value)} placeholder={objectNamePlaceholder} />
               </Field>
             )}
             <Field label={L.t('scene')} optional>

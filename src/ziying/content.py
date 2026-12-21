@@ -764,7 +764,8 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
     `place` and `objects` (initial, final, glyphs) are also accepted, but only for items that exist.
     Audio: `audio_auto` = a syllable ('tu3') attaches its recording (null removes the attached one);
     `audio_remove` = true removes every clip.
-    Object: `as_object` = true makes the character an object too, named `object_name` (see save_linked_object).
+    Object: `as_object` = true makes the character an object too, named `object_name` (see save_linked_object); false
+    unlinks its linked object, which stays as an object of its own; absent leaves the link as it is.
     """
     with db.Tx(conn):
         before = conn.execute("SELECT pinyin, tone FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
@@ -833,6 +834,10 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
                 attach_recording(conn, char_id, f"{split_tone(row['pinyin'])[0]}{row['tone']}")
         if data.get("as_object"):
             save_linked_object(conn, char_id, data.get("object_name"))
+        elif data.get("as_object") is False:
+            # unticked in the character form, the only place that links and unlinks: the object stays, unlinked
+            for o in conn.execute("SELECT id FROM object WHERE character_id = ?", (char_id,)).fetchall():
+                unlink_object(conn, o["id"])
         sync_cards(conn)
     return char_id
 

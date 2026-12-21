@@ -61,7 +61,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 - Object: a component of a character (`冫`). Scene: the optional story that links guest, spot and objects
 - Linked object: an object that is also a character (`日`), one to one through `object.character_id`
   - Shared, always the character's: the glyph, the stroke GIF and the recording. The object's own: name, notes, card
-  - Linked and unlinked only by the user (`link_object()`, `unlink_object()` in `content.py`), never automatically
+  - Linked and unlinked only by the user (`link_object()`, `unlink_object()` in `content.py`), never automatically: in the
+    character form ("Also use as an object") or Import and backup's finder; an object's dialogs only show the link
   - Its card has no sound, and asks meaning to glyph like every object
 - Card kinds, prompt to answer:
   - `guest`: initial to name; `place`: final to name; `object`: meaning to glyph

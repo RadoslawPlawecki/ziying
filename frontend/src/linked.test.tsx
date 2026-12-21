@@ -1,4 +1,4 @@
-// A character that is also an object: the line in the object's dialogs, the character form's checkbox, the list's
+// A character that is also an object: the line in the object's dialogs (no linking there), the character form's checkbox, the list's
 // chip, the peek row, the delete question and the finder on Import and backup.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,42 +47,17 @@ const meaning = () => document.querySelector<HTMLInputElement>('.field-meaning i
 const line = () => document.querySelector('.dialog-link')
 
 describe('New object', () => {
-  const open = async (matches: GlyphMatches) => {
-    const calls = await objectsPage([sun({ id: 1, glyph: '口' })], matches)
+  it('never offers a link, even when a character has the glyph: the character form links', async () => {
+    const calls = await objectsPage([sun({ id: 1, glyph: '口' })], { character: DAY, object: null })
     fireEvent.click(screen.getByRole('button', { name: /New object/ }))
     fireEvent.change(glyph(), { target: { value: '日' } })
     await wait()
-    return calls
-  }
-
-  it('suggests the character with the typed glyph; linking takes the keyword, locks the glyph and sends the link', async () => {
-    const calls = await open({ character: DAY, object: null })
-    expect(line()!.textContent).toContain('日 is also a character (day).')
-    expect(glyph().readOnly).toBe(false) // only a suggestion
-    fireEvent.click(screen.getByRole('button', { name: 'Link to it' }))
-    expect([glyph().readOnly, meaning().value, document.activeElement === meaning()]).toEqual([true, 'day', true])
-    expect(line()!.querySelector('a')!.getAttribute('href')).toBe('#/characters/7')
+    expect(line()).toBeNull()
+    expect(glyph().readOnly).toBe(false)
     fireEvent.change(meaning(), { target: { value: 'Sun' } })
     fireEvent.click(screen.getByRole('button', { name: /^Create(?! and)/ }))
     await wait(30)
-    expect(calls.find((c) => c.method === 'POST')!.body).toMatchObject({ glyph: '日', meaning: 'Sun', character_id: 7 })
-  })
-
-  it('keeps a name typed before linking, and Do not link frees the glyph', async () => {
-    await open({ character: DAY, object: null })
-    fireEvent.change(meaning(), { target: { value: 'Sun' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Link to it' }))
-    expect(meaning().value).toBe('Sun')
-    fireEvent.click(screen.getByRole('button', { name: 'Do not link' }))
-    expect(glyph().readOnly).toBe(false)
-  })
-
-  it('says nothing when no character has the glyph, or when an object already has it', async () => {
-    await open({ character: null, object: null })
-    expect(line()).toBeNull()
-    cleanup()
-    await open({ character: DAY, object: { id: 99, glyph: '日', meaning: 'Sun', character_id: null } })
-    expect(line()).toBeNull()
+    expect(calls.find((c) => c.method === 'POST')!.body).not.toHaveProperty('character_id')
   })
 })
 
@@ -101,27 +76,22 @@ describe('a linked object', () => {
     expect([...document.querySelectorAll('.cell-hanzi')].map((c) => c.textContent)).toEqual(['冫'])
   })
 
-  it('its dialog says where the glyph comes from, plays the recording and unlinks only after a question', async () => {
+  it('its dialog says "Also a character" with a link, the glyph read-only, and has no Link or Unlink', async () => {
     const calls = await objectsPage([sun({ character: DAY })], undefined, 'open=3')
     expect(glyph().readOnly).toBe(true)
-    expect(line()!.textContent).toContain('From character 日 (day)')
-    fireEvent.click(screen.getByRole('button', { name: 'Play 日' }))
-    expect(played[0]).toContain('ri4.mp3')
-    fireEvent.click(screen.getByRole('button', { name: 'Unlink from character' }))
-    expect(line()!.textContent).toContain('The recording stays with the character.')
-    expect(calls.some((c) => c.method === 'PUT')).toBe(false)
-    fireEvent.click(line()!.querySelector('.danger')!)
-    await wait(30)
-    expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ url: '/api/content/objects/3', body: { character_id: null } })
-  })
-
-  it('an object that could be linked is linked on Save, without another change', async () => {
-    const calls = await objectsPage([sun()], { character: DAY, object: { id: 3, glyph: '日', meaning: 'Sun', character_id: null } }, 'open=3')
-    await wait()
-    fireEvent.click(screen.getByRole('button', { name: 'Link to it' }))
+    expect(line()!.textContent).toBe('Also a character: 日 (day)')
+    expect(line()!.querySelector('a')!.getAttribute('href')).toBe('#/characters/7')
+    expect(line()!.querySelector('button')).toBeNull()
+    fireEvent.change(meaning(), { target: { value: 'Sunshine' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await wait(30)
-    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ character_id: 7 })
+    expect(calls.find((c) => c.method === 'PUT')!.body).not.toHaveProperty('character_id') // the link stays as it is
+  })
+
+  it('an object that could be linked is not offered the link in its dialog', async () => {
+    await objectsPage([sun()], { character: DAY, object: { id: 3, glyph: '日', meaning: 'Sun', character_id: null } }, 'open=3')
+    await wait()
+    expect(line()).toBeNull()
   })
 })
 
@@ -154,17 +124,23 @@ describe('the character form', () => {
     return calls.find((c) => c.method === 'PUT')!.body
   }
 
-  it('is not an object unless ticked; the name follows the keyword until it is typed', async () => {
+  it('is not an object unless ticked; the name is empty with the keyword as its placeholder, and a typed one is sent', async () => {
     const calls = await edit(character())
     expect(box().checked).toBe(false)
     fireEvent.click(box())
-    expect(name().value).toBe('day')
+    expect([name().value, name().placeholder]).toEqual(['', 'day'])
     fireEvent.change(screen.getByLabelText('Keyword'), { target: { value: 'daytime' } })
-    expect(name().value).toBe('daytime')
+    expect([name().value, name().placeholder]).toEqual(['', 'daytime'])
     fireEvent.change(name(), { target: { value: 'Sun' } })
-    fireEvent.change(screen.getByLabelText('Keyword'), { target: { value: 'day' } })
-    expect(name().value).toBe('Sun')
     expect(await saved(calls)).toMatchObject({ as_object: true, object_name: 'Sun' })
+  })
+
+  it('left empty, the name is not sent: the object takes the keyword (or keeps its own) on Save', async () => {
+    const calls = await edit(character())
+    fireEvent.click(box())
+    const body = await saved(calls)
+    expect(body).toMatchObject({ as_object: true })
+    expect(body).not.toHaveProperty('object_name')
   })
 
   it('unticked, it sends nothing about an object', async () => {
@@ -174,16 +150,26 @@ describe('the character form', () => {
   it('an object with this glyph keeps its name, and the form says it will be linked', async () => {
     await edit(character(), { id: 3, glyph: '日', meaning: 'Sun', character_id: null })
     fireEvent.click(box())
-    expect(name().value).toBe('Sun')
+    expect([name().value, name().placeholder]).toEqual(['', 'Sun'])
     expect(screen.getByText(/exists already: it is linked on Save and keeps its card/)).toBeTruthy()
   })
 
-  it('linked: ticked and locked, with a link to the object; a new keyword does not touch the name', async () => {
+  it('linked: ticked, with a link to the object; a new keyword does not touch the name', async () => {
     const calls = await edit(character({ linked_object: { id: 3, glyph: '日', meaning: 'Sun', used_by_others: 0 } }))
-    expect([box().checked, box().disabled]).toEqual([true, true])
+    expect([box().checked, box().disabled]).toEqual([true, false])
     expect(screen.getByRole('link', { name: 'Open the object' }).getAttribute('href')).toBe('#/library/objects?open=3')
+    expect(name().placeholder).toBe('Sun')
     fireEvent.change(screen.getByLabelText('Keyword'), { target: { value: 'daytime' } })
-    expect(await saved(calls)).toMatchObject({ keyword: 'daytime', object_name: 'Sun' })
+    const body = await saved(calls)
+    expect(body).toMatchObject({ keyword: 'daytime', as_object: true })
+    expect(body).not.toHaveProperty('object_name')
+  })
+
+  it('linked and unticked: the form says it is unlinked on Save, and sends as_object false', async () => {
+    const calls = await edit(character({ linked_object: { id: 3, glyph: '日', meaning: 'Sun', used_by_others: 0 } }))
+    fireEvent.click(box())
+    expect(screen.getByText(/is unlinked on Save; it keeps its name, its card and the strokes/)).toBeTruthy()
+    expect(await saved(calls)).toMatchObject({ as_object: false })
   })
 })
 

@@ -8,7 +8,7 @@ import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
 import Icon from '../components/Icon'
 import ItemDialog, { type DialogField } from '../components/ItemDialog'
-import { linkBody, withLink } from '../components/ObjectLink'
+import { withLink } from '../components/ObjectLink'
 import { LEVEL_AND_NOTES } from '../components/dialogFields'
 import { ITEM_STATUS, itemDue, itemStatus, statusLabel } from '../components/ItemFilters'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
@@ -145,9 +145,8 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
         <ItemDialog entity="objects" id={o.id} title={`${L.lc('object')} ${o.glyph}`} keyText={o.glyph} suspended={!!o.card_suspended}
           heading={<>Edit {L.lc('object')} <span className="title-glyph" lang="zh-CN">{o.glyph}</span></>}
           usedBy={o.used_by ?? 0} usedHref={`#/library/characters?object_id=${o.id}`} onClose={() => setEditing(null)} onSaved={load}
-          initial={{ glyph: o.glyph, meaning: o.meaning ?? '', level: o.level != null ? String(o.level) : '', notes: o.notes ?? '', character_id: o.character ? String(o.character.id) : '' }}
-          fields={withLink(OBJECT_FIELDS, o, async () => { await api.put(`/api/content/objects/${o.id}`, { character_id: null }); load() })}
-          extraBody={(v) => (o.character ? {} : linkBody(v))}
+          initial={{ glyph: o.glyph, meaning: o.meaning ?? '', level: o.level != null ? String(o.level) : '', notes: o.notes ?? '' }}
+          fields={withLink(OBJECT_FIELDS, o)}
           deleteNote={o.character && <>The character <span lang="zh-CN">{o.character.hanzi}</span> stays as it is.</>}
           visual={(v) => (v.glyph.trim() === o.glyph
             ? <ObjectStrokes o={o} gifState={gifState(o)} busy={busy === o.id} onMakeGif={() => makeGif(o)} />
@@ -155,8 +154,8 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
           onOpenCharacter={(id) => { setEditing(null); setPeeked({ kind: 'character', id }) }} />
       )}</Presence>
       <Presence>{creating && (
-        <CreateDialog<Obj> entity="objects" noun={L.lc('object')} fields={withLink(OBJECT_FIELDS, null)} toBody={linkBody} visual={(v) => <StrokePreview glyph={v.glyph.trim()} />}
-          empty={{ glyph: '', meaning: '', level: '', notes: '', character_id: '' }} nameOf={(x) => x.glyph}
+        <CreateDialog<Obj> entity="objects" noun={L.lc('object')} fields={OBJECT_FIELDS} visual={(v) => <StrokePreview glyph={v.glyph.trim()} />}
+          empty={{ glyph: '', meaning: '', level: '', notes: '' }} nameOf={(x) => x.glyph}
           onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
       )}</Presence>
       {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}

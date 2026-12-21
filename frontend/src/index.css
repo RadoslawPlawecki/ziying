@@ -1509,7 +1509,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 }
 /* the character form: Also use as an object, with a link to it once there is one */
 .as-object { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-4); }
-.as-object .check { flex-direction: row; }
+/* a checkbox label in a form: a row, the box 8 px from its text (.form-section label stacks at 4 px) */
+.form-section .check { flex-direction: row; align-items: center; gap: var(--space-2); }
+.as-object-note { margin: var(--space-1) 0 0; }
 /* Import and backup: the characters that are also objects */
 .link-list { margin: var(--space-3) 0; }
 .link-list .check { display: flex; flex-wrap: wrap; min-height: 40px; }

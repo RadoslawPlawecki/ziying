@@ -97,6 +97,20 @@ def test_the_character_form_creates_the_object_once(loaded):
     assert obj(loaded, "甲")["id"] == o["id"] and obj(loaded, "甲")["meaning"] == "Armour"
 
 
+def test_unticking_in_the_character_form_unlinks_and_keeps_the_object(loaded):
+    """The character form is the only place that links and unlinks: as_object false unlinks, absent changes nothing."""
+    ch = char(loaded, "甲")
+    loaded.put(f"/api/content/characters/{ch['id']}", json={"as_object": True, "object_name": "Shell"})
+    o = obj(loaded, "甲")
+    loaded.put(f"/api/content/characters/{ch['id']}", json={"keyword": "Still linked"})
+    assert obj(loaded, "甲")["character"]["hanzi"] == "甲"
+    saved = loaded.put(f"/api/content/characters/{ch['id']}", json={"as_object": False}).json()
+    assert saved["linked_object"] is None
+    after = obj(loaded, "甲")
+    assert (after["id"], after["meaning"], after["card_id"]) == (o["id"], "Shell", o["card_id"])
+    assert not after.get("character")
+
+
 def test_the_name_defaults_to_the_keyword_and_an_existing_object_keeps_its_own(loaded):
     loaded.put(f"/api/content/characters/{char(loaded, '甲')['id']}", json={"as_object": True, "object_name": " "})
     assert obj(loaded, "甲")["meaning"] == "Keyword one"
