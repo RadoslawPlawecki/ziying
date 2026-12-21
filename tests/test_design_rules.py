@@ -118,6 +118,41 @@ def test_sidebar_hover_and_current_item_are_tints_not_fills():
     assert "surface-2" not in hover and "surface-2" not in active
 
 
+def test_checkboxes_are_themed_and_animate_only_when_checked():
+    """One checkbox everywhere: tokens only, a hover tint, the tick drawn and a ring sent out on checking by transitions
+    (a box that loads checked stays still), 8 px from its label."""
+    css = without_comments((SRC / "index.css").read_text(encoding="utf-8"))
+    rules = dict((sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css))
+    base, checked = rules["input[type='checkbox']"], rules["input[type='checkbox']:checked"]
+    assert "appearance: none" in base and "var(--accent)" in checked
+    assert "box-shadow 0s" in base and "box-shadow 360ms" in checked  # the ring goes out on checking only
+    assert "clip-path: inset(0 100% 0 0)" in rules["input[type='checkbox']::after"]
+    assert "clip-path 180ms" in rules["input[type='checkbox']:checked::after"]
+    assert "color-mix(in srgb, var(--accent) 12%" in rules["input[type='checkbox']:hover:not(:checked):not(:disabled)"]
+    assert "animation" not in base + checked
+    for sel in (".check", ".pop-check", ".preview-switch"):
+        assert "gap: var(--space-2)" in rules[sel], sel
+
+
+# single-line marks of a fixed height, not text to read in lines
+TIGHT_TEXT_ALLOW = (".numbered-strokes .stroke-num text", ".glist-count, .count-chip", ".need-chip", ".key-hint")
+
+
+def test_small_text_has_room_between_its_lines():
+    """Text under 15 px has a line-height of 1.4 or more (the text-spacing audit of 16 December)."""
+    css = without_comments((SRC / "index.css").read_text(encoding="utf-8"))
+    tight = []
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+        fs = re.search(r"font-size:\s*([\d.]+)(rem|px|em)", body) or re.search(r"font:\s*\d*\s*([\d.]+)(rem|px)/", body)
+        lh = re.search(r"line-height:\s*([\d.]+)\s*(?:;|$)", body) or re.search(r"font:[^;]*?/([\d.]+)\s", body)
+        if not fs or not lh or sel.strip() in TIGHT_TEXT_ALLOW:
+            continue
+        size = float(fs.group(1)) * (16 if fs.group(2) in ("rem", "em") else 1)
+        if size < 15 and float(lh.group(1)) < 1.4:
+            tight.append(sel.strip())
+    assert not tight
+
+
 def test_the_seal_is_gone():
     assert not (SRC / "components" / "Seal.tsx").exists()
     bad = [f"{p.relative_to(ROOT)}" for p in sources()

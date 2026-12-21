@@ -12,24 +12,23 @@ paths:
 - No middle dot (U+00B7) as a separator: use a gap (`.parts`), a label and value, a comma or a new line
 - No filler or explanatory microcopy. Copy is specific ("了 added to Level 9") and numbers are real
 - Radii: 6 px tiles, 4 px controls, 999 px chips (`--r-tile`, `--r-control`, `--r-chip`); icons from `Icon.tsx`
-- The terms guest, place, spot, object, scene and word can be renamed: get them, and the rating names, from
-  `useLabels()`
-- `tests/test_design_rules.py` checks gradients, blur, shadows, capitals, violet, emoji, middle dots and spacing
+- The terms guest, place, spot, object, scene and word can be renamed: get them and the rating names from `useLabels()`
+- `tests/test_design_rules.py` checks gradients, blur, shadows, capitals, violet, emoji, middle dots, spacing, leading
 
 ## Spacing system
 
 - Only the tokens: `--space-1` 4px, `--space-2` 8px, `--space-3` 12px, `--space-4` 16px, `--space-5` 24px,
   `--space-6` 32px, `--space-7` 48px. No raw pixel values for margin, padding or gap (0 and 1 px hairlines aside)
 - Proximity: the closer two things belong together, the smaller the gap
-  - label to field, or text to its own helper: 4px; items inside one component: 8px
+  - label to field, or text to its own helper: 4px; items in one component, and separate text blocks: 8px at least
   - fields in a group, rows in a list: 12px (rows split by a divider: `calc(var(--space-3) / 2)` on each side)
   - groups inside a card or dialog: 16–24px; sections and tiles on a page: 24–32px; page header to content: 24px
+- Text under 15 px has a line-height of 1.4 or more; only single-line marks of a fixed height (chips, key caps) less
 - Containers: padding equal on all sides (cards and dialogs 24px, popovers 12px); the inner gap never exceeds it
 - Controls (buttons, inputs, chips, key caps) have a fixed height; only their horizontal padding is a token
 - Room for an element of fixed size is that size, named in `index.css` (`--peek-w`, `--chevron-size`), not a gap
 - Chart marks are not layout: the forecast's 2 px bar gap stays (`BAR_GAP`)
-- Alignment: elements in one row share a baseline or a centre line; repeated rows share one column grid
-- The same kind of element always gets the same gap everywhere in the app
+- Alignment: one row shares a baseline or a centre line, repeated rows one column grid; same kind, same gap
 - Verify layout changes by measuring gaps in Playwright (bounding boxes, within 1px), not only by screenshots
 
 ## Themes

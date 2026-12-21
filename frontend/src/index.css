@@ -43,7 +43,7 @@ a:hover { text-decoration-color: var(--text); }
 /* page titles and big numbers in the display face (Barlow Condensed in Xuan, the UI font elsewhere) */
 h1 { font-family: var(--font-display); font-size: 2rem; line-height: 1.15; margin: var(--space-5) 0 var(--space-3); font-weight: 600; letter-spacing: 0.005em; color: var(--ink-strong); }
 h2 { font-size: 1.2rem; margin: 0 0 var(--space-3); font-weight: 700; }
-h3 { font-size: 1.05rem; margin: var(--space-3) 0 var(--space-1); }
+h3 { font-size: 1.05rem; margin: var(--space-3) 0 var(--space-2); }
 code { background: var(--surface-raised); padding: 1px var(--space-1); border-radius: var(--r-control); font-family: var(--font-ui); font-size: 0.95em; }
 kbd {
   display: inline-block; font: 500 0.8rem/19px var(--font-ui); padding: 0 var(--space-2); border-radius: var(--r-control);
@@ -85,7 +85,7 @@ textarea { resize: vertical; }
 .select-option[aria-selected='true'], .select-option.by-key { background: color-mix(in srgb, var(--text) 9%, transparent); }
 .select-option.by-key { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .muted { color: var(--text-secondary); }
-.tiny { font-size: 0.875rem; }
+.tiny { font-size: 0.875rem; line-height: 1.4; }
 .center { text-align: center; }
 .error { color: var(--danger); }
 .ok { color: var(--success); }
@@ -275,19 +275,31 @@ a.tile:hover { border-color: var(--text-secondary); }
 input.level-input { width: 80px; max-width: 80px; box-sizing: border-box; }
 .check { display: inline-flex; gap: var(--space-2); align-items: center; cursor: pointer; }
 .check input { width: auto; }
-/* checkboxes in the theme: a quiet box, filled with the accent when checked; the tick uses --on-accent */
+/* checkboxes in the theme, everywhere: a quiet box 8 px from its label (.check, .pop-check), tinted with the accent
+   on hover, filled with it when checked. Checking draws the tick from left to right with a small overshoot and sends a
+   ring out from the box that fades as it grows (transitions only, so a box that loads checked does not move, and the
+   reduced-motion rule turns them off). Unchecking is immediate. The tick uses --on-accent. */
 input[type='checkbox'] {
   appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; margin: 0; padding: 0;
   display: inline-grid; place-content: center; border: 1.5px solid var(--text-secondary); border-radius: var(--r-control);
-  background: var(--input-bg); cursor: pointer; transition: background-color 0.12s, border-color 0.12s;
+  background: var(--input-bg); cursor: pointer;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0s;
 }
 input[type='checkbox']::after {
-  content: ''; width: 12px; height: 12px; background: var(--on-accent); transform: scale(0); transition: transform 0.12s;
+  content: ''; width: 12px; height: 12px; background: var(--on-accent); transform: scale(0.6); clip-path: inset(0 100% 0 0);
   -webkit-mask: var(--tick) center / contain no-repeat; mask: var(--tick) center / contain no-repeat;
+  transition: transform 0s, clip-path 0s;
 }
-input[type='checkbox']:hover { border-color: var(--text); }
-input[type='checkbox']:checked { background: var(--accent); border-color: var(--accent); }
-input[type='checkbox']:checked::after { transform: scale(1); }
+input[type='checkbox']:hover:not(:checked):not(:disabled) { border-color: var(--text); background: color-mix(in srgb, var(--accent) 12%, var(--input-bg)); }
+input[type='checkbox']:checked {
+  background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 0%, transparent);
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 360ms ease-out;
+}
+input[type='checkbox']:checked::after {
+  transform: scale(1); clip-path: inset(0 0 0 0);
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), clip-path 180ms ease-out 40ms;
+}
 input[type='checkbox']:focus { outline: none; }
 input[type='checkbox']:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 input[type='checkbox']:disabled { opacity: 0.5; cursor: default; }
@@ -421,10 +433,10 @@ details[open] > summary::before { transform: none; }
 .page-band { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-5); margin: var(--space-5) 0; }
 .page-band h1 { margin: 0; }
 .page-band .back { margin: 0 0 var(--space-2); }
-.page-band .band-sub { margin: var(--space-1) 0 0; }
+.page-band .band-sub { margin: var(--space-2) 0 0; }
 .empty-state { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-5); margin: var(--space-5) 0; text-align: center; }
 .empty-state .empty-title { margin: 0; font-weight: 600; font-size: 1.05rem; }
-.empty-state .empty-text { margin: var(--space-1) auto 0; max-width: 56ch; color: var(--text-secondary); }
+.empty-state .empty-text { margin: var(--space-2) auto 0; max-width: 56ch; color: var(--text-secondary); }
 
 /* ------------------------------------------------------------------ sidebar (Linear-like: 30 px rows, 16 px icons)
    The sidebar is fixed at the left; folding it gives <main> the freed width. While the sidebar's width and
@@ -708,7 +720,7 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .spot-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 .spot-head { display: flex; gap: var(--space-3); align-items: center; }
 .tone-badge { font-weight: 600; white-space: nowrap; min-width: 9rem; }
-.problems { margin: var(--space-1) 0 0; color: var(--text-secondary); }
+.problems { margin: var(--space-2) 0 0; color: var(--text-secondary); }
 
 /* ------------------------------------------------------------------ settings */
 .labels-editor { margin-top: var(--space-3); }
@@ -745,8 +757,8 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .field { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; color: var(--text-secondary); font-weight: 500; }
 .field > .field-label { display: flex; flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-1); color: var(--text-secondary); font-weight: 500; }
 .field-optional { font-weight: 400; font-size: 0.85rem; }
-.field-help { font-size: 13px; line-height: 1.35; font-weight: 400; color: var(--text-secondary); }
-.field-error { font-size: 13px; line-height: 1.35; font-weight: 500; color: var(--danger); }
+.field-help { font-size: 13px; line-height: 1.4; font-weight: 400; color: var(--text-secondary); }
+.field-error { font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--danger); }
 .form-section, .mini-form, .item-dialog-fields, .place-fields { row-gap: var(--space-4); }
 .field-row { row-gap: var(--space-4); }
 .editor-head { min-height: 48px; }
@@ -762,7 +774,7 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .spot-preview .spot-edit { text-decoration: none; }
 .card-actions { justify-content: flex-start; margin-top: var(--space-2); } /* right after the content; spare height stays at the bottom */
 .editor-grid > .panel { display: flex; flex-direction: column; gap: var(--space-2); }
-.editor-grid > .panel h2 { margin: 0 0 var(--space-1); }
+.editor-grid > .panel h2 { margin: 0 0 var(--space-2); }
 /* Stroke GIF: 200 x 200 in the frame every stroke box has; a GIF's own paper stays inside it */
 .stroke-frame {
   width: 200px; height: 200px; display: grid; place-items: center; overflow: hidden; box-sizing: border-box;
@@ -861,7 +873,7 @@ button.heat:focus { outline: none; }
 .fixer-head { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
 .fixer-key { font-weight: 700; font-size: 1.1rem; }
 .fixer-key.glyph { font-size: 1.5rem; font-weight: 400; }
-.fixer .problems { margin: var(--space-1) 0 var(--space-3); padding-left: var(--space-5); font-size: 0.9rem; }
+.fixer .problems { margin: var(--space-2) 0 var(--space-3); padding-left: var(--space-5); font-size: 0.9rem; }
 .fixer-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3) var(--space-3); }
 .fixer-fields label, .fixer-fields .stack-label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-secondary); font-weight: 500; }
 .fixer-fields .span-all { grid-column: 1 / -1; }
@@ -1031,7 +1043,7 @@ a[lang="zh-CN"]:hover, [lang="zh-CN"] a:hover, .hanzi-cell a:hover { color: var(
 .words-table col.w-due { width: 96px; }
 .words-table col.w-actions { width: 128px; }
 .words-table .word-cell { font-size: 1.4rem; }
-.lock-reason { margin-top: var(--space-1); line-height: 1.3; }
+.lock-reason { margin-top: var(--space-1); line-height: 1.4; }
 .status-locked { color: var(--warning); }
 .dot-word { background: var(--text-secondary); }
 
@@ -1169,7 +1181,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 }
 .tc-card { display: flex; align-items: center; gap: var(--space-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-control); padding: var(--space-1) var(--space-2); }
 .tc-hanzi { font-family: var(--font-hanzi); font-size: 1.7rem; line-height: 1; }
-.tc-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.tc-text { display: flex; flex-direction: column; line-height: 1.4; min-width: 0; }
 .tc-keyword { font-weight: 700; font-size: 0.95rem; }
 .tc-pinyin { color: var(--text-secondary); font-size: 0.85rem; }
 .tc-accent { height: 5px; border-radius: 3px; background: var(--accent); }
@@ -1294,7 +1306,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 /* library header */
 .lib-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-5) 0; }
 .lib-title h1 { margin: 0; }
-.lib-line { margin: var(--space-1) 0 0; max-width: 72ch; font-size: 0.95rem; }
+.lib-line { margin: var(--space-2) 0 0; max-width: 72ch; font-size: 0.95rem; }
 .lib-actions { display: flex; align-items: center; gap: var(--space-2); }
 
 /* toolbar: search, Filter, Display, count; chips under it */
@@ -1604,7 +1616,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 /* dashboard */
 .dash-head { margin: var(--space-5) 0; }
 .dash-head h1 { margin: 0; }
-.dash-head p { margin: var(--space-1) 0 0; }
+.dash-head p { margin: var(--space-2) 0 0; }
 .dtile {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-5);
   display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
@@ -1859,7 +1871,7 @@ html.peek-open .app > main, html.peek-open .app.side-collapsed > main { padding-
   border: 1px solid var(--border); border-radius: var(--r-tile); background: var(--surface);
 }
 .peek-word-big { font-family: var(--font-hanzi); font-weight: 700; font-size: 56px; line-height: 1.1; color: var(--ink-strong); overflow-wrap: anywhere; text-align: center; }
-.peek-level-label { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.peek-level-label { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .peek-text { flex: 1; min-width: 0; min-height: 160px; display: flex; flex-direction: column; }
 .peek-text > * { flex: none; }
 .peek-main {
@@ -1885,7 +1897,7 @@ html.peek-open .app > main, html.peek-open .app.side-collapsed > main { padding-
 .memory-object { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: baseline; }
 .memory-object .glyph { font-family: var(--font-hanzi); font-size: 1.05rem; }
 .peek-scene { margin: 0; white-space: pre-wrap; }
-.peek-note { margin: 0 0 var(--space-1); }
+.peek-note { margin: 0 0 var(--space-2); }
 /* Status: a compact table, label column 120 px, tabular figures */
 /* the Status table (State, Due, Interval): fixed columns whose widths hold the 16 px between them (the row label
    96, State 88, Interval 64 on the right; Due the rest, 139), so "Scene (write)", "Suspended" and

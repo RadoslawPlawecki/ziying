@@ -156,7 +156,7 @@ export default function SettingsPage() {
           </label>
           {BOOLS.map(([k, label]) => (
             <label key={k} className="check">
-              <input type="checkbox" checked={!!general[k]} onChange={(e) => setGeneral({ ...general, [k]: e.target.checked })} /> {label}
+              <input type="checkbox" checked={!!general[k]} onChange={(e) => setGeneral({ ...general, [k]: e.target.checked })} />{label}
             </label>
           ))}
         </div>
