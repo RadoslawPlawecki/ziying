@@ -149,6 +149,10 @@ a.tile:hover { border-color: var(--text-secondary); }
 .fc-bar { width: 100%; background: var(--accent); opacity: 0.85; border-radius: 2px 2px 0 0; min-height: 2px; transition: height 0.25s ease; cursor: default; }
 .fc-bar:hover, .fc-bar:focus-visible { opacity: 1; }
 .fc-bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* a day's column as a button over its bar (Dashboard.tsx Forecast, onDay): the bar lights up on hover and focus */
+.fc-hit { position: absolute; inset: 0; padding: 0; border: none; border-radius: 2px; background: transparent; cursor: pointer; }
+.fc-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.fc-plot:has(.fc-hit:hover) .fc-bar, .fc-plot:has(.fc-hit:focus-visible) .fc-bar { opacity: 1; }
 .fc-day { font-size: 0.78rem; color: var(--text-secondary); margin-top: var(--space-1); white-space: nowrap; text-align: center; overflow: visible; width: 100%; }
 .fc-day.now { color: var(--text); font-weight: 600; }
 /* the month label starts under its bar and may run on under the next ones */
@@ -1625,9 +1629,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .tile-title { margin: 0; font-size: 0.92rem; font-weight: 600; color: var(--text); flex: 1; }
 .tile-link { font-size: 0.875rem; color: var(--text-secondary); }
 .tile-head .more-menu .icon-btn { width: 26px; height: 26px; padding: 0; justify-content: center; }
-.tile-line { margin: 0; font-size: 0.9rem; }
+.tile-line { margin: 0; font-size: 0.9rem; line-height: 1.4; }
 .big-row { display: flex; align-items: baseline; gap: var(--space-2); }
-.today-body { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; flex: 1; }
+.today-body { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; flex: 1; }
 .progress-ring { position: relative; flex: none; }
 .progress-ring svg { display: block; }
 .progress-ring .ring-track { fill: none; stroke: var(--border); stroke-width: 7; }
@@ -1637,22 +1641,32 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .today-main { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; flex: 1; }
 .today-figures { display: flex; gap: var(--space-5); }
 .today-figures > div { display: flex; flex-direction: column; gap: var(--space-1); }
-/* Streak: as high without its second line (the longest streak, shown only while it is longer) as with it */
-.streak-body { display: flex; flex-direction: column; gap: var(--space-2); min-height: calc(2.6rem + 8px + 1.35rem); }
-.streak-body .tile-line { line-height: 1.5; }
+.today-overdue { line-height: 1.4; }
+/* Streak: one line, the longest streak (only while it is longer) at its right end; under it the last 7 days, a
+   square of up to 24 px each (smaller in a narrow tile; filled with reviews, today's ringed), the weekday's initial
+   under it, 8 px apart */
+.streak-longest { margin-left: auto; }
+.streak-week { display: grid; grid-template-columns: repeat(7, minmax(0, 24px)); gap: var(--space-2); margin-top: var(--space-3); }
+.plain-list.streak-week > li { padding: 0; border-bottom: none; }
+.streak-day { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 0; }
+.streak-mark { width: 100%; aspect-ratio: 1; box-sizing: border-box; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
+.streak-day.on .streak-mark { background: var(--accent-fill); border-color: var(--accent-fill); }
+.streak-day.today .streak-mark { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
+.streak-wd { font-size: 0.75rem; line-height: 1.4; color: var(--text-muted); }
+.streak-day.today .streak-wd { color: var(--text); font-weight: 600; }
 .start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* Progress: the colours of the mosaic and its legend on an empty track, an outline like New there; a 2 px gap in the tile's colour between segments,
    inside their widths, so these match the counts */
 .state-bar { display: flex; height: 10px; margin-top: var(--space-1); border-radius: var(--r-chip); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 70%, var(--surface)); overflow: hidden; }
 .state-bar > span { flex: none; box-sizing: border-box; }
 .state-bar > span + span { border-left: 2px solid var(--surface); }
-.state-bar > .w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); }
-.state-bar > .w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); }
+.state-bar > .w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); }
+.state-bar > .w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); }
 .state-bar > .w-mastered { background: var(--accent-fill); }
-.state-counts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); font-variant-numeric: tabular-nums; }
-/* too narrow for one line: two aligned columns, still from edge to edge */
+.state-counts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-variant-numeric: tabular-nums; }
+/* too narrow for one line: two aligned columns from the left */
 .t-progress { container-type: inline-size; }
-@container (max-width: 380px) { .state-counts { display: grid; grid-template-columns: auto auto; } }
+@container (max-width: 380px) { .state-counts { display: grid; grid-template-columns: auto auto; justify-content: start; } }
 .state-counts > span { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .state-counts b { font-weight: 600; }
 .week-list { margin: 0; display: flex; flex-direction: column; }
@@ -1663,29 +1677,53 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .tile-list li { padding: calc(var(--space-3) / 2) 0; font-size: 0.92rem; }
 /* layout: rows of tiles on 12 shares (--span); a tile a row does not show leaves its share to the others.
    Which ones show: dashboard_tiles() in reviews.py.
-   Today 7 | Streak and Progress stacked 5; Characters with Words 12; Next N days 6 | Activity 6; Hardest 6 | New 6;
+   Today 5 | Streak 3 | Progress 4; Characters with Words 12; Next N days 6 | Activity 6; Hardest 6 | New 6;
    This week 6 | Milestones 6; Recent sessions 12. Narrow windows wrap the tiles. */
 .dash-rows { display: flex; flex-direction: column; gap: var(--space-5); margin-top: 0; }
 .dash-row { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: stretch; }
 .dash-row > * { flex: var(--span, 1) 1 0; min-width: min(100%, 300px); }
 .dash-row > .t-today { min-width: min(100%, 420px); }
-.dash-stack { display: flex; flex-direction: column; gap: var(--space-5); }
-.dash-stack > .dtile { flex: 1; }
-.today-line { column-gap: var(--space-3); }
+.dash-row > .t-streak { min-width: min(100%, 200px); } /* its 3 of 12 stays 3 of 12 at 1280 px and up */
 .heat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); margin-top: var(--space-1); }
 .heat-foot .heat-readout { margin: 0; min-height: 0; contain: none; }
-/* the Characters tile in two columns: Characters 62 %, a hairline with 24 px on both sides, Words 38 %; under each
-   other below 1100 px. The taller column sets the height: beside 1 or 2 levels the three "Next to unlock" words make
-   the tile a little taller than the mosaic, always far below the mosaic's own limit of 10 rows. */
-.dtile.t-wall { display: grid; grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); gap: 0; }
-.wall-chars { display: flex; flex-direction: column; min-width: 0; padding-right: var(--space-5); }
-.wall-words { min-width: 0; padding-left: var(--space-5); border-left: 1px solid var(--border); }
-.word-counts { display: flex; gap: var(--space-3); margin: var(--space-1) 0 0; }
-.word-counts > div { flex: 1; min-width: 0; display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: var(--space-1); }
-.word-counts dt { font-size: 0.875rem; }
-.word-counts dd { margin: 0; }
-.next-words { margin-top: var(--space-4); }
-.next-words h3 { margin: 0 0 var(--space-1); font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); }
+/* the Characters tile in two columns on the row above's 5 | 3 | 4 split: the hairline between them under the right
+   edge of the Today tile (5 | 7), Words on the rest; under each other below 1100 px. The taller column sets the
+   height; each keeps its own row spacing. The row's flex shares are of content boxes: the row less its two 24 px gaps
+   and the three tiles' padding and borders (3 × 50 px) is shared 5 : 3 : 4, so Today ends at 5/12 of that plus its
+   50 px; this tile's own 50 px of padding and border (25 px before its content) are out of its 100 %. A footer row
+   across both columns: the legend, the page of levels. */
+.dtile.t-wall { display: grid; grid-template-columns: calc((100% - 2 * var(--space-5) - 100px) * 5 / 12 + 25px) minmax(0, 1fr); gap: 0; }
+.wall-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
+.wall-foot .wall-legend { margin-top: 0; }
+.wall-chars { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-right: var(--space-5); }
+.wall-words { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: var(--space-5); border-left: 1px solid var(--border); }
+/* the page of levels at the right of the tile's footer: "Levels 6–10 of 100", the previous and next page, 12 px from
+   the range */
+.mosaic-pager { display: inline-flex; align-items: center; gap: var(--space-1); }
+.mosaic-range { margin-right: var(--space-2); font-size: 0.875rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.mosaic-pager .icon-btn { width: 26px; height: 26px; }
+.mosaic-pager .icon-btn:disabled { opacity: 0.4; cursor: default; }
+/* the words as the characters' mosaic has them: a row per level of the mosaic's page (its number on the left, "–"
+   with no words), 32 px cells as wide as the longest word (--wl hanzi, 2 to 4), so they stand in columns; the
+   mosaic's state colours, a locked word dashed */
+.word-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); row-gap: 0; }
+.word-level { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: var(--space-3); align-items: start; padding: var(--space-1) var(--space-2); }
+.word-level .mosaic-num { height: 32px; line-height: 32px; }
+.word-cells { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.word-none { height: 32px; line-height: 32px; }
+.wcell {
+  width: calc(var(--wl, 2) * 16px + 2 * var(--space-2)); height: 32px; flex: none; display: grid; place-items: center; padding: 0;
+  font-family: var(--font-hanzi); font-weight: 700; font-size: 16px; line-height: 1; white-space: nowrap; color: var(--text);
+  border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer;
+}
+.wcell.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-secondary); }
+.wcell.w-locked { border: 1px dashed color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-muted); }
+.wcell.w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
+.wcell.w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
+.wcell:hover { outline: 1px solid var(--text); outline-offset: 1px; }
+.wcell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.next-words { margin-top: var(--space-2); }
+.next-words h3 { margin: 0 0 var(--space-2); font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); }
 .next-words li { display: flex; align-items: center; gap: var(--space-3); height: 36px; padding: 0; }
 .next-word { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; height: 28px; padding: 0 var(--space-2); margin-left: calc(-1 * var(--space-2)); border: none; border-radius: var(--r-control); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .next-word:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
@@ -1705,7 +1743,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   .wall-words { margin-top: var(--space-4); padding: var(--space-4) 0 0; border-left: none; border-top: 1px solid var(--border); }
 }
 /* the mosaic: every level as a row of 32 px cells with the hanzi on its state colour (Dashboard.tsx,
-   Mosaic); a left column with the level number, its progress, the same width in every row
+   Mosaic); a left column with the level number, the same width in every row
    (a subgrid); the level in progress on a surface-2 band. More than 10 levels: the box is 10 rows high and
    scrolls, with a thin scrollbar and a stepped fade (no gradients) at the edge that has more. */
 .mosaic-scroll { position: relative; }
@@ -1731,7 +1769,6 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .mosaic-level.is-now .mosaic-num { color: color-mix(in srgb, var(--accent) 80%, var(--text)); } /* 4.5:1 on the band: theme/contrast.test.ts */
 .mosaic-label { display: flex; align-items: center; gap: var(--space-2); height: var(--mq, 32px); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mosaic-num { min-width: 24px; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
-.mosaic-progress { min-width: 40px; font-size: 0.75rem; color: var(--text-muted); }
 .mosaic-scroll[data-size='24'] .mq { font-size: 14px; border-radius: 3px; }
 .mosaic-cells { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .mq {
@@ -1748,8 +1785,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   animation: mq-grow 120ms ease-out both; transform-origin: center;
 }
 .mq-mag-tile.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.mq-mag-tile.w-learning { background-color: color-mix(in srgb, var(--warning) 40%, var(--surface)); border: 2px solid var(--warning); }
-.mq-mag-tile.w-review { background-color: color-mix(in srgb, var(--success) 40%, var(--surface)); border: 2px solid var(--success); }
+.mq-mag-tile.w-learning { background-color: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border: 2px solid color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
+.mq-mag-tile.w-review { background-color: color-mix(in srgb, var(--accent-fill) calc(34% + 14% * var(--p, 1)), var(--surface)); border: 2px solid color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
+.mq-mag-tile.w-locked { border: 1px dashed color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-muted); }
 .mq-mag-tile.w-mastered { background-color: var(--accent-fill); color: var(--on-accent); }
 .mq-mag-label {
   position: absolute; top: 30px; left: 0; transform: translateX(-50%); display: inline-flex; gap: var(--space-2); white-space: nowrap;
@@ -1765,11 +1803,14 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 @keyframes mq-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes mq-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mq-mag-tile, .mq-mag-label { animation: none; } .mq-mag.leaving { display: none; } }
-/* the cells' state colours: a tint for learning and in review, the full accent for mastered, an outline for new. At
-   least ΔE00 15 apart, and the hanzi keeps 4.5:1 on each (theme/contrast.test.ts, MOSAIC_FILLS) */
+/* the cells' state colours, one ramp in the accent from New to Mastered: an outline for new, a 24 % tint for
+   learning, 34 % to 48 % for in review, the full accent for mastered. Neighbours on the ramp at least ΔE00 10 apart,
+   and the hanzi keeps 4.5:1 on each (theme/contrast.test.ts, MOSAIC_FILLS). In review is shaded by the way to
+   mastered (--p, 0 to 1, from Dashboard.tsx masteryShare): 34 % just out of learning, up to the legend's 48 % near
+   mastered (REVIEW_SHADE in contrast.test.ts) */
 .mq.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-secondary); }
-.mq.w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 65%, var(--surface)); }
-.mq.w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); border-color: color-mix(in srgb, var(--success) 65%, var(--surface)); }
+.mq.w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
+.mq.w-review { background: color-mix(in srgb, var(--accent-fill) calc(34% + 14% * var(--p, 1)), var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
 .mq.w-mastered { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 .mq:hover { outline: 1px solid var(--text); outline-offset: 1px; }
 .mq:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -1798,8 +1839,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .wall-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid transparent; }
 /* the legend shows the mosaic's colours */
 .wall-swatch.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.wall-swatch.w-learning { background: color-mix(in srgb, var(--warning) 40%, var(--surface)); border-color: color-mix(in srgb, var(--warning) 65%, var(--surface)); }
-.wall-swatch.w-review { background: color-mix(in srgb, var(--success) 40%, var(--surface)); border-color: color-mix(in srgb, var(--success) 65%, var(--surface)); }
+.wall-swatch.w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
+.wall-swatch.w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
+.wall-swatch.w-locked { border: 1px dashed color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
 .wall-swatch.w-mastered { background: var(--accent-fill); border-color: var(--accent-fill); }
 .new-week { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .new-more { font-size: 0.875rem; margin-left: var(--space-1); }
@@ -1817,14 +1859,22 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .char-pick-text { display: flex; flex-direction: column; min-width: 0; }
 .char-pick-key { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.92rem; }
 .char-pick-sub { font-size: 0.8rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.sessions-table td, .sessions-table th { white-space: nowrap; }
-.sessions-table td:last-child { white-space: normal; width: 100%; }
+/* Recent sessions: 40 px list rows with a hairline between them, a muted header row of 32 px; the numbers in
+   fixed columns, right-aligned; the card types take the rest, 24 px after the last number */
+.sessions-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.sessions-table col.sc-date { width: 168px; }
+.sessions-table col.sc-time { width: 72px; }
+.sessions-table col.sc-num { width: 96px; }
+.sessions-table th, .sessions-table td { height: 40px; padding: 0; text-align: left; vertical-align: middle; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sessions-table thead th { height: 32px; font-size: 0.8rem; font-weight: 500; color: var(--text-muted); border-bottom: 1px solid var(--border); }
+.sessions-table tbody tr + tr td { border-top: 1px solid var(--border); }
+.sessions-table th:last-child, .sessions-table td:last-child { padding-left: var(--space-5); }
 .sessions-table .num, .sessions-table .num-left { font-variant-numeric: tabular-nums; }
 .sessions-table .num { text-align: right; }
 /* custom tooltips (components/Tip.tsx): fixed, placed by script inside the window, right of the sidebar */
 .float-tip {
   position: fixed; z-index: 60; pointer-events: none; max-width: 280px; display: flex; flex-direction: column; gap: 1px;
-  padding: var(--space-1) var(--space-2); font-size: 0.8rem; line-height: 1.35; border-radius: var(--r-control); background: var(--surface-raised); color: var(--text);
+  padding: var(--space-1) var(--space-2); font-size: 0.8rem; line-height: 1.4; border-radius: var(--r-control); background: var(--surface-raised); color: var(--text);
   border: 1px solid var(--border); box-shadow: 0 1px 3px var(--shadow); font-variant-numeric: tabular-nums;
 }
 .float-tip .tip-sub { color: var(--text-secondary); }

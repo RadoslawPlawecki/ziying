@@ -276,7 +276,9 @@ export interface Dashboard {
   words_learned: number
   /** words by their status in the list: learned = in review, ready = new (unlocked); `next`: the locked words that wait for the
    *  fewest characters (at most 3), each with those characters (`id` null: not added yet) */
-  words: { total: number; learned: number; ready: number; locked: number; next: NextWord[] }
+  words: { total: number; learned: number; ready: number; locked: number; next: NextWord[]
+    /** every word in level order with its status, for the Dashboard's words mosaic */
+    words: { id: number; text: string; pinyin: string; meaning: string; level: number; status: WordStatus }[] }
   paused: number
   needs_attention: number
   suspended: number
@@ -292,7 +294,8 @@ export interface Dashboard {
   new_this_week: { total: number; items: WallChar[] }
   /** every character with its status; the level learned now (of the next new card, else the highest reviewed one)
    *  and the level with characters before it */
-  wall: { total: number; learning_now: number | null; previous: number | null; characters: (WallChar & { level: number })[] }
+  /** mastered_days: the mastered interval, against which the mosaic shades an in-review character's `interval` */
+  wall: { total: number; learning_now: number | null; previous: number | null; characters: (WallChar & { level: number })[]; mastered_days?: number }
   streak: { current: number; longest: number }
   mastered: { total: number; this_week: number; per_level: { level: number; mastered: number; characters: number }[] }
   heatmap: HeatDay[]
@@ -313,7 +316,8 @@ export type DashTile = 'start' | 'today' | 'streak' | 'progress' | 'characters' 
 export interface NextWord { id: number; text: string; meaning: string; missing: { hanzi: string; id: number | null; keyword: string | null }[] }
 
 export type CharStatus = 'new' | 'learning' | 'review' | 'mastered' | 'suspended' | 'attention'
-export interface WallChar { id: number; hanzi: string; keyword: string | null; pinyin: string | null; status: CharStatus }
+/** interval: the shortest interval of the character's active cards, in days (the dashboard's mosaic only) */
+export interface WallChar { id: number; hanzi: string; keyword: string | null; pinyin: string | null; status: CharStatus; interval?: number | null }
 
 export interface SessionRow {
   id: number; started_at: string; ended_at: string | null; filter_json: string; reviewed: number; recalled: number; last_review: string

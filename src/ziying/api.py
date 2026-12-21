@@ -115,6 +115,11 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(400, f"days must be between 1 and {reviews.FORECAST_MAX_DAYS}")
         return reviews.forecast(conn, get_settings(conn), now(), days)
 
+    @app.get("/api/forecast/day")
+    def get_forecast_day(offset: int = 0, conn=Depends(get_conn)):
+        """The review cards due on one day of the forecast."""
+        return reviews.due_on(conn, get_settings(conn), now(), offset)
+
     @app.post("/api/milestones/{key}/dismiss")
     def dismiss_milestone(key: str, conn=Depends(get_conn)):
         conn.execute("UPDATE milestone SET dismissed = 1 WHERE key = ?", (key,))

@@ -93,26 +93,28 @@ paths:
 
 - Every page header (`.edit-head`, `.page-band`, `.lib-head`, `.dash-head`): 32 px above it, 24 px to the content;
   8 px between a back link and the title, 12 px under a list's toolbar, 24 px between Dashboard tiles
-- Library toolbar order: search, Filter, Display, then New with its `N` key cap inside the button, then the ⋯ menu
-- The result count shows only while a search or filter is on
-- A linked object (also a character): no mark in the list (there is a filter), "Also an object" in the peek
-  panel, and the line of `ObjectLink.tsx` under Glyph in its dialogs. Its glyph is read-only until it is unlinked
+- Library toolbar: search, Filter, Display, New (its `N` cap inside), the ⋯ menu; a result count only while filtering
+- A linked object (also a character): no mark in the list (there is a filter), "Also an object" in the peek panel,
+  "Also a character: 日" (`ObjectLink.tsx`) in its dialogs, which never link or unlink; its glyph read-only while linked
 - New opens a dialog (Create, Create and add another); Characters open their full page, a word's is in the ⋯ menu
 - Dashboard tile: a title, an optional link, an optional ⋯ menu, then the content. No icon beside the title. Rows
   have dividers between them, none under the last
-- Dashboard rows, on 12 shares: Today 7, Streak above Progress 5; Characters with Words 12; Next N days 6, Activity 6;
+- Dashboard rows, on 12 shares: Today 5, Streak 3, Progress 4; Characters with Words 12; Next N days 6, Activity 6;
   Hardest 6, New this week 6; This week 6, Milestones 6; Recent sessions 12. A hidden tile leaves its width to its row;
   an empty row collapses
-- Characters (62 %) and Words (38 %) share a tile, each with its heading and Open link, a hairline with 24 px on both
-  sides, stacked below 1100 px. Words is never cut off: it may make the tile taller, never above the mosaic's 10 rows
+- Characters | Words: one tile split 5 | 7 (hairline under Today's right edge), one page of 5 levels, each column its
+  own row spacing; a footer under both: legend (Locked while a word is locked) left, "Levels 6–10 of n" ‹ › right
+- Today's ring: reviews done, top-aligned with the figures; overdue muted under "due now". Streak: the last 7 days
+- Words as the mosaic: cells as wide as the longest word, "–" for none, no counts, no state in the magnifier. Next N
+  days: a day opens its due cards in the side panel
 - No teasers, no flicker: a tile appears once it has something real to show and then stays (thresholds look at all
   data so far; This week shows zeros on a Monday), in `dashboard_tiles()` in `src/ziying/reviews.py`:
   - no characters: only Get started (New character, Import), no other tile and no zeros
   - Today, Progress, Characters with Words: 1 character. Streak, Activity, This week: the first review
   - Next N days: a card has got a due date. Milestones: 1 reached. Recent sessions: 1 with reviews
   - Hardest (2 misses in 30 days) and New this week (7 days) keep their own windows
-- Mosaic states (legend and Progress bar too): new an outline, learning and in review a 40 % tint of `warning` and
-  `success`, mastered `accent-fill` with `on-accent` hanzi; every pair ΔE00 15 apart at least (`contrast.test.ts`)
+- Mosaic states, legend and Progress too: one `accent-fill` ramp (new outline, learning 24 %, in review 34–48 % by
+  `masteryShare`, mastered full with `on-accent`); neighbours ΔE00 10 apart, others 15 (`contrast.test.ts`)
 - A tile's main figure: `.big-row`, a `.big-number` and its unit or state beside it, muted, on one baseline
 - List state (search, filters, grouping, sort, columns) lives in the address through `useListView()`
 
@@ -126,9 +128,8 @@ paths:
 
 ## Sidebar
 
-- Hover is a 6 % and the current page a 10 % tint of the text colour, so the pattern shows through
-- Import, Settings, the mode and Source code are normal rows at the bottom
-- Collapsed, the logo 字 is the expand button; it turns into an arrow on hover and focus
+- Hover a 6 %, the current page a 10 % tint of the text colour (the pattern shows through). Import, Settings, the mode
+  and Source code are rows at the bottom. Collapsed, the logo 字 is the expand button (an arrow on hover and focus)
 
 ## Keyboard
 

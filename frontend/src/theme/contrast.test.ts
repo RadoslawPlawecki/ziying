@@ -186,21 +186,53 @@ describe('the Delete button of the edit dialogs (danger text, a danger tint on h
   })
 })
 
-/** The Characters mosaic (index.css, .mq.w-*): each state colour mixed into the surface, the hanzi in text. */
+/** The Characters mosaic (index.css, .mq.w-*): one ramp in the accent from New to Mastered, each state the accent
+ *  fill mixed into the surface (new: the surface itself, with an outline), the hanzi in text. */
 export const MOSAIC_FILLS: { state: string; fill: Token; alpha: number; text: Token }[] = [
-  { state: 'new', fill: 'surface', alpha: 1, text: 'text-secondary' }, { state: 'learning', fill: 'warning', alpha: 0.4, text: 'text' },
-  { state: 'in review', fill: 'success', alpha: 0.4, text: 'text' }, { state: 'mastered', fill: 'accent-fill', alpha: 1, text: 'on-accent' },
+  { state: 'new', fill: 'surface', alpha: 1, text: 'text-secondary' }, { state: 'learning', fill: 'accent-fill', alpha: 0.24, text: 'text' },
+  { state: 'in review', fill: 'accent-fill', alpha: 0.48, text: 'text' }, { state: 'mastered', fill: 'accent-fill', alpha: 1, text: 'on-accent' },
 ]
 
+/** In review, shaded by the way to mastered (index.css .mq.w-review): from a 34 % tint to the 48 % of MOSAIC_FILLS. */
+export const REVIEW_SHADE = [0.34, 0.48] as const
+/** Neighbours on the ramp: at least this far apart (ΔE00). One hue leaves less room than the earlier hues did: more
+ *  accent and the hanzi lose their 4.5:1 (Sky after rain night at 49 %). */
+const RAMP_STEP = 10
+
 describe('the Characters mosaic', () => {
-  it('every two state colours are at least ΔE00 15 apart in every theme x variant', () => {
+  it('in review shaded by the way to mastered: the hanzi keeps 4.5:1 on every shade, every shade between learning and mastered', () => {
+    const out: string[] = []
+    for (const t of THEMES)
+      for (const v of ['light', 'dark'] as const) {
+        const p = t[v]
+        const fill = (a: number) => over(p['accent-fill'], p.surface, a)
+        const learning = deltaE00(p.surface, fill(MOSAIC_FILLS[1].alpha))
+        let last = learning
+        for (let a = REVIEW_SHADE[0]; a <= REVIEW_SHADE[1] + 1e-9; a += 0.02) {
+          const r = contrast(p.text, fill(a))
+          if (r < 4.5) out.push(`${t.id} ${v}: hanzi on in review at ${Math.round(a * 100)} % = ${r.toFixed(2)}`)
+          // further from the surface at every step: a ramp, never back towards learning
+          const d = deltaE00(p.surface, fill(a))
+          if (d <= last) out.push(`${t.id} ${v}: in review at ${Math.round(a * 100)} % is not past the shade before it`)
+          last = d
+        }
+        const span = deltaE00(fill(REVIEW_SHADE[0]), fill(REVIEW_SHADE[1]))
+        if (span < 5) out.push(`${t.id} ${v}: the shades of in review = ${span.toFixed(1)} apart`)
+        const step = deltaE00(fill(MOSAIC_FILLS[1].alpha), fill(REVIEW_SHADE[0]))
+        if (step < 4) out.push(`${t.id} ${v}: learning and the first shade of in review = ${step.toFixed(1)} apart`)
+      }
+    expect(out).toEqual([])
+  })
+
+  it(`neighbouring states on the ramp are at least ΔE00 ${RAMP_STEP} apart, the others further, in every theme x variant`, () => {
     const out: string[] = []
     for (const t of THEMES)
       for (const v of ['light', 'dark'] as const) {
         const fills = MOSAIC_FILLS.map((m) => ({ state: m.state, hex: over(t[v][m.fill], t[v].surface, m.alpha) }))
-        fills.forEach((a, i) => fills.slice(i + 1).forEach((b) => {
+        fills.forEach((a, i) => fills.slice(i + 1).forEach((b, j) => {
           const d = deltaE00(a.hex, b.hex)
-          if (d < 15) out.push(`${t.id} ${v}: ${a.state} and ${b.state} = ${d.toFixed(1)}`)
+          const min = j === 0 ? RAMP_STEP : 15
+          if (d < min) out.push(`${t.id} ${v}: ${a.state} and ${b.state} = ${d.toFixed(1)}`)
         }))
       }
     expect(out).toEqual([])
@@ -210,8 +242,10 @@ describe('the Characters mosaic', () => {
     const css = readFileSync(join(__dirname, '../index.css'), 'utf8')
     for (const sel of ['.mq', '.mq-mag-tile', '.wall-swatch', '.state-bar > ']) {
       const rule = (st: string) => css.split(/\r?\n/).find((l) => l.startsWith(`${sel}.w-${st} {`)) ?? ''
-      expect(rule('learning')).toContain('color-mix(in srgb, var(--warning) 40%, var(--surface))')
-      expect(rule('review')).toContain('color-mix(in srgb, var(--success) 40%, var(--surface))')
+      expect(rule('learning')).toContain('color-mix(in srgb, var(--accent-fill) 24%, var(--surface))')
+      // the cells shade in review by the way to mastered: 34 % to 48 % (48 % without --p, as the legend has it)
+      expect(rule('review')).toContain(sel.startsWith('.mq') ? 'color-mix(in srgb, var(--accent-fill) calc(34% + 14% * var(--p, 1)), var(--surface))'
+        : 'color-mix(in srgb, var(--accent-fill) 48%, var(--surface))')
       expect(rule('mastered')).toContain('var(--accent-fill)')
       if (sel.startsWith('.mq')) expect(rule('mastered')).toContain('color: var(--on-accent)') // the pair measured below
     }

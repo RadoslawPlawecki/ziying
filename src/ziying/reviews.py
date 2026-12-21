@@ -636,6 +636,33 @@ def forecast(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, 
     return out
 
 
+# what a due card is about, for the list of one day of the forecast: the item's key, its name and where it opens
+_DUE_ITEM_SQL = """
+SELECT c.id, c.kind, c.due_at,
+  COALESCE(ch.id, w.id, g.id, p.id, o.id) AS item_id,
+  COALESCE(ch.hanzi, w.text, g.initial, p.final, o.glyph) AS item_key,
+  COALESCE(ch.keyword, w.meaning, g.name, p.name, o.meaning) AS item_name
+FROM card c
+LEFT JOIN character ch ON ch.id = c.character_id LEFT JOIN word w ON w.id = c.word_id
+LEFT JOIN guest g ON g.id = c.guest_id LEFT JOIN place p ON p.id = c.place_id LEFT JOIN object o ON o.id = c.object_id
+"""
+
+
+def due_on(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, offset: int) -> dict[str, Any]:
+    """The review cards of one day of the forecast (`offset` study days from today; today includes everything
+    overdue), the same cards forecast() counts, in the order they fall due."""
+    offset = max(0, min(FORECAST_MAX_DAYS - 1, int(offset)))
+    start = study_day_start(settings, now) + timedelta(days=offset)
+    end = start + timedelta(days=1)
+    active = f"c.suspended = 0 AND {ready_sql(settings)}"
+    rows = conn.execute(
+        f"{_DUE_ITEM_SQL} WHERE {active} AND c.state = 'review' AND c.due_at >= ? AND c.due_at < ? ORDER BY c.due_at, c.id",
+        ("" if offset == 0 else iso(start), iso(end)),
+    ).fetchall()
+    date = (start + timedelta(hours=1)).astimezone().date().isoformat()
+    return {"date": date, "offset": offset, "cards": [dict(r) for r in rows]}
+
+
 def activity_stats(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, days: int = 30) -> dict[str, Any]:
     """Answers of the last `days` days: how many, the share recalled (anything but Incorrect) and the
     median thinking time (prompt shown -> answer revealed; the median keeps a coffee break from skewing it)."""
@@ -799,15 +826,20 @@ def learning_now(conn: sqlite3.Connection, settings: dict[str, Any]) -> int | No
 
 def character_wall(conn: sqlite3.Connection, settings: dict[str, Any]) -> dict[str, Any]:
     """Every character in level order with its status (new, learning, review, mastered; attention and suspended
-    as the list has them), the level learned now and the level with characters before it."""
+    as the list has them) and the shortest interval of its active cards (how near an in-review character is to
+    mastered: every card at `mastered_days` or more), the level learned now and the level with characters before
+    it."""
     rows = conn.execute(
-        f"SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.level, {CHARACTER_STATUS_SQL} AS status FROM character ch "
+        f"SELECT ch.id, ch.hanzi, ch.keyword, ch.pinyin, ch.level, {CHARACTER_STATUS_SQL} AS status, "
+        "(SELECT MIN(COALESCE(c.interval_days, 0)) FROM card c WHERE c.character_id = ch.id AND c.suspended = 0) AS interval "
+        "FROM character ch "
         "ORDER BY ch.level, ch.lesson_order IS NULL, ch.lesson_order, ch.id").fetchall()
     now_level = learning_now(conn, settings)
     before = None
     if now_level is not None:
         before = conn.execute("SELECT MAX(level) FROM character WHERE level < ?", (now_level,)).fetchone()[0]
-    return {"total": len(rows), "learning_now": now_level, "previous": before, "characters": [dict(r) for r in rows]}
+    return {"total": len(rows), "learning_now": now_level, "previous": before, "characters": [dict(r) for r in rows],
+            "mastered_days": float(settings["mastered_interval_days"])}
 
 
 def review_status(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:

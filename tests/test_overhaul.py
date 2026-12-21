@@ -162,7 +162,7 @@ def test_words_column_matches_the_word_list_and_lists_the_nearest_words(loaded):
     c = loaded
     c.put("/api/settings", json={"new_per_day": 100, "new_words_per_day": 10})
     word = lambda text, level=14: post(c, "/api/content/words", {"text": text, "pinyin": "jiǎ", "meaning": text, "level": level})  # noqa: E731
-    assert c.get("/api/dashboard").json()["words"] == {"total": 0, "learned": 0, "ready": 0, "locked": 0, "next": []}
+    assert c.get("/api/dashboard").json()["words"] == {"total": 0, "learned": 0, "ready": 0, "locked": 0, "next": [], "words": []}
     ids = {t: word(t)["id"] for t in ("上上海", "甲上", "甲丙", "丁海", "丁丙", "丁丁")}
 
     def summary():

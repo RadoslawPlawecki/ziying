@@ -19,7 +19,7 @@
 //     of 40 characters the tile stays at most 700 px high); "All n" of Hardest opens Characters with the misses
 //     chip; the forecast names the months, no summary line; This week names its Monday to Sunday;
 //   - round 5: a card answered wrong and then right (the differences marked, then two checks); Too easy after
-//     Incorrect shakes, says why and saves nothing; a stroke drawn backwards says "Wrong direction";
+//     Incorrect shakes, says why and saves nothing; a stroke drawn backwards says "Wrong direction: start at the dot";
 //   - round 6: with nothing due, Review (click, Enter on the dashboard, G R) stays on the page and says when the
 //     next card is due (the browser clock fixed); every sidebar icon keeps its x and y when the sidebar folds;
 //     with the peek panel open, J five times changes neither the panel's box nor shows a loading state.
@@ -359,6 +359,10 @@ async function levels(browser) {
     xs.push(await page.evaluate(probe, idx))
     return xs
   }
+  // levels now list guests, places and objects too, so the folded group may be below the fold: bring it into view
+  // first, so the click itself does not scroll
+  await heads.nth(idx).evaluate((h) => h.scrollIntoView({ block: 'center' }))
+  await pause(100)
   const before = await page.evaluate(probe, idx)
   await heads.nth(idx).click()
   await pause(40) // the slide starts on the next frames
@@ -671,7 +675,7 @@ async function round3(browser) {
 
   for (const fold of [false, true]) {
     if (fold) { await page.keyboard.press('['); await pause(500) }
-    await page.locator('.t-forecast .fc-bar').first().hover()
+    await page.locator('.t-forecast .fc-hit').first().hover()
     await pause(150)
     const r = await page.evaluate(() => {
       const t = document.querySelector('.float-tip').getBoundingClientRect()
@@ -780,19 +784,39 @@ async function bigDashboard(browser) {
     await put('/api/settings', { appearance_mode: mode, light_theme: mode === 'light' ? theme : 'xuan', dark_theme: mode === 'dark' ? theme : 'xuan' })
     const { context, page } = await newPage(browser, { width: 1440, height: 900 })
     await go(page, '#/')
-    const m = await page.evaluate(() => {
+    const measure = () => page.evaluate(() => {
       const tile = document.querySelector('.t-wall')
       const sc = document.querySelector('.mosaic-scroll')
       const now = document.querySelector('.mosaic-level.is-now')
       const sr = sc.getBoundingClientRect(), nr = now?.getBoundingClientRect()
       const words = document.querySelector('.wall-words').getBoundingClientRect(), chars = document.querySelector('.wall-chars').getBoundingClientRect()
-      return { tile: Math.round(tile.getBoundingClientRect().height), words: [Math.round(words.height), Math.round(chars.height), document.querySelectorAll('.next-words li').length], squares: document.querySelectorAll('.mq').length,
+      return { tile: Math.round(tile.getBoundingClientRect().height), words: [Math.round(words.height), Math.round(chars.height), document.querySelectorAll('.next-words li').length], squares: document.querySelectorAll('.mosaic .mq').length,
         levels: document.querySelectorAll('.mosaic-level').length, scroll: [sc.clientHeight, sc.scrollHeight, Math.round(sc.scrollTop)],
-        scrolls: sc.classList.contains('scrolls'), now: now?.dataset.level, nowInView: !!nr && nr.top >= sr.top - 1 && nr.bottom <= sr.bottom + 1 }
+        scrolls: sc.classList.contains('scrolls'), now: now?.dataset.level, nowInView: !!nr && nr.top >= sr.top - 1 && nr.bottom <= sr.bottom + 1,
+        range: document.querySelector('.t-wall .mosaic-range')?.textContent ?? null,
+        pager: [...document.querySelectorAll('.t-wall .mosaic-pager button')].map((b) => [b.getAttribute('aria-label'), b.disabled]) }
     })
     if (name === 'xuan-paper') {
-      step('100 levels × 40 characters: every cell drawn, the Characters tile at most 520 px high, the mosaic scrolls inside, the level in progress in view',
-        m.tile <= 520 && m.words[0] === m.words[1] && m.words[2] <= 3 && m.squares >= 4000 && m.levels === 100 && m.scrolls && m.scroll[1] > m.scroll[0] && m.scroll[0] <= 400 && m.nowInView, JSON.stringify(m))
+      const five = await measure()
+      step('100 levels × 40 characters: a page of 5 levels with the level in progress, every cell drawn, no inner scroll, "Levels 1–5 of 100" with ‹ › in the footer, the tile at most 760 px high (the 5 | 7 split: 40 characters take 4 lines of 24 px cells at 1440 px)',
+        five.levels === 5 && five.squares === 200 && !five.scrolls && five.nowInView && five.range === `Levels ${Math.floor((five.now - 1) / 5) * 5 + 1}–${Math.floor((five.now - 1) / 5) * 5 + 5} of 100` &&
+        JSON.stringify(five.pager) === JSON.stringify([['Previous levels', true], ['Next levels', false]]) && five.tile <= 760 && five.words[0] === five.words[1], JSON.stringify(five))
+      await page.click('.t-wall button[aria-label="Next levels"]')
+      await pause(200)
+      const next = await measure()
+      // the last page, by the arrow keys from the page before it (91–95): past its last cell
+      for (let i = 0; i < 17; i++) await page.click('.t-wall button[aria-label="Next levels"]')
+      await pause(200)
+      await page.locator('.mosaic .mq').last().focus()
+      await page.keyboard.press('ArrowRight')
+      await pause(200)
+      const last = await measure()
+      const focused = await page.evaluate(() => document.activeElement?.closest('.mosaic-level')?.dataset.level)
+      step('…‹ › turn the pages (the same tile height); past the last cell the arrow keys turn to the next page and focus its first cell; the last page has no ›',
+        next.range === 'Levels 6–10 of 100' && next.squares === 200 && next.tile === five.tile && last.range === 'Levels 96–100 of 100' && focused === '96' &&
+        JSON.stringify(last.pager) === JSON.stringify([['Previous levels', false], ['Next levels', true]]), JSON.stringify({ next, last, focused }))
+      for (let i = 0; i < 19; i++) await page.click('.t-wall button[aria-label="Previous levels"]')
+      await pause(200)
       await mosaicCheck(page, 'the mosaic with 100 levels')
     }
     const f = join(out, `${name}-dashboard-100-levels.png`)
@@ -959,11 +983,15 @@ async function round5(browser) {
   await q.page.mouse.up()
   await pause(120)
   const quiz = await q.page.evaluate(() => ({ msg: document.querySelector('.quiz-message')?.textContent, live: document.querySelector('.quiz-message')?.getAttribute('aria-live'),
-    flash: !!document.querySelector('.stroke-flash'), dot: !!document.querySelector('.stroke-flash circle'), arrow: !!document.querySelector('.stroke-flash polygon') }))
-  await pause(900)
+    flash: !!document.querySelector('.stroke-flash'), drawn: !!document.querySelector('.stroke-flash .stroke-drawn'), trace: !!document.querySelector('.stroke-flash .stroke-trace'),
+    dot: !!document.querySelector('.stroke-flash .stroke-start'), lead: !!document.querySelector('.stroke-flash .stroke-lead'), arrow: !!document.querySelector('.stroke-flash polygon') }))
+  await pause(1500)
+  const still = await q.page.evaluate(() => !!document.querySelector('.stroke-flash'))
+  await pause(700)
   const gone = await q.page.evaluate(() => !document.querySelector('.stroke-flash'))
-  step('writing quiz: a stroke drawn backwards says "Wrong direction" and flashes the stroke with its start and an arrow for 800 ms',
-    quiz.msg === 'Wrong direction' && quiz.live === 'polite' && quiz.flash && quiz.dot && quiz.arrow && gone, `${JSON.stringify(quiz)}, flash gone ${gone}`)
+  step('writing quiz: a stroke drawn backwards says "Wrong direction: start at the dot", shows it in red and traces the right stroke from its start dot, with an arrow, for 2 s',
+    quiz.msg === 'Wrong direction: start at the dot' && quiz.live === 'polite' && quiz.flash && quiz.drawn && quiz.trace && quiz.dot && quiz.lead && quiz.arrow && still && gone,
+    `${JSON.stringify(quiz)}, still at 1.6 s ${still}, gone at 2.3 s ${gone}`)
   await q.context.close()
 }
 
@@ -1414,16 +1442,18 @@ async function round9(browser) {
       const body = document.querySelector('.t-wall .mosaic-scroll').getBoundingClientRect()
       const tileBox = document.querySelector('.t-wall').getBoundingClientRect()
       const q = document.querySelector('.mosaic .mq')
-      const cells = [...document.querySelectorAll('.mosaic-level')].map((l) => {
-        const num = l.querySelector('.mosaic-num').getBoundingClientRect(), pr = l.querySelector('.mosaic-progress').getBoundingClientRect()
-        return Math.round(pr.left - num.right)
-      })
       const firstCells = [...document.querySelectorAll('.mosaic-cells')].map((c) => Math.round(c.getBoundingClientRect().left))
       const words = document.querySelector('.wall-words').getBoundingClientRect()
-      return { split: !!document.querySelector('.wall-split, .wall-level-label'), width: Math.round(((words.left - tileBox.left - 17) / (tileBox.width - 34)) * 100),
-        gaps: [Math.round(words.left - body.right), Math.round(document.querySelector('.word-counts').getBoundingClientRect().left - words.left)],
+      const today = document.querySelector('.t-today').getBoundingClientRect()
+      const foot = document.querySelector('.t-wall > .wall-foot'), footBox = foot.getBoundingClientRect()
+      const chars = document.querySelector('.wall-chars').getBoundingClientRect()
+      const pagerBox = foot.querySelector('.mosaic-pager')?.getBoundingClientRect()
+      return { split: !!document.querySelector('.wall-split, .wall-level-label'), hairline: Math.round(words.left - today.right),
+        foot: [Math.round(footBox.top - Math.max(words.bottom, chars.bottom)), Math.round(footBox.left - chars.left), Math.round(footBox.right - words.right),
+          !!foot.querySelector('.wall-legend'), pagerBox ? Math.round(footBox.right - pagerBox.right) : 0, !document.querySelector('.wall-chars .mosaic-pager, .wall-chars .wall-legend')],
+        gaps: [Math.round(words.left - body.right), Math.round(document.querySelector('.word-rows').getBoundingClientRect().left - words.left)],
         cell: [Math.round(q.getBoundingClientRect().width), Math.round(q.getBoundingClientRect().height), getComputedStyle(q).fontSize, getComputedStyle(q).fontWeight],
-        progress: [...document.querySelectorAll('.mosaic-progress')].map((p) => p.textContent), countGap: [...new Set(cells)],
+        counts: document.querySelectorAll('.mosaic-progress').length, levels: document.querySelectorAll('.mosaic .mosaic-level').length,
         aligned: new Set(firstCells).size === 1, nowText: document.querySelector('.t-wall').textContent.includes('learning now'),
         current: document.querySelector('.mosaic-level[aria-current="true"]')?.getAttribute('aria-label'),
         numColour: [getComputedStyle(document.querySelector('.mosaic-level.is-now .mosaic-num')).color, getComputedStyle(document.querySelector('.mosaic-level:not(.is-now) .mosaic-num')).color],
@@ -1445,27 +1475,74 @@ async function round9(browser) {
     await page.mouse.move(900, 20)
     await pause(200)
     const gone = await page.evaluate(() => !document.querySelector('.mq-mag'))
-    step('the Characters tile (v0.6.2): the mosaic takes 62 % of it, the divider 24 px from both columns, 32 px cells with the hanzi (18 px, 700), "n/m" right after the level number, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box under 11 levels, the legend left',
-      !tile.split && tile.width === 62 && tile.gaps[0] === 24 && Math.abs(tile.gaps[1] - 24) <= 1 && tile.cell.join() === '32,32,18px,700' && tile.progress.length > 0 && tile.progress.every((p) => /^\d+\/\d+$/.test(p)) &&
-      tile.countGap.length === 1 && tile.countGap[0] <= 10 && tile.aligned && !tile.nowText && /^Level \d+, in progress$/.test(tile.current ?? '') &&
+    step('the Characters tile: the hairline under the Today tile\'s right edge (5 | 7), the divider 24 px from both columns, 32 px cells with the hanzi (18 px, 700), no "n/m" counts, at most 5 levels, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box; the legend and the page of levels in one footer under both columns (16 px under the taller one), the legend left, the pager right',
+      !tile.split && Math.abs(tile.hairline) <= 1 && tile.foot[0] === 16 && Math.abs(tile.foot[1]) <= 1 && Math.abs(tile.foot[2]) <= 1 && tile.foot[3] && Math.abs(tile.foot[4]) <= 1 && tile.foot[5] && tile.gaps[0] === 24 && Math.abs(tile.gaps[1] - 24) <= 1 && tile.cell.join() === '32,32,18px,700' && tile.counts === 0 &&
+      tile.levels > 0 && tile.levels <= 5 && tile.aligned && !tile.nowText && /^Level \d+, in progress$/.test(tile.current ?? '') &&
       tile.numColour[0] !== tile.numColour[1] && tile.firstFromPadding <= 100 && tile.band !== 'rgba(0, 0, 0, 0)' &&
       !tile.scrolls && tile.legendLeft <= 1, JSON.stringify(tile))
+    // the state colours: one ramp in the accent, each step further from the surface (New, Learning, In review, Mastered)
+    const ramp = await page.evaluate(() => [...document.querySelectorAll('.wall-foot .wall-swatch')].slice(0, 4).map((s) => getComputedStyle(s).backgroundColor))
+    step('the legend: New, Learning, In review, Mastered as one ramp of the accent (four different fills, the first none)',
+      ramp.length === 4 && ramp[0] === 'rgba(0, 0, 0, 0)' && new Set(ramp).size === 4, JSON.stringify(ramp))
     step('hovering a square magnifies it into a 48 px tile with the hanzi (700) and keyword and pinyin; no other square moves; it goes on leave',
       mag && mag.w === 48 && mag.h === 48 && mag.hanzi && mag.font === '700' && mag.label && moved === 0 && gone,
       `${JSON.stringify(mag)}; moved ${moved} of ${before.length}; gone ${gone}`)
 
-    // Words: the counts are those of the Words list; a word and a missing character open the panel; no word is cut off
-    const list = (await get('/api/content/words')).map((w) => w.status)
-    const want = ['review', 'new', 'locked'].map((s) => String(list.filter((x) => x === s).length))
+    // Today, Streak and Progress: one row, 5 | 3 | 4 of the content widths, one top and one height
+    const row1 = await page.evaluate(() => ['.t-today', '.t-streak', '.t-progress'].map((q) => {
+      const t = document.querySelector(q), r = t.getBoundingClientRect(), cs = getComputedStyle(t)
+      return [Math.round(r.top), Math.round(r.height), r.width - 2 * parseFloat(cs.paddingLeft) - 2 * parseFloat(cs.borderLeftWidth)]
+    }))
+    const unit = row1.reduce((a, r) => a + r[2], 0) / 12
+    step('Today, Streak and Progress in one row: one top, one height, their content 5 | 3 | 4 of the row',
+      new Set(row1.map((r) => r[0])).size === 1 && new Set(row1.map((r) => r[1])).size === 1 && row1.every((r, i) => Math.abs(r[2] - [5, 3, 4][i] * unit) <= 1),
+      JSON.stringify(row1.map((r) => [r[0], r[1], Math.round(r[2])])))
+    // Today: the ring top-aligned with the figures, the reviews done in it, overdue muted under due now; Streak: the last
+    // 7 days; Progress: the legend in one row from the left, 16 px apart
+    const r1 = await page.evaluate(() => {
+      const box = (q) => document.querySelector(q)?.getBoundingClientRect()
+      const items = [...document.querySelectorAll('.state-counts > span')].map((x) => x.getBoundingClientRect())
+      const prog = document.querySelector('.t-progress'), pb = prog.getBoundingClientRect(), pad = parseFloat(getComputedStyle(prog).paddingLeft) + 1
+      return { ring: Math.round(box('.today-body .progress-ring').top - box('.today-figures').top), inside: document.querySelector('.progress-ring-inside').textContent,
+        warn: !!document.querySelector('.t-today .warn-text'), line: document.querySelector('.today-line')?.textContent ?? null,
+        overdue: document.querySelector('.today-overdue') ? [document.querySelector('.today-overdue').closest('.today-figures > div') === document.querySelector('.today-figures > div'), getComputedStyle(document.querySelector('.today-overdue')).color === getComputedStyle(document.querySelector('.today-figures .muted')).color] : null,
+        week: [...document.querySelectorAll('.streak-week li')].map((li) => [li.classList.contains('on'), li.classList.contains('today'), li.querySelector('.streak-wd').textContent]),
+        legend: [Math.round(items[0].left - pb.left - pad), new Set(items.map((x) => Math.round(x.top))).size, items.slice(1).map((x, i) => Math.round(x.left - items[i].right)),
+          items.length === 4 && Math.round(items[0].left) === Math.round(items[2].left) && Math.round(items[1].left) === Math.round(items[3].left)] }
+    })
+    step('Today: the ring\'s top on the figures\' top, "n done" in it, no warning colour, no "reviews done" line, overdue (if any) muted under due now; Streak: 7 days, today last; Progress: the legend from the left, one row 16 px apart or two left-aligned columns',
+      r1.ring === 0 && /^\d+done$/.test(r1.inside) && !r1.warn && !/done|No reviews/.test(r1.line ?? '') && (!r1.overdue || (r1.overdue[0] && r1.overdue[1])) &&
+      r1.week.length === 7 && r1.week.every((d, i) => d[1] === (i === 6) && d[2].length === 1) &&
+      Math.abs(r1.legend[0]) <= 1 && ((r1.legend[1] === 1 && r1.legend[2].every((g) => g === 16)) || (r1.legend[1] === 2 && r1.legend[3] && r1.legend[2][0] === 16)), JSON.stringify(r1))
+
+    // Words: by the levels of the mosaic's page, each column with its own even row spacing; cells of one width;
+    // a word and a missing character open the panel; no word is cut off
+    const allWords = await get('/api/content/words')
     const wc = await page.evaluate(() => {
       const r = (q) => document.querySelector(q).getBoundingClientRect()
       const rows = [...document.querySelectorAll('.next-words li')].filter((li) => li.offsetHeight > 0)
-      return { counts: [...document.querySelectorAll('.word-counts dd')].map((x) => x.textContent), all: document.querySelectorAll('.next-words li').length, shown: rows.length,
+      const spacing = (q) => { const rs = [...document.querySelectorAll(q)].map((x) => x.getBoundingClientRect()); return [...new Set(rs.slice(1).map((b, i) => Math.round(b.top - rs[i].bottom)))] }
+      const pairs = [...document.querySelectorAll('.mosaic-level')].map((m) => {
+        const w = document.querySelector(`.word-level[data-level="${m.dataset.level}"]`)
+        const a = m.getBoundingClientRect(), b = w?.getBoundingClientRect()
+        return [m.dataset.level, b ? Math.round(b.top - a.top) : null, b ? Math.round(b.height - a.height) : null,
+          w ? (w.querySelector('.word-none')?.textContent ?? [...w.querySelectorAll('.wcell')].map((c) => c.textContent).join(' ')) : null]
+      })
+      const cells = [...document.querySelectorAll('.wcell')]
+      return { counts: !!document.querySelector('.word-counts') || /Learned|Ready \d|All words unlocked/.test(document.querySelector('.wall-words').textContent),
+        pairs, even: [spacing('.mosaic-level'), spacing('.word-level')], wordRows: document.querySelectorAll('.word-level').length, widths: [...new Set(cells.map((c) => Math.round(c.getBoundingClientRect().width)))],
+        fit: cells.every((c) => c.scrollWidth <= c.clientWidth + 1), cls: cells.map((c) => [c.textContent, c.className.match(/w-(\w+)/)[1]]),
+        dashed: [...document.querySelectorAll('.wcell.w-locked')].every((b) => getComputedStyle(b).borderTopStyle === 'dashed'), all: document.querySelectorAll('.next-words li').length, shown: rows.length,
         needs: [...document.querySelectorAll('.next-words li')].map((li) => li.querySelectorAll('.need-chip').length), fits: Math.round(r('.wall-words').height - r('.wall-chars').height),
         inside: rows.every((li) => li.getBoundingClientRect().bottom <= r('.wall-words').bottom + 1) }
     })
-    step('the Words column: Learned, Ready and Locked as the Words list filters have them; at most 3 locked words, fewest missing characters first, none cut off',
-      wc.counts.join() === want.join() && wc.all <= 3 && wc.shown === wc.all && wc.needs.every((n, i) => n > 0 && (i === 0 || n >= wc.needs[i - 1])) && wc.fits === 0 && wc.inside, `${JSON.stringify(wc)}; list ${want.join()}`)
+    const want = Object.fromEntries(allWords.map((w) => [w.text, w.status === 'suspended' ? 'new' : w.status]))
+    const pageLevels = wc.pairs.map((p) => Number(p[0]))
+    const onPage = allWords.filter((w) => pageLevels.includes(w.level)).map((w) => w.text).sort()
+    step('the Words column: no counts; a row per level of the mosaic\'s page, "–" for a level without words; each column\'s rows evenly spaced, not synced with the other\'s; cells of one width on their status (locked dashed); at most 3 locked words, fewest missing characters first, none cut off',
+      !wc.counts && wc.wordRows === wc.pairs.length && wc.pairs.every((p) => p[3]) && wc.even.every((e) => e.length <= 1) && wc.widths.length <= 1 && wc.fit &&
+      wc.cls.map((c) => c[0]).sort().join() === onPage.join() && wc.cls.every(([t, c]) => want[t] === c) && wc.dashed &&
+      wc.all <= 3 && wc.shown === wc.all && wc.needs.every((n, i) => n > 0 && (i === 0 || n >= wc.needs[i - 1])) && wc.fits === 0 && wc.inside, JSON.stringify(wc))
     if (wc.shown) {
       await page.locator('.next-word').first().click()
       await page.waitForSelector('aside.peek .peek-card')
@@ -1477,7 +1554,7 @@ async function round9(browser) {
     })
     const all = Number(prog.label.split(' ')[0])
     const shares = Object.fromEntries(prog.seg)
-    step('the Progress bar: each segment as wide as its share of the characters', ['w-learning', 'w-review', 'w-mastered'].every((c, i) => Math.abs((shares[c] ?? 0) - prog.counts[i] / all) < 0.01), JSON.stringify(prog))
+    step('the Progress bar: each segment as wide as its share of the characters; the counts under it New, Learning, In review, Mastered, as the legend', ['w-learning', 'w-review', 'w-mastered'].every((c, i) => Math.abs((shares[c] ?? 0) - prog.counts[i + 1] / all) < 0.01) && prog.counts.length === 4, JSON.stringify(prog))
 
     // the peek panel: the level chip, Edit and Close 32 px; the buttons' bottom on the stroke box's bottom
     await go(page, '#/library/characters?group=none')
@@ -1560,15 +1637,17 @@ async function round9(browser) {
         chosenButton: !!document.querySelector('.reading.chosen button.reading-box'),
         rowBgs: [...new Set(all.map((r) => getComputedStyle(r).backgroundColor))],
         chosenBox: (() => { const c = document.querySelector('.reading-chosen'); if (!c) return null; const cs = getComputedStyle(c), u = document.querySelector('.readings button.reading-box'); return { border: cs.borderTopWidth + ' ' + cs.borderTopColor, radius: [cs.borderTopLeftRadius, u && getComputedStyle(u).borderTopLeftRadius], bg: cs.backgroundColor, sr: c.querySelector('.sr-only')?.textContent } })(),
-        recording: [...(rec?.querySelectorAll('.reading-rec > span') ?? [])].map((x) => [x.textContent, x.scrollWidth <= x.clientWidth + 1]),
-        recordingAction: rec?.querySelector('.reading-action')?.textContent }
+        recordingRow: !!rec, attached: (() => { const a = document.querySelector('.reading.attached-row'); if (!a) return null
+          return { chosen: a.classList.contains('chosen'), ring: getComputedStyle(a).boxShadow, accent: (() => { const p = document.createElement('span'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })(),
+            rec: [...a.querySelectorAll('.reading-rec > span')].map((x) => [x.textContent, x.scrollWidth <= x.clientWidth + 1 || (getComputedStyle(x).textOverflow === 'ellipsis' && x.parentElement.title === x.textContent)]) } })() }
     })
     const centres = [...new Set(au.boxes.map((b) => b[2]))], sizes = [...new Set(au.boxes.map((b) => `${b[0]}x${b[1]}`))]
-    step('the Audio card (v0.6.2 round 2, 4b): every row 56 px, 4 px apart, one padding, no row highlight; Use and Chosen boxes of one size, radius and centre x; Chosen a selected box (accent border, a tint, "Chosen reading" for screen readers), not a button; the recording "Recording" over a muted "Attached", nothing cut off, no action; the file buttons 16 px under the list',
+    step('the Audio card: every row 56 px, 4 px apart, one padding, one background; Use and Chosen boxes of one size, radius and centre x; Chosen a selected box (accent border, a tint, "Chosen reading" for screen readers), not a button; the recording is the chosen reading\'s: that row outlined in the accent, its gloss on one line (a long one ends in an ellipsis, whole in its title) over "Attached", no separate recording row; the file buttons 16 px under the list',
       au.rows.length >= 2 && au.rows.every((h) => h === 56) && au.pads.length === 1 && au.gaps.every((g) => g === 4) && au.plays.length === 1 && au.rowBgs.length === 1 &&
       au.boxes.length >= 2 && centres.length === 1 && sizes.length === 1 && sizes[0].endsWith('x32') && au.chosen?.startsWith('Chosen') && au.check && !au.chosenButton &&
       au.chosenBox?.border.startsWith('1px') && au.chosenBox.radius[0] === au.chosenBox.radius[1] && au.chosenBox.bg !== 'rgba(0, 0, 0, 0)' && au.chosenBox.sr === 'Chosen reading' &&
-      JSON.stringify(au.recording) === JSON.stringify([['Recording', true], ['Attached', true]]) && au.recordingAction === '' && au.gap === 16, JSON.stringify(au))
+      !au.recordingRow && au.attached?.chosen && au.attached.ring.includes(au.attached.accent) && au.attached.ring.includes('inset') && au.attached.rec.length === 2 &&
+      au.attached.rec.every(([t, fits]) => t && fits) && au.attached.rec[1][0] === 'Attached' && au.gap === 16, JSON.stringify(au))
 
     // every form: 6 px from a field to its helper text
     const gaps = []
@@ -2160,8 +2239,9 @@ async function filters(browser) {
 }
 
 // ------------------------------------------------------------------ a character that is also an object
-/** Three ways to link: the character form's checkbox, the suggestion in New object, and Import and backup. Then the
- *  link's places: the chip and the filter, the peek panel, unlinking, and deleting with a choice. Everything it adds is
+/** Two ways to link: the character form's checkbox (also for an object that exists) and Import and backup; object
+ *  dialogs never link. Then the link's places: the filter, the peek panel, the dialog's line, unlinking in the
+ *  character form, and deleting with a choice. Everything it adds is
  *  deleted at the end. */
 async function linkedObjects(browser) {
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
@@ -2193,7 +2273,13 @@ async function linkedObjects(browser) {
   const box = page.locator('.as-object input')
   await box.focus()
   await page.keyboard.press('Space')
-  const prefilled = await field('Object name').locator('input').inputValue()
+  const prefilled = await field('Object name').locator('input').evaluate((i) => [i.value, i.placeholder])
+  const checkGap = await page.locator('.as-object .check').evaluate((l) => {
+    const b = l.querySelector('input').getBoundingClientRect(), r = document.createRange()
+    r.selectNodeContents(l)
+    const text = [...r.getClientRects()].find((x) => x.left > b.right - 1)
+    return text ? Math.round(text.left - b.right) : null
+  })
   await field('Object name').locator('input').fill('Reason')
   await page.waitForTimeout(200)
   await page.locator('.as-object').scrollIntoViewIfNeeded()
@@ -2205,32 +2291,34 @@ async function linkedObjects(browser) {
   await go(page, '/#/library/objects?q=由')
   const row = await page.evaluate(() => [...document.querySelectorAll('.glist-row .cell-main')].map((c) => c.textContent))
   await shot('list')
-  step('a character with "Also use as an object": the name starts as the keyword; the object is in Objects, with its name alone, and has a new card of its own',
-    prefilled === 'cause' && you?.meaning === 'Reason' && you.card_state === 'new' && you.level_effective === 1 && row.join() === 'Reason',
-    JSON.stringify({ prefilled, you: you && [you.meaning, you.card_state, you.level_effective], row }))
+  step('a character with "Also use as an object" (its box 8 px from the text): the name starts empty with the keyword as its placeholder; the object is in Objects, with its name alone, and has a new card of its own',
+    checkGap === 8 && prefilled.join() === ',cause' && you?.meaning === 'Reason' && you.card_state === 'new' && you.level_effective === 1 && row.join() === 'Reason',
+    JSON.stringify({ checkGap, prefilled, you: you && [you.meaning, you.card_state, you.level_effective], row }))
 
-  // 2. the suggestion in New object, with the keyboard
+  // 2. New object with a character's glyph offers no link; the character form links it, and the object keeps its name
   await go(page, '/#/library/objects')
   await page.keyboard.press('n')
   await page.waitForSelector('.create-dialog')
   await page.keyboard.type('申')
-  await page.waitForSelector('.dialog-link button')
-  const offer = await page.locator('.dialog-link').innerText()
-  await shot('suggestion')
-  await page.locator('.dialog-link button').focus()
-  await page.keyboard.press('Enter')
-  await page.waitForTimeout(300)
-  const after = await page.evaluate(() => ({
-    readOnly: document.querySelector('.create-dialog input.glyph').readOnly, name: document.querySelector('.field-meaning input').value,
-    focus: document.activeElement === document.querySelector('.field-meaning input'), line: document.querySelector('.dialog-link').innerText,
-  }))
-  await shot('linked-new')
+  await page.waitForTimeout(600)
+  const offered = await page.locator('.create-dialog .dialog-link').count()
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('Stretch')
   await page.keyboard.press('Control+Enter')
   await page.waitForTimeout(900)
+  const loose = (await objects()).find((o) => o.glyph === '申')
+  await go(page, `/#/characters/${made.find((c) => c.hanzi === '申').id}`)
+  await page.waitForSelector('.as-object input')
+  await page.locator('.as-object input').check()
+  await page.waitForTimeout(700) // the glyph lookup names the object that exists
+  const placeholder = await field('Object name').locator('input').getAttribute('placeholder')
+  await shot('linked-new')
+  await page.keyboard.press('Control+s')
+  await page.waitForTimeout(1200)
   const shen = (await objects()).find((o) => o.glyph === '申')
-  step('New object: the glyph of a character offers "Link to it"; linking fills the empty name with the keyword, locks the glyph and moves the focus to the name',
-    /申 is also a character \(state\)/.test(offer) && after.readOnly && after.name === 'state' && after.focus && /From character\s*申/.test(after.line) && shen?.character?.hanzi === '申',
-    JSON.stringify({ offer, after, linked: shen?.character?.hanzi }))
+  step('New object: no link is offered for the glyph of a character; ticking "Also use as an object" on the character links the object, which keeps its name and card',
+    offered === 0 && loose && !loose.character && placeholder === 'Stretch' && shen?.character?.hanzi === '申' && shen.meaning === 'Stretch' && shen.card_id === loose.card_id,
+    JSON.stringify({ offered, loose: loose && [loose.meaning, loose.character], placeholder, linked: shen && [shen.character?.hanzi, shen.meaning] }))
 
   // 3. Import and backup: nothing chosen at first, only the chosen one gets linked
   for (const c of ['曰', some.hanzi]) if (!(await objects()).some((o) => o.glyph === c)) await call('POST', '/api/content/objects', { glyph: c, meaning: `Object ${c}` })
@@ -2260,22 +2348,21 @@ async function linkedObjects(browser) {
   await page.locator('.memory-grid a').click()
   await page.waitForSelector('.item-dialog')
   await page.waitForTimeout(700)
-  const dialog = await page.evaluate(() => ({ readOnly: document.querySelector('.item-dialog input.glyph').readOnly, href: document.querySelector('.dialog-link a')?.getAttribute('href') }))
+  const dialog = await page.evaluate(() => ({ readOnly: document.querySelector('.item-dialog input.glyph').readOnly, line: document.querySelector('.dialog-link')?.innerText,
+    href: document.querySelector('.dialog-link a')?.getAttribute('href'), buttons: document.querySelectorAll('.dialog-link button').length }))
   await shot('edit')
-  await page.getByRole('button', { name: 'Unlink from character' }).click()
-  await page.waitForTimeout(200)
-  const asks = await page.locator('.dialog-link').innerText()
-  const still = (await objects()).find((o) => o.glyph === '由').character?.hanzi
-  await shot('unlink')
-  await page.locator('.dialog-link .danger').click()
-  await page.waitForTimeout(900)
-  const free = (await objects()).find((o) => o.glyph === '由')
-  const typed = await page.evaluate(() => document.querySelector('.item-dialog input.glyph').readOnly)
   await page.keyboard.press('Escape')
-  step('the link shows in the filter, as "Also an object" in the peek panel and as "From character" in the dialog; Unlink asks first, then frees the glyph and keeps the card',
+  await go(page, `/#/characters/${you.character.id}`)
+  await page.waitForSelector('.as-object input:checked')
+  await page.locator('.as-object input').uncheck()
+  const note = await page.locator('.as-object-note').innerText()
+  await page.keyboard.press('Control+s')
+  await page.waitForTimeout(1200)
+  const free = (await objects()).find((o) => o.glyph === '由')
+  step('the link shows in the filter, as "Also an object" in the peek panel and as "Also a character" in the dialog (no Unlink there); unticking on the character unlinks on Save and keeps the card',
     filtered === 3 && peekRow[0] === 'Also an object' && peekRow[1] === 'Reason' && dialog.readOnly && dialog.href === `#/characters/${you.character.id}`
-    && /Unlink from the character/.test(asks) && still === '由' && free.character === null && free.card_id === you.card_id && !typed,
-    JSON.stringify({ filtered, peekRow, dialog, asks, still, freed: free.character === null, typed }))
+    && /^Also a character: 由/.test(dialog.line) && dialog.buttons === 0 && /unlinked on Save/.test(note) && free.character === null && free.card_id === you.card_id,
+    JSON.stringify({ filtered, peekRow, dialog, note, freed: free.character === null }))
 
   // 5. deleting a linked character: the object goes too, or stays
   for (const [hanzi, choice, kept] of [['申', 'Delete both', false], ['曰', 'Keep object', true]]) {

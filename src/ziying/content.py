@@ -1195,23 +1195,25 @@ def words_summary(conn, settings: dict[str, Any], shown: int = 3) -> dict[str, A
     cond = _UNLOCK_CONDITION[unlock_rule(settings)]
     words: dict[int, dict[str, Any]] = {}
     for r in conn.execute(
-        f"SELECT w.id, w.text, w.meaning, c.state, c.suspended, wc.hanzi, ch.id AS char_id, ch.keyword, ({cond}) AS ok FROM word w "
+        f"SELECT w.id, w.text, w.pinyin, w.meaning, w.level, c.state, c.suspended, wc.hanzi, ch.id AS char_id, ch.keyword, ({cond}) AS ok FROM word w "
         "LEFT JOIN card c ON c.word_id = w.id AND c.kind = 'word_read' LEFT JOIN word_char wc ON wc.word_id = w.id "
         "LEFT JOIN character ch ON ch.hanzi = wc.hanzi LEFT JOIN card sc ON sc.character_id = ch.id AND sc.kind = 'scene_read' "
         "ORDER BY w.level, w.id, wc.position"
     ):
-        w = words.setdefault(r["id"], {"id": r["id"], "text": r["text"], "meaning": r["meaning"], "missing": {},
+        w = words.setdefault(r["id"], {"id": r["id"], "text": r["text"], "pinyin": r["pinyin"], "meaning": r["meaning"], "level": r["level"], "missing": {},
                                        "card": {"state": r["state"], "suspended": r["suspended"]}})
         if r["hanzi"] and not (r["char_id"] and r["ok"]):
             w["missing"][r["hanzi"]] = {"hanzi": r["hanzi"], "id": r["char_id"], "keyword": r["keyword"]}
     by_status: dict[str, list[dict[str, Any]]] = {}
     for w in words.values():
-        by_status.setdefault(word_status({"locked": bool(w["missing"]), "card": w["card"]}), []).append(w)
+        w["status"] = word_status({"locked": bool(w["missing"]), "card": w["card"]})
+        by_status.setdefault(w["status"], []).append(w)
     locked = by_status.get("locked", [])
     nearest = sorted(locked, key=lambda w: len(w["missing"]))[:shown]  # a stable sort: then in the list's order
     return {
         "total": len(words), "learned": len(by_status.get("review", [])), "ready": len(by_status.get("new", [])), "locked": len(locked),
         "next": [{"id": w["id"], "text": w["text"], "meaning": w["meaning"], "missing": list(w["missing"].values())} for w in nearest],
+        "words": [{k: w[k] for k in ("id", "text", "pinyin", "meaning", "level", "status")} for w in words.values()],
     }
 
 

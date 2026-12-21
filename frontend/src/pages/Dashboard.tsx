@@ -1,7 +1,7 @@
 import Select from '../components/Select'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar } from '../api'
+import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar, type WordStatus } from '../api'
 import { navigate } from '../App'
 import { PageSkeleton } from '../components/Skeleton'
 import Icon from '../components/Icon'
@@ -13,7 +13,7 @@ import { formatDate, formatDayMonth, formatDayRange, formatDayOfMonth, formatDur
 import { useLabels, type Labels } from '../settings'
 import { Presence } from '../components/Presence'
 import { openReview } from '../components/NothingToReview'
-import { PeekPanel, useAudioToggle, usePeeked, type PeekItem } from '../components/Peek'
+import { PeekFrame, PeekPanel, hanziColumn, useAudioToggle, usePeeked, type PeekItem } from '../components/Peek'
 import Tip from '../components/Tip'
 
 export function startReview(scope: SessionScope | Record<string, string | number | null | undefined>) {
@@ -218,9 +218,10 @@ export function Heatmap({ days }: { days: HeatDay[] }) {
 }
 
 /** Review cards due per day for the chosen range. No numbers on the bars: a bar shows its value in a tooltip
- *  above it on hover and on keyboard focus, kept inside the chart. 12 weeks, or a range too long for the
+ *  above it on hover and on keyboard focus, kept inside the chart. A day's whole column is a button (`onDay`):
+ *  it opens that day's cards in the side panel. 12 weeks, or a range too long for the
  *  tile, is shown per week. */
-export function Forecast({ initial, range }: { initial: ForecastDay[]; range: number }) {
+export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; range: number; onDay?: (offset: number, date: string) => void }) {
   const [days, setDays] = useState<ForecastDay[]>(initial.slice(0, range))
   const [ref, width] = useWidth<HTMLDivElement>()
   const [tip, setTip] = useState<{ i: number; el: HTMLElement } | null>(null)
@@ -238,6 +239,8 @@ export function Forecast({ initial, range }: { initial: ForecastDay[]; range: nu
   const months = monthTicks(bars.map((b) => b.date), every)
   const max = Math.max(1, ...bars.map((b) => b.count))
   const show = (i: number) => (e: { currentTarget: HTMLElement }) => setTip({ i, el: e.currentTarget })
+  // a day's button covers its column: the tooltip still stands above the bar, the button's sibling
+  const showBar = (i: number) => (e: { currentTarget: HTMLElement }) => setTip({ i, el: e.currentTarget.previousElementSibling as HTMLElement })
   return (
     <div className="forecast-wrap">
       <div ref={ref} className="forecast" role="group" aria-label="Reviews due" style={{ gap: BAR_GAP }}
@@ -245,9 +248,16 @@ export function Forecast({ initial, range }: { initial: ForecastDay[]; range: nu
         {bars.map((b, i) => (
           <div key={b.key} className="fc-col" style={{ minWidth: BAR_MIN }}>
             <div className="fc-plot">
-              <div className="fc-bar" tabIndex={0} aria-label={b.title} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
-                   style={{ height: `${(b.count / max) * 100}%` }}
-                   onMouseEnter={show(i)} onFocus={show(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
+              {weekly || !onDay
+                ? <div className="fc-bar" tabIndex={0} aria-label={b.title} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
+                       style={{ height: `${(b.count / max) * 100}%` }}
+                       onMouseEnter={show(i)} onFocus={show(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
+                : <>
+                    <div className="fc-bar" aria-hidden="true" style={{ height: `${(b.count / max) * 100}%` }} />
+                    <button type="button" className="fc-hit" aria-label={`${b.title}: show the cards`} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
+                            onClick={() => onDay(i, b.date)}
+                            onMouseEnter={showBar(i)} onFocus={showBar(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
+                  </>}
             </div>
             <div className={`fc-day${i === 0 ? ' now' : ''}`}>{i % every === 0 ? formatDayOfMonth(b.date) : ' '}</div>
             <div className="fc-month">{months[i] ?? ' '}</div>
@@ -260,11 +270,62 @@ export function Forecast({ initial, range }: { initial: ForecastDay[]; range: nu
   )
 }
 
+/** The cards due on one day of Next N days, in the right side panel where the peek panel opens (Peek.tsx
+ *  PeekFrame): the date as its title, then a row per card in the order they fall due: the item (hanzi, initial or
+ *  final), its name and the card type. A character's or a word's row opens it in the peek panel. Esc closes. */
+interface DueCard { id: number; kind: Kind; due_at: string; item_id: number; item_key: string; item_name: string | null }
+function DayPanel({ offset, date, onClose, onOpen }: { offset: number; date: string; onClose: () => void; onOpen: (item: PeekItem) => void }) {
+  const L = useLabels()
+  const [cards, setCards] = useState<DueCard[] | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let live = true
+    setCards(null)
+    api.get<{ cards: DueCard[] }>(`/api/forecast/day?offset=${offset}`)
+      .then((r) => { if (live) setCards(r.cards) }).catch((e) => { if (live) setErr(String(e.message)) })
+    return () => { live = false }
+  }, [offset])
+  const title = `${offset === 0 ? 'Due today' : 'Due on'} ${formatWeekday(date)} ${formatDayMonth(date)}`
+  const opens = (c: DueCard): PeekItem | null =>
+    c.kind === 'word_read' ? { kind: 'word', id: c.item_id } : c.kind.startsWith('scene') ? { kind: 'character', id: c.item_id } : null
+  return (
+    <PeekFrame title={title} onClose={onClose} heading={<h2 className="peek-title">{title}</h2>}>
+      {err && <p className="error">{err}</p>}
+      {!cards && !err && <div className="peek-skeleton" aria-hidden="true"><span /><span /><span /></div>}
+      {cards && (
+        <section className="peek-section" aria-label="Cards">
+          <h3>{plural(cards.length, 'card')}{offset === 0 ? ', overdue ones included' : ''}</h3>
+          {cards.length === 0 ? <p className="muted tiny">No cards due.</p> : (
+            <ul className="plain-list peek-rows" style={hanziColumn(cards.map((c) => c.item_key))}>
+              {cards.map((c) => {
+                const to = opens(c)
+                const body = (
+                  <>
+                    <span className="peek-row-hanzi" lang="zh-CN">{c.item_key}</span>
+                    <span className="peek-row-text"><span>{c.item_name ?? ''}</span><span className="muted">{L.kind(c.kind)}</span></span>
+                  </>
+                )
+                return (
+                  <li key={c.id}>
+                    {to ? <button type="button" className="peek-row" onClick={() => onOpen(to)}>{body}</button>
+                      : <div className="peek-row is-missing">{body}</div>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+    </PeekFrame>
+  )
+}
+
 /** A tile's title, its quiet link (named after the title for screen readers) and its ⋯ menu. */
-function TileHead({ title, link, menu }: { title: string; link?: { href: string; label: string }; menu?: ReactNode }) {
+function TileHead({ title, link, menu, extra }: { title: string; link?: { href: string; label: string }; menu?: ReactNode; extra?: ReactNode }) {
   return (
     <div className="tile-head">
       <h2 className="tile-title">{title}</h2>
+      {extra}
       {link && <a className="tile-link" href={link.href} aria-label={link.label === 'Open' ? `Open ${title}` : undefined}>{link.label}</a>}
       {menu && <MoreMenu label={`More for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
     </div>
@@ -289,6 +350,22 @@ const pct = (r: number | null | undefined) => (r == null ? null : Math.round(r *
 
 export const WALL_STATE: Record<CharStatus, string> = {
   new: 'New', learning: 'Learning', review: 'In review', mastered: 'Mastered', suspended: 'Suspended', attention: 'Needs attention',
+}
+/** How far an in-review character is on its way to mastered: its shortest card interval over the mastered interval,
+ *  0 to 1; null for any other state. The mosaic shades the cell by it (--p in index.css). */
+export function masteryShare(c: WallChar, days: number | undefined): number | null {
+  if (c.status !== 'review' || !days || c.interval == null) return null
+  return Math.max(0, Math.min(1, c.interval / days))
+}
+/** An in-review character's way to mastered in words ("9 of 21 days"), or null. */
+function masteryDays(c: WallChar, days?: number): string | null {
+  if (masteryShare(c, days) == null) return null
+  return `${formatNumber(Math.min(Math.round(c.interval!), days!))} of ${plural(days!, 'day')}`
+}
+/** The state in words; an in-review character with its way to mastered ("In review, 9 of 21 days"). */
+export function wallStateText(c: WallChar, days?: number): string {
+  const way = masteryDays(c, days)
+  return way ? `${WALL_STATE.review}, ${way}` : WALL_STATE[c.status]
 }
 /** How a cell looks: new, suspended and incomplete characters have no fill. */
 const wallClass = (st: CharStatus) => (st === 'learning' || st === 'review' || st === 'mastered' ? st : 'new')
@@ -326,17 +403,31 @@ function moveFocus(box: HTMLElement | null, selector: string, e: ReactKeyboardEv
 
 /** Every level as one row of cells with the hanzi on its characters' state colours, 4 px apart: 32 px, or 24 px
  *  when the longest level would take more than two lines at 32 (mosaicCell). A column on the left as wide as
- *  its content holds the level number and its progress (in review or mastered / all); the level in progress has
+ *  its content holds the level number; the level in progress has
  *  its number in the accent colour and its row on a faint band. Long levels wrap within their row.
- *  Up to MOSAIC_ROWS levels the mosaic is as tall as it is; with more it scrolls inside a box of that height,
+ *  It shows one page of MOSAIC_PAGE levels (CharactersColumn turns the pages). Up to MOSAIC_ROWS
+ *  levels the mosaic is as tall as it is; with more it scrolls inside a box of that height,
  *  with a thin scrollbar and a soft fade at the edge that has more, opening with the level in progress near
  *  the bottom. Hovering or focusing a cell magnifies it into a 48 px tile with its keyword and pinyin under it,
  *  drawn over the mosaic so nothing else moves; click or Enter opens it in the peek panel; arrow keys move (and
- *  scroll the box). One listener for all the cells, so thousands of them stay cheap. */
+ *  scroll the box), and past the first or last cell turn the page. One listener for all the cells, so thousands of
+ *  them stay cheap. */
 export const MOSAIC_CELL = 32
 export const MOSAIC_CELL_SMALL = 24
 export const MOSAIC_GAP = 4
 export const MOSAIC_ROWS = 10
+/** Levels on one page of the mosaic: levels 1–5, 6–10 and so on (counted in the order of the levels there are). */
+export const MOSAIC_PAGE = 5
+/** The page (from 0) that holds `level`, or the first one when no level is in progress. */
+export function mosaicPage(groups: { level: number }[], level: number | null): number {
+  const at = groups.findIndex((g) => g.level === level)
+  return at < 0 ? 0 : Math.floor(at / MOSAIC_PAGE)
+}
+/** Each group with the index of its first item in the whole list (the cells' data-i). */
+function withFirst<T>(groups: { level: number; chars: T[] }[]): { level: number; chars: T[]; first: number }[] {
+  let first = 0
+  return groups.map((g) => { const out = { ...g, first }; first += g.chars.length; return out })
+}
 /** The cell size for a row of cells `width` px wide whose longest level has `longest` characters: 32 px, unless
  *  that level would then wrap to more than two lines; then 24 px. */
 export function mosaicCell(width: number | null, longest: number): number {
@@ -344,14 +435,39 @@ export function mosaicCell(width: number | null, longest: number): number {
   const perLine = Math.max(1, Math.floor((width + MOSAIC_GAP) / (MOSAIC_CELL + MOSAIC_GAP)))
   return Math.ceil(longest / perLine) > 2 ? MOSAIC_CELL_SMALL : MOSAIC_CELL
 }
-export function Mosaic({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: WallChar) => void }) {
+/** What the magnifier shows: the tile's text and state class (with the in-review shade), a bold title and lines. */
+interface MagItem { key: string; el: HTMLElement; tile: string; cls: string; p?: number | null; title: string; sub: string[] }
+const charMag = (el: HTMLElement, c: WallChar, days?: number): MagItem => ({
+  key: `c${c.id}`, el, tile: c.hanzi, cls: `w-${wallClass(c.status)}`, p: masteryShare(c, days), title: c.keyword ?? 'No keyword',
+  sub: [c.pinyin ?? '', masteryDays(c, days) ?? ''].filter(Boolean),
+})
+/** The magnifier goes with any scroll (the page's or a box's): it is fixed on the screen. */
+function useMagnifier(): [MagItem | null, (m: MagItem | null) => void] {
+  const [mag, setMag] = useState<MagItem | null>(null)
+  useEffect(() => {
+    const off = () => setMag(null)
+    window.addEventListener('scroll', off, true)
+    return () => window.removeEventListener('scroll', off, true)
+  }, [])
+  return [mag, setMag]
+}
+const shade = (p: number | null | undefined): CSSProperties | undefined => (p == null ? undefined : ({ '--p': p.toFixed(3) } as CSSProperties))
+
+export function Mosaic({ wall, onOpen, page = 0, onPage }: {
+  wall: Dashboard['wall']; onOpen: (c: WallChar) => void; page?: number; onPage?: (page: number, focus: 'first' | 'last') => void
+}) {
   const [scroller, width] = useWidth<HTMLDivElement>()
   const [size, setSize] = useState(MOSAIC_CELL)
   const [active, setActive] = useState(0)
-  const [mag, setMag] = useState<{ c: WallChar; el: HTMLElement } | null>(null)
+  const [mag, setMag] = useMagnifier()
+  const days = wall.mastered_days
   const [edges, setEdges] = useState({ top: false, bottom: false })
-  const levels = byLevel(wall.characters)
-  const scrolls = levels.length > MOSAIC_ROWS
+  const levels = withFirst(byLevel(wall.characters))
+  const pages = Math.max(1, Math.ceil(levels.length / MOSAIC_PAGE))
+  const shownLevels = levels.slice(page * MOSAIC_PAGE, (page + 1) * MOSAIC_PAGE)
+  const scrolls = shownLevels.length > MOSAIC_ROWS
+  // the roving tab stop: the active cell, or the first one shown when the active one is on another page
+  const tabStop = shownLevels.some((g) => active >= g.first && active < g.first + g.chars.length) ? active : shownLevels[0]?.first ?? 0
   const longest = levels.reduce((m, g) => Math.max(m, g.chars.length), 0)
   // the width the cells have (the tile's, less the level column, which does not depend on the cell size)
   useLayoutEffect(() => {
@@ -377,38 +493,48 @@ export function Mosaic({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: 
   }, [wall.learning_now, wall.total, scrolls, size]) // eslint-disable-line react-hooks/exhaustive-deps
   const at = (t: EventTarget | null) => {
     const el = (t as HTMLElement | null)?.closest?.<HTMLElement>('.mq')
-    return el ? { el, c: wall.characters[Number(el.dataset.i)] } : null
+    if (!el) return null
+    const c = wall.characters[Number(el.dataset.i)]
+    return { c, m: charMag(el, c, days) }
   }
-  let n = -1
   return (
+    <>
     <div ref={scroller} className={`mosaic-scroll${scrolls ? ' scrolls' : ''}${edges.top ? ' more-above' : ''}${edges.bottom ? ' more-below' : ''}`}
          style={{ ['--mq' as string]: `${size}px` }} data-rows={levels.length} data-size={size}
          onScroll={() => { setMag(null); measure() }}>
       {scrolls && <span className="mosaic-fade top" aria-hidden="true" />}
       <div className="mosaic" role="group" aria-label="Characters by level"
-           onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h) }} onMouseLeave={() => setMag(null)}
-           onFocus={(e) => { const h = at(e.target); if (h) { setMag(h); setActive(Number(h.el.dataset.i)) } }}
+           onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h.m) }} onMouseLeave={() => setMag(null)}
+           onFocus={(e) => { const h = at(e.target); if (h) { setActive(Number(h.m.el.dataset.i)); if (h.m.el.matches(':focus-visible')) setMag(h.m) } }}
            onBlur={() => setMag(null)}
-           onClick={(e) => { const h = at(e.target); if (h) onOpen(h.c) }}
-           onKeyDown={(e) => { const to = moveFocus(scroller.current, '.mq', e); if (to != null) setActive(to) }}>
-        {levels.map((g) => {
-          const done = g.chars.filter((c) => c.status === 'review' || c.status === 'mastered').length
+           onClick={(e) => { const h = at(e.target); if (h) { setMag(null); onOpen(h.c) } }}
+           onKeyDown={(e) => {
+             // past the last cell (right or down) or the first (left or up): the next or previous page
+             const cells = [...(scroller.current?.querySelectorAll<HTMLElement>('.mq') ?? [])]
+             const from = cells.indexOf(document.activeElement as HTMLElement)
+             if (from >= 0 && onPage && wallStep(cells, from, e.key) === from) {
+               if ((e.key === 'ArrowRight' || e.key === 'ArrowDown') && page < pages - 1) { e.preventDefault(); onPage(page + 1, 'first'); return }
+               if ((e.key === 'ArrowLeft' || e.key === 'ArrowUp') && page > 0) { e.preventDefault(); onPage(page - 1, 'last'); return }
+             }
+             const to = moveFocus(scroller.current, '.mq', e)
+             if (to != null) setActive(to)
+           }}>
+        {shownLevels.map((g) => {
+          let n = g.first - 1
           const now = g.level === wall.learning_now
           return (
             <div key={g.level} className={`mosaic-level${now ? ' is-now' : ''}`} data-level={g.level} role="group"
                  aria-label={now ? `Level ${g.level}, in progress` : `Level ${g.level}`} aria-current={now ? 'true' : undefined}>
               <span className="mosaic-label">
                 <span className="mosaic-num">{g.level}</span>
-                <span className="mosaic-progress" title={`Level ${g.level}: ${done} of ${g.chars.length} in review or mastered`}>
-                  {done}/{g.chars.length}
-                </span>
               </span>
               <span className="mosaic-cells">
                 {g.chars.map((c) => {
                   n += 1
                   return (
-                    <button key={c.id} type="button" lang="zh-CN" className={`mq w-${wallClass(c.status)}`} data-i={n} tabIndex={n === active ? 0 : -1}
-                            aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}, level ${g.level}: ${WALL_STATE[c.status]}`}>
+                    <button key={c.id} type="button" lang="zh-CN" className={`mq w-${wallClass(c.status)}`} data-i={n} tabIndex={n === tabStop ? 0 : -1}
+                            style={shade(masteryShare(c, days))}
+                            aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}, level ${g.level}: ${wallStateText(c, days)}`}>
                       {c.hanzi}
                     </button>
                   )
@@ -421,13 +547,62 @@ export function Mosaic({ wall, onOpen }: { wall: Dashboard['wall']; onOpen: (c: 
       {scrolls && <span className="mosaic-fade bottom" aria-hidden="true" />}
       <Magnifier shown={mag} size={size} />
     </div>
+    </>
+  )
+}
+
+/** The Characters tile with its Words column. One page of levels for both (MOSAIC_PAGE, opening on the level in
+ *  progress); each column keeps its own even row spacing. Under both, one footer row says what applies to both: the
+ *  state legend on the left, the page of levels with its arrows on the right. */
+function WallTile({ wall, words, onOpen, onWord, onChar }: {
+  wall: Dashboard['wall']; words: Dashboard['words']; onOpen: (c: WallChar) => void; onWord: (id: number) => void
+  onChar: (c: { hanzi: string; id: number | null }) => void
+}) {
+  const groups = byLevel(wall.characters)
+  const pages = Math.ceil(groups.length / MOSAIC_PAGE)
+  const [page, setPage] = useState(() => mosaicPage(groups, wall.learning_now))
+  const at = Math.min(page, Math.max(0, pages - 1))
+  const levels = groups.slice(at * MOSAIC_PAGE, (at + 1) * MOSAIC_PAGE).map((g) => g.level)
+  const box = useRef<HTMLDivElement>(null)
+  const focusTo = useRef<'first' | 'last' | null>(null)
+  useLayoutEffect(() => {
+    if (!focusTo.current) return
+    const cells = box.current?.querySelectorAll<HTMLElement>('.mosaic .mq')
+    const cell = focusTo.current === 'first' ? cells?.[0] : cells?.[cells.length - 1]
+    focusTo.current = null
+    cell?.focus()
+  }, [at])
+  const turn = (to: number, focus?: 'first' | 'last') => { focusTo.current = focus ?? null; setPage(to) }
+  const first = levels[0], last = levels[levels.length - 1]
+  const pager = pages > 1 && levels.length > 0 && (
+    <span className="mosaic-pager">
+      <span className="mosaic-range" aria-live="polite">
+        {first === last ? `Level ${first}` : `Levels ${first}–${last}`} of {formatNumber(groups.length)}
+      </span>
+      <button type="button" className="btn ghost icon-btn" aria-label="Previous levels" disabled={at === 0} onClick={() => turn(at - 1)}><Icon name="chevron-left" size={14} /></button>
+      <button type="button" className="btn ghost icon-btn" aria-label="Next levels" disabled={at >= pages - 1} onClick={() => turn(at + 1)}><Icon name="chevron-right" size={14} /></button>
+    </span>
+  )
+  return (
+    <div ref={box} className="dtile t-wall" style={{ '--span': 12 } as CSSProperties}>
+      <section className="wall-chars" aria-label="Characters">
+        <TileHead title="Characters" link={{ href: '#/library/characters', label: 'Open' }} />
+        <Mosaic wall={wall} onOpen={onOpen} page={at} onPage={turn} />
+      </section>
+      <WordsColumn words={words} levels={levels} onWord={onWord} onChar={onChar} />
+      <div className="wall-foot">
+        <WallLegend locked={words.words.some((w) => w.status === 'locked')} />
+        {pager}
+      </div>
+    </div>
   )
 }
 
 /** The magnified square: a 48 px tile over the hovered or focused one (fixed, in a portal, so the scrolling
  *  box never clips it and nothing under it moves), growing from the square's size in 120 ms and shrinking
- *  back in 100 ms; the keyword and pinyin under it. Clicks pass through to the square. */
-function Magnifier({ shown, size }: { shown: { c: WallChar; el: HTMLElement } | null; size: number }) {
+ *  back in 100 ms; a label under it (a character's keyword and pinyin, a word's meaning and pinyin). A word's tile
+ *  is as wide as the word. Clicks pass through to the square. */
+function Magnifier({ shown, size }: { shown: MagItem | null; size: number }) {
   const [last, setLast] = useState(shown)
   const [leaving, setLeaving] = useState(false)
   useEffect(() => {
@@ -441,12 +616,13 @@ function Magnifier({ shown, size }: { shown: { c: WallChar; el: HTMLElement } | 
   const r = cur.el.getBoundingClientRect()
   const x = r.left + r.width / 2
   const y = r.top + r.height / 2
-  const c = cur.c
+  const chars = [...cur.tile].length
+  const wide = chars > 1 ? { width: chars * 28 + 16, left: -(chars * 28 + 16) / 2 } : undefined
   return createPortal(
-    <div className={`mq-mag${leaving && !shown ? ' leaving' : ''}`} aria-hidden="true" data-id={c.id}
-         style={{ left: x, top: y, ['--from' as string]: String(Math.max(0.1, size / MAG_SIZE)) }}>
-      <span key={c.id} className={`mq-mag-tile w-${wallClass(c.status)}`} lang="zh-CN">{c.hanzi}</span>
-      <span className="mq-mag-label"><b>{c.keyword ?? 'No keyword'}</b>{c.pinyin && <span>{c.pinyin}</span>}</span>
+    <div className={`mq-mag${leaving && !shown ? ' leaving' : ''}`} aria-hidden="true" data-id={cur.key}
+         style={{ left: x, top: y, ['--from' as string]: String(Math.max(0.1, Math.min(size, r.height) / MAG_SIZE)) }}>
+      <span key={cur.key} className={`mq-mag-tile ${cur.cls}`} lang="zh-CN" style={{ ...shade(cur.p), ...wide }}>{cur.tile}</span>
+      <span className="mq-mag-label"><b>{cur.title}</b>{cur.sub.map((t) => <span key={t}>{t}</span>)}</span>
     </div>,
     document.body,
   )
@@ -463,12 +639,15 @@ function byLevel<T extends { level: number }>(chars: T[]): { level: number; char
   return out
 }
 
-function WallLegend() {
+/** The states of the cells, characters and words alike, in their order (a ramp from New to Mastered); Locked, the
+ *  dashed outline only words have, after them while a word is locked. */
+function WallLegend({ locked }: { locked: boolean }) {
   return (
     <div className="legend tiny muted wall-legend" aria-hidden="true">
       {(['new', 'learning', 'review', 'mastered'] as const).map((st) => (
         <span key={st} className="wall-key"><span className={`wall-swatch w-${st}`} />{WALL_STATE[st]}</span>
       ))}
+      {locked && <span className="wall-key"><span className="wall-swatch w-locked" />Locked</span>}
     </div>
   )
 }
@@ -492,13 +671,16 @@ function CharList({ items, sub, onOpen, big }: { items: WallChar[]; sub?: (c: Wa
   )
 }
 
-/** The last sessions as a table: when, how many reviews, the share recalled, how long, which cards. */
+/** The last sessions as list rows (a table underneath, for screen readers): the date and time on the left, then
+ *  how many reviews, the share recalled and how long, right-aligned in columns of a fixed width, then which cards.
+ *  A muted header row names the columns. */
 function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
   const L = useLabels()
   const span = (s: SessionRow) => Math.max(0, (new Date(s.ended_at ?? s.last_review).getTime() - new Date(s.started_at).getTime()) / 1000)
   return (
     <div className="table-scroll">
-      <table className="data-table sessions-table">
+      <table className="sessions-table">
+        <colgroup><col className="sc-date" /><col className="sc-time" /><col className="sc-num" /><col className="sc-num" /><col className="sc-num" /><col /></colgroup>
         <thead>
           <tr>
             <th scope="col">Date</th><th scope="col">Time</th>
@@ -529,7 +711,7 @@ export function ProgressBar({ characters }: { characters: WallChar[] }) {
   const n = (st: CharStatus) => characters.filter((c) => c.status === st).length
   const total = characters.length
   const parts = (['learning', 'review', 'mastered'] as const).map((st) => ({ st, label: WALL_STATE[st], n: n(st) }))
-  const legend = [...parts, { st: 'new' as const, label: WALL_STATE.new, n: n('new') }] // last, as the empty track is
+  const legend = [{ st: 'new' as const, label: WALL_STATE.new, n: n('new') }, ...parts] // the order of the mosaic's legend
   const rest = ([['new', 'new'], ['suspended', 'suspended'], ['attention', 'incomplete']] as const)
     .filter(([st]) => st === 'new' || n(st) > 0).map(([st, label]) => `${formatNumber(n(st))} ${label}`)
   return (
@@ -546,13 +728,12 @@ export function ProgressBar({ characters }: { characters: WallChar[] }) {
   )
 }
 
-/** The right column of the Characters tile: how many words are learned, ready and locked (the statuses of the Words
- *  list), and the locked words that wait for the fewest characters. */
-function WordsColumn({ words, onWord, onChar }: {
-  words: Dashboard['words']; onWord: (id: number) => void; onChar: (c: { hanzi: string; id: number | null }) => void
+/** The right column of the Characters tile: the words of the levels on the mosaic's page (WordRows), and the locked
+ *  words that wait for the fewest characters. */
+function WordsColumn({ words, levels, onWord, onChar }: {
+  words: Dashboard['words']; levels: number[]; onWord: (id: number) => void; onChar: (c: { hanzi: string; id: number | null }) => void
 }) {
   const L = useLabels()
-  const counts: [string, number][] = [['Learned', words.learned], ['Ready', words.ready], ['Locked', words.locked]]
   return (
     <section className="wall-words" aria-label={L.t('words')}>
       <TileHead title={L.t('words')} link={{ href: '#/library/words', label: 'Open' }} />
@@ -560,10 +741,8 @@ function WordsColumn({ words, onWord, onChar }: {
         <p className="muted tile-line parts"><span>No {L.lc('words')} yet</span><a href="#/words/new">New {L.lc('word')}</a></p>
       ) : (
         <>
-          <dl className="word-counts">
-            {counts.map(([label, n]) => <div key={label}><dt className="muted">{label}</dt><dd className="big-number">{formatNumber(n)}</dd></div>)}
-          </dl>
-          {words.locked === 0 ? <p className="muted tile-line words-unlocked">All {L.lc('words')} unlocked</p> : (
+          <WordRows levels={levels} words={words.words} onWord={onWord} />
+          {words.locked > 0 && (
             <div className="next-words">
               <h3>Next to unlock</h3>
               <ul className="plain-list">
@@ -591,6 +770,82 @@ function WordsColumn({ words, onWord, onChar }: {
   )
 }
 
+/** The words as the mosaic has the characters: a row per level of the page (its number on the left; "–" when the
+ *  level has no words), a cell per word on its status colours (learning, in review; ready to start an outline,
+ *  locked a dashed one). Every cell is as wide as the longest word (2 to 4 hanzi), so the cells stand in columns; a
+ *  longer word gets a smaller font. Hovering or focusing a cell magnifies it with its meaning and pinyin (no state
+ *  word: the colours and the legend say it, the cell's label too); click or Enter opens it in the peek panel; arrow
+ *  keys move. */
+const WORD_CLASS: Record<WordStatus, string> = { locked: 'locked', new: 'new', suspended: 'new', learning: 'learning', review: 'review' }
+// the state in the legend's words, for the cell's label (screen readers)
+const WORD_STATE: Record<WordStatus, string> = { locked: 'Locked', new: WALL_STATE.new, suspended: 'Suspended', learning: WALL_STATE.learning, review: WALL_STATE.review }
+export const WORD_CELL_CHARS = [2, 4] as const
+function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboard['words']['words']; onWord: (id: number) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [active, setActive] = useState(0)
+  const [mag, setMag] = useMagnifier()
+  const wl = Math.min(WORD_CELL_CHARS[1], Math.max(WORD_CELL_CHARS[0], ...words.map((w) => [...w.text].length)))
+  const shown = levels.map((level) => ({ level, words: words.filter((w) => w.level === level) }))
+  const flat = shown.flatMap((g) => g.words)
+  const tabStop = Math.min(active, Math.max(0, flat.length - 1))
+  const at = (t: EventTarget | null): { w: (typeof words)[number]; m: MagItem } | null => {
+    const el = (t as HTMLElement | null)?.closest?.<HTMLElement>('.wcell')
+    if (!el) return null
+    const w = flat[Number(el.dataset.i)]
+    return { w, m: { key: `w${w.id}`, el, tile: w.text, cls: `w-${WORD_CLASS[w.status]}`, title: w.meaning, sub: [w.pinyin] } }
+  }
+  let n = -1
+  return (
+    <div ref={box} className="word-rows" role="group" aria-label="Words by level" style={{ '--wl': wl } as CSSProperties}
+         onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h.m) }} onMouseLeave={() => setMag(null)}
+         onFocus={(e) => { const h = at(e.target); if (h) { setActive(Number(h.m.el.dataset.i)); if (h.m.el.matches(':focus-visible')) setMag(h.m) } }}
+         onBlur={() => setMag(null)}
+         onClick={(e) => { const h = at(e.target); if (h) { setMag(null); onWord(h.w.id) } }}
+         onKeyDown={(e) => { const to = moveFocus(box.current, '.wcell', e); if (to != null) setActive(to) }}>
+      {shown.map((g) => (
+        <div key={g.level} className="word-level" data-level={g.level} role="group" aria-label={`Level ${g.level}`}>
+          <span className="mosaic-num">{g.level}</span>
+          {g.words.length === 0 ? <span className="word-none muted" aria-label="No words">–</span> : (
+            <span className="word-cells">
+              {g.words.map((w) => {
+                n += 1
+                const len = [...w.text].length
+                return (
+                  <button key={w.id} type="button" lang="zh-CN" className={`wcell w-${WORD_CLASS[w.status]}`} data-i={n} tabIndex={n === tabStop ? 0 : -1}
+                          style={len > wl ? { fontSize: `${Math.floor((16 * wl) / len)}px` } : undefined}
+                          aria-label={`${w.text} ${w.meaning}, ${w.pinyin}, level ${g.level}: ${WORD_STATE[w.status]}`}>{w.text}</button>
+                )
+              })}
+            </span>
+          )}
+        </div>
+      ))}
+      <Magnifier shown={mag} size={28} />
+    </div>
+  )
+}
+
+/** The last 7 days under the streak, today last: a square per day, filled when it has reviews, today's ringed; the
+ *  weekday's initial under it. The heatmap's days end with today (the app's day, day_start_hour). */
+export function StreakWeek({ days }: { days: HeatDay[] }) {
+  const week = days.slice(-7)
+  if (!week.length) return null
+  return (
+    <ol className="plain-list streak-week" aria-label="The last 7 days">
+      {week.map((d, i) => {
+        const today = i === week.length - 1
+        return (
+          <li key={d.date} className={`streak-day${d.count > 0 ? ' on' : ''}${today ? ' today' : ''}`}
+              aria-label={`${today ? 'Today' : formatWeekday(d.date)}: ${d.count > 0 ? plural(d.count, 'review') : 'no reviews'}`}>
+            <span className="streak-mark" aria-hidden="true" />
+            <span className="streak-wd" aria-hidden="true">{formatWeekday(d.date, 'narrow')}</span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
 /** A row of tiles; nothing when every tile in it is hidden. */
 function Row({ children, className }: { children: ReactNode[]; className?: string }) {
   const shown = children.filter(Boolean)
@@ -605,6 +860,7 @@ export default function DashboardPage() {
   const [range, setRange] = useForecastRange()
   const [byLevel, setByLevel] = useState(false)
   const [peeked, setPeeked] = usePeeked()
+  const [day, setDay] = useState<{ offset: number; date: string } | null>(null)
   const audio = useAudioToggle()
   const opener = useRef<HTMLElement | null>(null)
 
@@ -618,7 +874,17 @@ export default function DashboardPage() {
   if (!d || !sessions) return <PageSkeleton /> // both, so no tile comes in after the others
   const shows = (t: DashTile) => d.tiles.includes(t)
 
-  const openPeek = (item: PeekItem) => { opener.current = document.activeElement as HTMLElement | null; setPeeked(item) }
+  const openPeek = (item: PeekItem) => {
+    if (!day) opener.current = document.activeElement as HTMLElement | null // from the day panel, Esc goes back to its bar
+    setDay(null)
+    setPeeked(item)
+  }
+  const openDay = (offset: number, date: string) => { opener.current = document.activeElement as HTMLElement | null; setPeeked(null); setDay({ offset, date }) }
+  const closeDay = () => {
+    setDay(null)
+    const el = opener.current
+    if (el?.isConnected) el.focus({ preventScroll: true })
+  }
   const open = (c: WallChar) => openPeek({ kind: 'character', id: c.id })
   const closePeek = () => {
     setPeeked(null)
@@ -671,7 +937,7 @@ export default function DashboardPage() {
 
       <div className="dash-rows">
         <Row>{[
-          <Tile key="today" title="Today" className="t-today" pattern span={7}
+          <Tile key="today" title="Today" className="t-today" pattern span={5}
             menu={<>
               {sessionTypes.map(([kinds, ks, label]) => (
                 <button key={kinds} type="button" role="menuitem" className="menu-item" onClick={() => startReview({ mode: 'due', kinds })}>
@@ -686,51 +952,43 @@ export default function DashboardPage() {
               </button>
               <button type="button" role="menuitem" className="menu-item" onClick={() => setByLevel(true)}>Review by level…</button>
             </>}>
+            {/* the ring: the reviews done today, filling by done over done and left; the figures beside it, top-aligned */}
             <div className="today-body">
               <ProgressRing done={d.goal.done} total={d.goal.done + d.goal.left}>
-                <span className="big-number">{formatNumber(d.goal.left)}</span>
-                <span className="tiny muted">left</span>
+                <span className="big-number">{formatNumber(d.goal.done)}</span>
+                <span className="tiny muted">done</span>
               </ProgressRing>
               <div className="today-main">
                 <div className="today-figures">
-                  <div><span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span></div>
+                  <div>
+                    <span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span>
+                    {d.overdue > 0 && <span className="muted tiny today-overdue">{formatNumber(d.overdue)} overdue</span>}
+                  </div>
                   <div><span className="big-number">{formatNumber(d.new_today + d.new_words_today)}</span><span className="muted">new today</span></div>
                 </div>
                 <button type="button" className="btn primary big review-all" onClick={(e) => { void openReview('/review?mode=due', e.currentTarget) }}>
                   Review all due <kbd>Enter</kbd>
                 </button>
-                <p className="muted tile-line parts today-line">
-                  {d.estimate_minutes != null && <span>About {formatNumber(d.estimate_minutes)} min</span>}
-                  <span>{d.goal.done ? `${plural(d.goal.done, 'review')} done` : 'No reviews yet today'}</span>
-                  {d.overdue > 0 && <span className="warn-text">{formatNumber(d.overdue)} overdue</span>}
-                </p>
+                {d.estimate_minutes != null && <p className="muted tile-line today-line">About {formatNumber(d.estimate_minutes)} min</p>}
               </div>
             </div>
           </Tile>,
-          <div key="stack" className="dash-stack" style={{ '--span': 5 } as CSSProperties}>
-            {shows('streak') && (
-              <Tile title="Streak" className="t-streak">
-                <div className="streak-body">
-                  <div className="big-row"><span className="big-number">{formatNumber(d.streak.current)}</span> <span className="muted">{d.streak.current === 1 ? 'day' : 'days'}</span></div>
-                  {d.streak.longest > d.streak.current && <p className="muted tile-line">Longest {plural(d.streak.longest, 'day')}</p>}
+          shows('streak') && (
+              <Tile key="streak" title="Streak" className="t-streak" span={3}>
+                <div className="big-row streak-row">
+                  <span className="big-number">{formatNumber(d.streak.current)}</span> <span className="muted">{d.streak.current === 1 ? 'day' : 'days'}</span>
+                  {d.streak.longest > d.streak.current && <span className="muted tile-line streak-longest">Longest {plural(d.streak.longest, 'day')}</span>}
                 </div>
+                <StreakWeek days={d.heatmap} />
               </Tile>
-            )}
-            <Tile title="Progress" className="t-progress"><ProgressBar characters={d.wall.characters} /></Tile>
-          </div>,
+          ),
+          <Tile key="progress" title="Progress" className="t-progress" span={4}><ProgressBar characters={d.wall.characters} /></Tile>,
         ]}</Row>
 
         <Row>{[
           shows('characters') && (
-            <div key="wall" className="dtile t-wall" style={{ '--span': 12 } as CSSProperties}>
-              <section className="wall-chars" aria-label="Characters">
-                <TileHead title="Characters" link={{ href: '#/library/characters', label: 'Open' }} />
-                <Mosaic wall={d.wall} onOpen={open} />
-                <WallLegend />
-              </section>
-              <WordsColumn words={d.words} onWord={(id) => openPeek({ kind: 'word', id })}
-                onChar={(c) => openPeek(c.id ? { kind: 'character', id: c.id } : { kind: 'missing', id: 0, hanzi: c.hanzi })} />
-            </div>
+            <WallTile key="wall" wall={d.wall} words={d.words} onOpen={open} onWord={(id) => openPeek({ kind: 'word', id })}
+              onChar={(c) => openPeek(c.id ? { kind: 'character', id: c.id } : { kind: 'missing', id: 0, hanzi: c.hanzi })} />
           ),
         ]}</Row>
 
@@ -741,7 +999,7 @@ export default function DashboardPage() {
                 {n === range && <Icon name="check" />}{l}
               </button>
             ))}>
-            <Forecast initial={d.forecast} range={range} />
+            <Forecast initial={d.forecast} range={range} onDay={openDay} />
           </Tile>,
           shows('activity') && <Tile key="activity" title="Activity" className="t-activity" span={6}>
             <Heatmap days={d.heatmap} />
@@ -807,7 +1065,8 @@ export default function DashboardPage() {
       {peeked && (
         <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} />
       )}
-      <KeyStart onStart={() => { if (!peeked) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
+      {day && !peeked && <DayPanel offset={day.offset} date={day.date} onClose={closeDay} onOpen={openPeek} />}
+      <KeyStart onStart={() => { if (!peeked && !day) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
     </div>
   )
 }

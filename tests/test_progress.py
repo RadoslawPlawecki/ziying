@@ -322,6 +322,35 @@ def test_forecast_range_is_chosen_by_the_user(loaded):
     assert client.get("/api/forecast?days=400").status_code == 400
 
 
+def test_a_forecast_day_lists_the_cards_it_counts(loaded):
+    """Clicking a day of Next N days lists the review cards forecast() counts for it, with what they are about."""
+    from ziying import db
+
+    client = loaded
+    conn = db.connect()
+    conn.execute("UPDATE card SET state = 'review', interval_days = 5, due_at = '2000-01-01T00:00:00+00:00' "
+                 "WHERE kind IN ('scene_read', 'guest')")
+    conn.close()
+    days = client.get("/api/forecast?days=7").json()
+    today = client.get("/api/forecast/day?offset=0").json()
+    assert today["date"] == days[0]["date"] and len(today["cards"]) == days[0]["count"] > 0
+    kinds = {c["kind"] for c in today["cards"]}
+    assert kinds == {"scene_read", "guest"}
+    assert all(c["item_id"] and c["item_key"] for c in today["cards"])
+    later = client.get("/api/forecast/day?offset=3").json()
+    assert later["date"] == days[3]["date"] and later["cards"] == []
+
+
+def test_the_words_summary_lists_every_word_for_the_mosaic(loaded):
+    post(loaded, "/api/content/words", {"text": "甲丙", "pinyin": "jiǎbǐng", "meaning": "First and third", "level": 14})
+    post(loaded, "/api/content/words", {"text": "乙丙", "pinyin": "yǐbǐng", "meaning": "Second and third", "level": 2})
+    words = loaded.get("/api/dashboard").json()["words"]
+    assert words["total"] == 2 and len(words["words"]) == 2
+    assert [(w["text"], w["level"]) for w in words["words"]] == [("乙丙", 2), ("甲丙", 14)]  # level order
+    assert {w["status"] for w in words["words"]} <= {"locked", "new", "learning", "review", "suspended"}
+    assert set(words["words"][0]) == {"id", "text", "pinyin", "meaning", "level", "status"}
+
+
 def test_activity_stats_recall_and_median_answer_time(loaded):
     client = loaded
     assert client.get("/api/dashboard").json()["activity"] == {"days": 30, "answers": 0, "recall": None, "median_think_ms": None}
@@ -332,6 +361,22 @@ def test_activity_stats_recall_and_median_answer_time(loaded):
     a = client.get("/api/dashboard").json()["activity"]
     assert a["answers"] == 4 and a["recall"] == 0.75  # everything but Incorrect counts as recalled
     assert a["median_think_ms"] == 3000  # (2000 + 4000) / 2: the 9 s pause does not pull it up
+
+
+def test_the_wall_says_how_near_each_character_is_to_mastered(loaded):
+    """The mosaic shades an in-review character by its shortest card interval against the mastered interval."""
+    set_cards(loaded, "甲", 7)
+    wall = loaded.get("/api/dashboard").json()["wall"]
+    assert wall["mastered_days"] == 21
+    good = next(c for c in wall["characters"] if c["hanzi"] == "甲")
+    assert good["status"] == "review" and good["interval"] == 7
+    from ziying import db
+
+    conn = db.connect()  # one card further on: the shortest one still counts
+    conn.execute("UPDATE card SET interval_days = 15 WHERE id = (SELECT MIN(id) FROM card WHERE character_id = ?)", (good["id"],))
+    conn.close()
+    good = next(c for c in loaded.get("/api/dashboard").json()["wall"]["characters"] if c["hanzi"] == "甲")
+    assert good["interval"] == 7
 
 
 def test_mastered_characters_stay_in_review(loaded):

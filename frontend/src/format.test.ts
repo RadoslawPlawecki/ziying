@@ -21,6 +21,7 @@ describe('formatting is English (en-GB) whatever the browser language', () => {
     expect(formatDate('2026-12-06')).toBe('6 December 2026')
     expect(formatDayMonth('2026-12-06')).toBe('6 December')
     expect(formatWeekday('2026-12-06')).toBe('Sunday')
+    expect(formatWeekday('2026-12-06', 'narrow')).toBe('S') // the Streak tile's week
     expect(formatTime(d)).toBe('14:05')
     expect(formatNumber(1234567)).toBe('1,234,567')
     expect(formatNumber(2.25, 1)).toBe('2.3')
