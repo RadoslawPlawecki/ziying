@@ -625,10 +625,15 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 @keyframes quiz-msg-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .quiz-msg { animation: none; } } /* no fade: the script removes it after 2 s */
 /* a stroke drawn backwards: the expected one flashes for 800 ms with a dot at its start and an arrow at its end */
-.stroke-flash { position: absolute; inset: 0; pointer-events: none; animation: stroke-flash 800ms ease-out forwards; }
-.stroke-flash polyline { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; opacity: 0.75; }
-.stroke-flash circle, .stroke-flash polygon { fill: var(--accent); }
-@keyframes stroke-flash { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+/* a stroke drawn backwards (WritingQuiz.tsx StrokeFlash, 2 s): the drawn one in red, the expected one traced twice
+   in the accent from its start dot, a leading dot ahead of the trace, fading out at the end */
+.stroke-flash { position: absolute; inset: 0; pointer-events: none; animation: stroke-flash 2000ms ease-out forwards; }
+.stroke-flash polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.stroke-flash .stroke-drawn { stroke: var(--rate-1); stroke-width: 14; opacity: 0.85; }
+.stroke-flash .stroke-trace { stroke: var(--accent); stroke-width: 6; opacity: 0.8; }
+.stroke-flash .stroke-start, .stroke-flash polygon { fill: var(--accent); }
+.stroke-flash .stroke-lead { fill: var(--surface); stroke: var(--accent); stroke-width: 3; }
+@keyframes stroke-flash { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .stroke-flash { animation: none; } } /* no fade: the script removes it */
 .form-row label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-secondary); }
 

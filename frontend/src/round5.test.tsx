@@ -2,10 +2,10 @@
 // three columns), the writing quiz's messages (wrong direction, not this stroke yet, wrong stroke) and the
 // suggestion naming direction mistakes.
 import { act, cleanup, render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Character } from './api'
 import { CharacterColumns } from './components/Details'
-import { classifyMistake, meanDistance } from './components/WritingQuiz'
+import { classifyMistake, FLASH_MS, meanDistance, MESSAGE_TEXT, StrokeFlash, TRACE_MS } from './components/WritingQuiz'
 import { CompareRow } from './pages/Review'
 import { suggestRating } from './quiz'
 import { SettingsProvider } from './settings'
@@ -65,8 +65,30 @@ describe('the writing quiz mistakes', () => {
     x: m[0][0] + ((m[1][0] - m[0][0]) * i) / (n - 1), y: m[0][1] + ((m[1][1] - m[0][1]) * i) / (n - 1),
   }))
 
-  it('the library says backwards: Wrong direction', () => {
+  it('the library says backwards: Wrong direction, which tells where to start', () => {
     expect(classifyMistake(along([[900, 500], [100, 500]]), medians, 0, true)).toBe('Wrong direction')
+    expect(MESSAGE_TEXT['Wrong direction']).toBe('Wrong direction: start at the dot')
+  })
+
+  it('backwards: the drawn stroke in red, the right one traced twice from its start dot by a leading dot', () => {
+    render(<StrokeFlash median={medians[0]} drawn={along([[900, 500], [100, 500]])} size={300} />)
+    const svg = document.querySelector('.stroke-flash')!
+    expect(svg.querySelector('.stroke-drawn')!.getAttribute('points')!.split(' ')).toHaveLength(8)
+    const trace = svg.querySelector('.stroke-trace')!
+    expect(trace.querySelector('animate')!.getAttribute('repeatCount')).toBe('2')
+    expect(svg.querySelector('.stroke-lead animateMotion')!.getAttribute('dur')).toBe(`${TRACE_MS}ms`)
+    // the start dot sits on the first point of the expected stroke (x 100 → 10 + 100 × 280 / 1024 px)
+    expect(Number(svg.querySelector('.stroke-start')!.getAttribute('cx'))).toBeCloseTo(10 + (100 * 280) / 1024, 3)
+    expect(FLASH_MS).toBeGreaterThanOrEqual(2 * TRACE_MS)
+  })
+
+  it('backwards with reduced motion: the stroke whole at once, no moving dot', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduce'), addEventListener() {}, removeEventListener() {} }))
+    render(<StrokeFlash median={medians[0]} drawn={[]} size={300} />)
+    expect(document.querySelector('.stroke-lead')).toBeNull()
+    expect(document.querySelector('.stroke-trace animate')).toBeNull()
+    expect(document.querySelector('.stroke-trace')!.getAttribute('stroke-dashoffset')).toBe('0')
+    vi.unstubAllGlobals()
   })
 
   it('the shape of a later stroke, from its start: Not this stroke yet', () => {
