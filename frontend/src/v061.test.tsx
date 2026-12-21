@@ -336,11 +336,13 @@ describe('characters: audio and the peek panel', () => {
     const panel = document.querySelector('aside.peek') as HTMLElement
     expect(panel.style.width).toBe('420px')
     expect(panel.textContent).toContain('一二')
-    // Status: a table, the date without this year's number (the clock is real: in 2026 it is left out)
+    // Status: a table, the due date with a short month and always the year
     const cells = [...panel.querySelectorAll('.peek-table tbody tr')].map((tr) => [...tr.children].map((c) => c.textContent))
-    expect(cells).toEqual([['Scene (read)', 'In review', '20 December 2026', '6 days']])
+    expect(cells).toEqual([['Scene (read)', 'In review', '20 Dec 2026', '6 days']])
     expect([...document.querySelectorAll('.peek-table thead th')].map((h) => h.textContent)).toEqual(['Card', 'State', 'Due', 'Interval'])
-    expect(panel.querySelector('.peek-bar')!.textContent).toBe('Edit') // Edit and Close; no title text: the card names the item
+    expect(panel.querySelector('.peek-bar')!.textContent).toBe('EditE') // Edit with its E cap, and Close; no title text: the card names the item
+    expect(panel.querySelector('.peek-edit')!.getAttribute('aria-keyshortcuts')).toBe('E')
+    expect(panel.querySelector('.peek-edit kbd')!.textContent).toBe('E')
     expect(panel.querySelector('.peek-level-label')!.textContent).toBe('Level 1')
     expect(document.activeElement).toBe(row(1)) // the list keeps focus
     fireEvent.keyDown(window, { key: 'j' })

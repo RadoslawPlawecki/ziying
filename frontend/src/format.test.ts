@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  formatBytes, formatDate, formatDateTime, formatDayMonth, formatDuration, formatMinutes, formatMonth, formatNumber, formatPercent,
+  formatBytes, formatDate, formatDateShort, formatDateTime, formatDayMonth, formatDuration, formatMinutes, formatMonth, formatNumber, formatPercent,
   formatRelative, formatTime, formatWeekday, plural,
 } from './format'
 
 describe('formatting is English (en-GB) whatever the browser language', () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it('the short date has a three-letter month and always the year', () => {
+    expect(formatDateShort('2026-12-20')).toBe('20 Dec 2026')
+    expect(formatDateShort('2027-09-03')).toBe('3 Sep 2027') // Sep, never "Sept"
+    expect(formatDateShort('2026-06-01T10:00:00Z')).toBe('1 Jun 2026')
+  })
 
   it('ignores a Polish browser and system locale', () => {
     vi.spyOn(navigator, 'language', 'get').mockReturnValue('pl-PL')
@@ -55,3 +61,13 @@ describe('formatting is English (en-GB) whatever the browser language', () => {
   })
 })
 
+describe('the peek panel\'s hanzi column', () => {
+  it('is as wide as the longest text, 2 to 4 hanzi; a longer word is cut and has a tooltip', async () => {
+    const { hanziColumn, HANZI_MAX } = await import('./components/Peek')
+    const hz = (texts: string[]) => (hanziColumn(texts) as Record<string, string>)['--hz']
+    expect(hz([])).toBe('2')
+    expect(hz(['一二'])).toBe('2')
+    expect(hz(['一二', '一二三'])).toBe('3')
+    expect(hz(['一二三四五六'])).toBe(String(HANZI_MAX))
+  })
+})

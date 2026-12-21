@@ -6,9 +6,9 @@
    changes: only its content changes, crossfading over 120 ms, scrolled back to the top; the rows before and
    after the selected one are loaded ahead, so J/K never shows a loading state.
    Also the play button of a row: the character's recording, stopped by a second click. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, peek, type Character, type Word } from '../api'
-import { formatDue, formatNumber, plural } from '../format'
+import { formatDateShort, formatNumber, plural } from '../format'
 import { readEntry } from '../entry'
 import { typing } from '../keyboard'
 import { useLabels } from '../settings'
@@ -192,9 +192,9 @@ export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
 
 /** The panel's frame: Edit on the left, Close on the right, a hairline under them; then the level as a muted
  *  label 12 px above the card (which names the item). Esc closes, E edits. */
-function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bodyRef, level }: {
-  title: string; onClose: () => void; editHref: string; editLabel?: string; children: ReactNode; bodyRef: React.Ref<HTMLDivElement>
-  level: number | null
+export function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bodyRef, level, heading }: {
+  title: string; onClose: () => void; editHref?: string; editLabel?: string; children: ReactNode; bodyRef?: React.Ref<HTMLDivElement>
+  level?: number | null; heading?: ReactNode
 }) {
   useEffect(() => {
     document.documentElement.classList.add('peek-open')
@@ -204,7 +204,7 @@ function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bod
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return
       if (e.key === 'Escape') { e.preventDefault(); onClose() }
-      else if (e.key === 'e' || e.key === 'E') { e.preventDefault(); window.location.hash = editHref }
+      else if (editHref && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); window.location.hash = editHref }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
@@ -212,7 +212,9 @@ function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bod
   return (
     <aside className="peek" aria-label={title} style={{ width: PEEK_WIDTH }}>
       <div className="peek-bar">
-        <a className="btn peek-edit" href={`#${editHref}`} title={`${editLabel} (E)`}><Icon name="edit" size={14} />{editLabel}</a>
+        {editHref
+          ? <a className="btn peek-edit" href={`#${editHref}`} aria-keyshortcuts="E"><Icon name="edit" size={14} />{editLabel}<kbd>E</kbd></a>
+          : heading}
         <span className="spacer" />
         <button type="button" className="btn ghost icon-btn peek-close" aria-label="Close the preview (Esc)" title="Close (Esc)" onClick={onClose}>
           <Icon name="close" />
@@ -248,7 +250,7 @@ function CardTable({ cards }: { cards: { kind: string; state: string; suspended:
             <tr key={c.kind}>
               <th scope="row">{L.kind(c.kind as never)}</th>
               <td>{c.suspended ? 'Suspended' : STATE[c.state] ?? c.state}</td>
-              <td>{seen && c.due_at ? formatDue(c.due_at) : ''}</td>
+              <td>{seen && c.due_at ? formatDateShort(c.due_at) : ''}</td>
               <td className="num">{seen && c.interval_days != null ? plural(Math.round(c.interval_days), 'day') : ''}</td>
             </tr>
           )
@@ -289,11 +291,11 @@ function CharacterContent({ ch, onOpen, sound }: { ch: Character; onOpen: (it: P
       </Section>
       <Section title={L.t('words')}>
         {ch.words?.length ? (
-          <ul className="plain-list peek-rows">
+          <ul className="plain-list peek-rows" style={hanziColumn(ch.words.map((w) => w.text))}>
             {ch.words.map((w) => (
               <li key={w.id}>
                 <button type="button" className="peek-row" onClick={() => onOpen({ kind: 'word', id: w.id })}>
-                  <span className="peek-row-hanzi" lang="zh-CN">{w.text}</span>
+                  <span className="peek-row-hanzi" lang="zh-CN" title={[...w.text].length > HANZI_MAX ? w.text : undefined}>{w.text}</span>
                   <span className="peek-row-text"><span>{w.pinyin}</span><span className="muted">{w.meaning}</span></span>
                   {w.status && <StatusChip status={w.status} label={statusText(w.status)} />}
                 </button>
@@ -304,6 +306,14 @@ function CharacterContent({ ch, onOpen, sound }: { ch: Character; onOpen: (it: P
       </Section>
     </>
   )
+}
+
+/** The hanzi column of the panel's rows: as wide as the longest text in the list, 2 to 4 hanzi (index.css
+ *  .peek-row, --hz); a longer word is cut with an ellipsis and has its full text in a tooltip. */
+export const HANZI_MAX = 4
+export function hanziColumn(texts: string[]): CSSProperties {
+  const longest = texts.reduce((m, t) => Math.max(m, [...t].length), 0)
+  return { ['--hz' as string]: String(Math.min(HANZI_MAX, Math.max(2, longest))) }
 }
 
 /** The word's hanzi in the 160 px box: 56 px up to 2 characters, smaller for 3 and 4, so they fit on one line. */
@@ -328,7 +338,7 @@ function WordContent({ w, onOpen }: { w: Word; onOpen: (it: PeekItem) => void })
         </div>
       </div>
       <Section title="Characters">
-        <ul className="plain-list peek-rows">
+        <ul className="plain-list peek-rows" style={hanziColumn([])}>
           {w.chars.map((c, i) => (
             <li key={i}>
               {c.character_id ? (

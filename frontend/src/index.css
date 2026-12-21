@@ -1311,7 +1311,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .toolbar-row .pop-trigger, .toolbar-actions .btn { height: 32px; box-sizing: border-box; }
 .toolbar-actions .toolbar-new { padding: 0 var(--space-3); gap: var(--space-2); font-size: 0.9rem; }
 .toolbar-actions .more-menu .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; }
-.toolbar-new kbd, .modal-foot .btn kbd, .form-save kbd { margin-left: var(--space-1); padding: 0 var(--space-1); font-size: 0.7rem; line-height: 15px; border-color: color-mix(in srgb, currentColor 45%, transparent); opacity: 0.85; }
+.toolbar-new kbd, .modal-foot .btn kbd, .form-save kbd, .peek-edit kbd { margin-left: var(--space-1); padding: 0 var(--space-1); font-size: 0.7rem; line-height: 15px; border-color: color-mix(in srgb, currentColor 45%, transparent); opacity: 0.85; }
 .toolbar-count { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
 .pop { position: relative; }
 .popover {
@@ -1839,6 +1839,7 @@ html.peek-open .app > main, html.peek-open .app.side-collapsed > main { padding-
 @media (prefers-reduced-motion: reduce) { .peek { animation: none; } }
 .peek-bar { display: flex; align-items: center; gap: var(--space-2); height: 48px; padding: 0 var(--space-3) 0 var(--space-4); border-bottom: 1px solid var(--border); flex: none; }
 .peek-bar .spacer { flex: 1; }
+.peek-title { margin: 0; font-size: 1rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .peek-bar .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; border-color: transparent; }
 .peek-bar .peek-edit { height: 32px; box-sizing: border-box; gap: var(--space-2); padding: 0 var(--space-3); }
 .peek-body { flex: 1; overflow-y: auto; padding: var(--space-4); }
@@ -1902,17 +1903,18 @@ html.peek-open .app > main, html.peek-open .app.side-collapsed > main { padding-
 .peek-table thead th { height: 40px; font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
 .peek-table tbody th { color: var(--text-secondary); }
 .peek-table tbody tr + tr > * { border-top: 1px solid var(--border); }
-/* Characters and Words: the same grid (hanzi 120 px, text, the chip at the right); a row opens its panel */
+/* Characters and Words: the same grid (the hanzi column as wide as the list's longest, 2 to 4 hanzi of 24 px
+   (Peek.tsx hanziColumn), text, the chip at the right); a row opens its panel */
 .peek-rows { display: flex; flex-direction: column; gap: var(--space-1); }
 .peek-row {
-  display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); width: 100%; min-height: 40px; padding: var(--space-1) var(--space-2);
+  display: grid; grid-template-columns: calc(var(--hz, 2) * 24px) minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); width: 100%; min-height: 40px; padding: var(--space-1) var(--space-2);
   font: inherit; color: var(--text); text-align: left; text-decoration: none; background: transparent; border: none; border-radius: 6px; cursor: pointer;
   transition: background-color 160ms ease-out;
 }
 button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); transition-duration: 80ms; }
 .peek-row.is-missing { cursor: default; }
-.peek-row-hanzi { font-family: var(--font-hanzi); font-size: 24px; font-weight: 700; line-height: 1.2; }
-.peek-row-text { display: flex; flex-direction: column; min-width: 0; font-size: 0.9rem; line-height: 1.3; }
+.peek-row-hanzi { font-family: var(--font-hanzi); font-size: 24px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peek-row-text { display: flex; flex-direction: column; min-width: 0; font-size: 0.9rem; line-height: 1.4; }
 .peek-row-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .peek-skeleton { display: flex; flex-direction: column; gap: var(--space-2); }
 .peek-skeleton span, .skeleton-line { display: block; height: 14px; border-radius: var(--r-control); background: var(--surface-2); }

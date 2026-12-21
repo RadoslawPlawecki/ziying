@@ -14,6 +14,14 @@ const fmt = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(LOCALE
 /** 6 December 2026 */
 export const formatDate = (d: DateLike) => fmt({ day: 'numeric', month: 'long', year: 'numeric' }).format(day(d))
 /** 6 December */
+/** "20 Dec 2026": the short form for narrow columns (the peek panel's Status), still with the year. Our own
+ *  three-letter months, so September is "Sep" in every browser. */
+const MONTHS3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+export function formatDateShort(d: DateLike): string {
+  const x = day(d)
+  const n = Object.fromEntries(fmt({ day: 'numeric', month: 'numeric', year: 'numeric' }).formatToParts(x).map((p) => [p.type, p.value]))
+  return `${Number(n.day)} ${MONTHS3[Number(n.month) - 1]} ${n.year}`
+}
 export const formatDayMonth = (d: DateLike) => fmt({ day: 'numeric', month: 'long' }).format(day(d))
 /** "7–13 December", or "30 November – 6 December" across months (and with the years when they differ). */
 export function formatDayRange(a: DateLike, b: DateLike): string {
