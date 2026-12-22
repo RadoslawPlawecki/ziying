@@ -32,7 +32,8 @@ function place(btn: HTMLElement, rows: number): CSSProperties {
   const above = r.top - 4 - MARGIN
   const up = below < want && above > below
   return {
-    left: r.left, minWidth: r.width, maxWidth: Math.max(r.width, window.innerWidth - r.left - MARGIN),
+    // the width the button is laid out at: opened while its dialog still grows in, its box is scaled down
+    left: r.left, minWidth: btn.offsetWidth || r.width, maxWidth: Math.max(btn.offsetWidth || r.width, window.innerWidth - r.left - MARGIN),
     maxHeight: Math.max(ROW + 2 * PAD, Math.min(want, up ? above : below)),
     ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
   }
