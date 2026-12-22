@@ -2,7 +2,7 @@ import Select from '../components/Select'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Field from '../components/Field'
 import {
-  api, ApiError, type AnswerSide, type Category, type Character, type CharRef, type Match, type NextResponse, type Rating, type ReviewCard, type Summary, type WordChip,
+  api, ApiError, newKey, type AnswerSide, type Category, type Character, type CharRef, type Match, type NextResponse, type Rating, type ReviewCard, type Summary, type WordChip,
 } from '../api'
 import { navigate } from '../App'
 import { CardLayout, CharHeader, GlyphSlot, LabelHeader, UsedIn } from '../components/CardLayout'
@@ -68,6 +68,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const gif = useRef<GifHandle>(null)
   const started = useRef(false)
   const lock = useRef(false) // guards against double ratings from key repeat / double clicks
+  const answerKey = useRef(newKey()) // the shown card's answer: a repeat of it reaches the server as the same answer
   const currentId = useRef<number | null>(null)
 
   const card = data?.card
@@ -102,6 +103,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
 
   const showCard = useCallback((next: NextResponse) => {
     stopMedia()
+    answerKey.current = newKey()
     audio.current = null
     playOnArrival.current = false
     setData(next)
@@ -197,7 +199,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
         ...typedPayload(card.kind, typed, typedPinyin),
         think_ms: thinkMs.current,
         quiz_mistakes: quiz?.attempted ? quiz.mistakes : null,
-      })
+      }, { key: answerKey.current })
       await loadNext(sid)
     } catch (e) {
       flash((e as Error).message)
@@ -208,7 +210,8 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   }, [phase, card, sid, typed, typedPinyin, quiz, loadNext])
 
   const undo = useCallback(async () => {
-    if (sid === null || busy) return
+    if (sid === null || busy || lock.current) return
+    lock.current = true
     setBusy(true)
     try {
       const res = await api.post<{ card: ReviewCard }>(`/api/sessions/${sid}/undo`)
@@ -223,6 +226,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     } catch {
       flash('Nothing to undo')
     } finally {
+      lock.current = false
       setBusy(false)
     }
   }, [sid, busy, data, showCard])

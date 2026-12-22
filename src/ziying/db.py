@@ -23,7 +23,7 @@ from pathlib import Path
 # settings migrated to v9: the old default themes count as unset, so they move to the default, Sky after rain.
 # migrate_to_v10() adds object.character_id, the link between an object and the character it also is.
 # migrate_to_v11() puts the due date of every card in review on the start of its study day (reanchor_review_due()).
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 GUEST_CATEGORIES = ("male", "female", "fictional", "custom")
@@ -92,6 +92,21 @@ AUDIO_COLUMNS = """
 """
 
 CATEGORY_CHECK = "CHECK (category IS NULL OR category IN ('male','female','fictional','custom'))"
+
+# The answers to recent writes, by the key the client sent with them (`Idempotency-Key`): a repeated request gets the
+# stored answer instead of writing twice. Not data: never exported, emptied of keys older than a day (api.py).
+IDEMPOTENCY_TABLE = """
+CREATE TABLE IF NOT EXISTS idempotency (
+  key TEXT PRIMARY KEY,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  status INTEGER NOT NULL,
+  media_type TEXT,
+  body BLOB NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idempotency_created ON idempotency(created_at);
+"""
 
 SCHEMA = """
 -- CONTENT -------------------------------------------------------------
@@ -231,8 +246,9 @@ CREATE TABLE IF NOT EXISTS milestone (        -- each milestone is reached (and 
   reached_at TEXT NOT NULL,
   dismissed INTEGER NOT NULL DEFAULT 0
 );
-""".replace("{CHARACTER_COLUMNS}", CHARACTER_COLUMNS).replace("{CARD_COLUMNS}", CARD_COLUMNS).replace(
-    "{AUDIO_COLUMNS}", AUDIO_COLUMNS).replace("{CATEGORY_CHECK}", CATEGORY_CHECK)
+{IDEMPOTENCY_TABLE}""".replace("{CHARACTER_COLUMNS}", CHARACTER_COLUMNS).replace("{CARD_COLUMNS}", CARD_COLUMNS).replace(
+    "{AUDIO_COLUMNS}", AUDIO_COLUMNS).replace("{CATEGORY_CHECK}", CATEGORY_CHECK).replace(
+    "{IDEMPOTENCY_TABLE}", IDEMPOTENCY_TABLE)
 
 
 # --------------------------------------------------------------------------- data folder
@@ -316,6 +332,8 @@ def init_db(conn: sqlite3.Connection) -> None:
                 migrate_to_v10(conn)
             if has_content_tables(conn) and version < 11:
                 migrate_to_v11(conn)
+            if version < 12:
+                migrate_to_v12(conn)
             _run_script(conn, SCHEMA)
             backfill(conn)
             from .settings import migrate_appearance
@@ -530,6 +548,11 @@ def migrate_to_v11(conn: sqlite3.Connection) -> None:
         return
     row = conn.execute("SELECT value_json FROM setting WHERE key = 'day_start_hour'").fetchone()
     reanchor_review_due(conn, int(json.loads(row[0])) if row else 4)
+
+
+def migrate_to_v12(conn: sqlite3.Connection) -> None:
+    """v0.7.2 -> v0.7.3: the idempotency table, the stored answers to repeated writes. Safe to run twice."""
+    _run_script(conn, IDEMPOTENCY_TABLE)
 
 
 def reanchor_review_due(conn: sqlite3.Connection, day_start_hour: int) -> int:

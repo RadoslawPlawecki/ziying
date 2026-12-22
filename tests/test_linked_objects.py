@@ -73,7 +73,7 @@ def test_migration_adds_the_link_and_can_run_again(tmp_path):
             if version:
                 c.execute(f"PRAGMA user_version = {version}")
             db.init_db(c)
-            assert db.schema_version(c) == db.SCHEMA_VERSION == 11
+            assert db.schema_version(c) == db.SCHEMA_VERSION == 12
             rows = [tuple(r) for r in c.execute("SELECT * FROM object ORDER BY id")]
             assert [r[:-1] for r in rows] == before and all(r[-1] is None for r in rows)  # 甲 is both, and is not linked
             assert [tuple(r) for r in c.execute("SELECT * FROM card ORDER BY id")] == cards

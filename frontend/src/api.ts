@@ -381,14 +381,28 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+/** A new idempotency key: the server runs a write once per key and answers a repeat with the first answer. */
+export function newKey(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+
+async function request<T>(method: string, url: string, body?: unknown, key?: string): Promise<T> {
   const init: RequestInit = { method, headers: {} }
+  const headers = init.headers as Record<string, string>
   if (body instanceof FormData) init.body = body
   else if (body !== undefined) {
     init.body = JSON.stringify(body)
-    ;(init.headers as Record<string, string>)['Content-Type'] = 'application/json'
+    headers['Content-Type'] = 'application/json'
   }
-  const res = await fetch(url, init)
+  if (key) headers['Idempotency-Key'] = key
+  let res: Response
+  try {
+    res = await fetch(url, init)
+  } catch (e) {
+    // the connection dropped: a write is sent once more with the same key, so it is not done twice
+    if (!key) throw e
+    res = await fetch(url, init)
+  }
   if (!res.ok) {
     let msg = `${res.status} ${res.statusText}`
     let missing: string[] = []
@@ -432,11 +446,28 @@ function change<T>(p: Promise<T>): Promise<T> {
   return p.finally(() => { generation++; clearApiCache() })
 }
 
+/* Every write carries an idempotency key. The caller may give one (an answer's key is the shown card's, so a second
+   Enter is the same answer); otherwise the same write sent again while the first is still on its way gets the first
+   one's key, and the server does it once. A file upload always gets a key of its own. */
+const writing = new Map<string, { key: string; n: number }>()
+function write<T>(method: string, url: string, body: unknown, key?: string): Promise<T> {
+  if (key || body instanceof FormData) return change(request<T>(method, url, body, key ?? newKey()))
+  const sig = `${method} ${url} ${body === undefined ? '' : JSON.stringify(body)}`
+  const entry = writing.get(sig) ?? { key: newKey(), n: 0 }
+  entry.n++
+  writing.set(sig, entry)
+  return change(request<T>(method, url, body, entry.key)).finally(() => {
+    if (--entry.n === 0 && writing.get(sig) === entry) writing.delete(sig)
+  })
+}
+
+export interface WriteOptions { /** the idempotency key: the same key for a repeat of the same action */ key?: string }
+
 export const api = {
   get: <T,>(url: string) => cachedGet<T>(url),
-  post: <T,>(url: string, body?: unknown) => change(request<T>('POST', url, body ?? {})),
-  put: <T,>(url: string, body: unknown) => change(request<T>('PUT', url, body)),
-  del: <T,>(url: string) => change(request<T>('DELETE', url)),
+  post: <T,>(url: string, body?: unknown, o?: WriteOptions) => write<T>('POST', url, body ?? {}, o?.key),
+  put: <T,>(url: string, body: unknown, o?: WriteOptions) => write<T>('PUT', url, body, o?.key),
+  del: <T,>(url: string, o?: WriteOptions) => write<T>('DELETE', url, undefined, o?.key),
 }
 
 export const mediaUrl = (path: string) => `/media/${path}`

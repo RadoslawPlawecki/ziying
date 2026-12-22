@@ -51,7 +51,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/entry.ts`: history entries (where a page was opened from);
   `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages
 - `frontend/src/format.ts`: every date, time and number shown
-- `frontend/src/api.ts`: typed API client with a GET cache; `frontend/src/nav.ts`: pages and their G keys
+- `frontend/src/api.ts`: typed API client with a GET cache; every write carries an idempotency key
+- `frontend/src/nav.ts`: pages and their G keys
 - `tests/`: backend tests and repository scans; frontend tests sit in `frontend/src/` as `*.test.ts(x)`
 
 ## Domain vocabulary

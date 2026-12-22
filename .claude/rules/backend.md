@@ -50,6 +50,9 @@ paths:
 - Raise `ValueError` for bad input (400), `FieldError` to name the field, `Incomplete` for missing fields
 - An `IntegrityError` becomes a 409 by itself; catch `KeyError` and raise a 404
 - A destructive route makes a backup first and needs an explicit confirmation (`/api/rebuild`)
+- Every write may carry an `Idempotency-Key` (the client sends one with each): `install_idempotency()` in `api.py`
+  answers a repeat with the stored response (`Idempotent-Replay: true`), keeps no 5xx and drops keys after 24 hours.
+  Its `idempotency` table is not in `FULL_TABLES`: replays are not data and stay out of backups
 - Test it with the `client` or `loaded` fixture of `tests/conftest.py` (temporary folder, fake clock)
 
 ## Scheduler
