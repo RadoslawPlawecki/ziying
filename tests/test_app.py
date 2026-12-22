@@ -239,7 +239,8 @@ def test_suspending_an_item_keeps_it_and_its_history(loaded):
     nxt = client.get(f"/api/sessions/{sid}/next").json()["card"]
     client.post(f"/api/sessions/{sid}/answer", json={"card_id": nxt["card_id"], "rating": 3})
     r = client.post(f"/api/content/characters/{ch['id']}/suspend", json={"suspended": True}).json()
-    assert r == {"cards": len(cards), "suspended": True}
+    # "changed": the cards this call suspended, for its Undo to unsuspend exactly those
+    assert r == {"cards": len(cards), "changed": sorted(c["id"] for c in cards), "suspended": True}
     full = client.get(f"/api/content/characters/{ch['id']}").json()
     assert all(c["suspended"] for c in full["cards"])
     assert client.get(f"/api/cards/{nxt['card_id']}/history").json()["history"]  # the history stays

@@ -8,7 +8,7 @@ import { Fragment, useId, useLayoutEffect, useRef, useState, type FormEvent, typ
 import { api } from '../api'
 import { refreshCounts } from '../App'
 import { pinyinChange } from '../pinyinInput'
-import { DeleteDialog, SuspendButton, type ItemEntity } from './ItemActions'
+import { DeleteDialog, SuspendButton, suspendItem, type ItemEntity } from './ItemActions'
 import { Modal } from './Pickers'
 import { UsedBySection, useUsedChars } from './UsedBy'
 
@@ -124,7 +124,7 @@ export default function ItemDialog({
   if (deleting) {
     return (
       <DeleteDialog what={title} keyText={keyText} suspended={suspended} usedBy={usedBy} note={deleteNote} onClose={() => { setDeleting(false); onClose() }}
-                    onSuspend={async () => { await api.post(`/api/content/${entity}/${id}/suspend`, { suspended: true }); onSaved() }}
+                    onSuspend={() => suspendItem(entity, id, true, keyText, onSaved)}
                     onDelete={async () => { await api.del(`/api/content/${entity}/${id}`); onSaved(); refreshCounts() }} />
     )
   }
@@ -132,7 +132,7 @@ export default function ItemDialog({
     <Modal title={`Edit ${title}`} heading={heading} onClose={onClose}
       onSubmit={save}
       footer={<>
-        <SuspendButton entity={entity} id={id} suspended={suspended} onDone={() => { onSaved(); onClose() }} small />
+        <SuspendButton entity={entity} id={id} name={keyText} suspended={suspended} onDone={() => { onSaved(); onClose() }} onUndone={onSaved} small />
         {/* always active: for an item in use, the next step says why it cannot go and offers Suspend */}
         <button type="button" className="btn ghost danger-text" onClick={() => setDeleting(true)}>Delete…</button>
         <span className="spacer" />

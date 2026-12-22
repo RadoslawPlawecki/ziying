@@ -4,6 +4,7 @@
    Any page can show one with showToast(). */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icon'
+import { matches } from '../shortcuts'
 
 export interface ToastMessage {
   /** the title: sentence case and specific ("了 added to Level 9") */
@@ -18,6 +19,16 @@ export interface ToastMessage {
   kind?: 'success' | 'error'
   /** how long a confirmation stays (default: the host's, 5 s) */
   ms?: number
+  /** the action undoes what the toast reports: Ctrl/Cmd+Z runs it while the toast is shown */
+  undo?: boolean
+}
+
+/** How long a toast with Undo stays. */
+export const UNDO_MS = 8000
+
+/** "日 suspended" with Undo for UNDO_MS; Ctrl/Cmd+Z undoes too. */
+export function showUndoToast(text: string, run: () => void) {
+  showToast({ text, action: { label: 'Undo', run }, ms: UNDO_MS, undo: true })
 }
 
 const EVENT = 'ziying:toast'
@@ -44,6 +55,22 @@ export default function ToastHost({ ms = 5000 }: { ms?: number }) {
     return () => window.removeEventListener(EVENT, on)
   }, [])
   const close = useCallback((n: number) => setList((l) => l.filter((t) => t.n !== n)), [])
+  // Ctrl/Cmd+Z runs the newest Undo on screen, before any page's own Ctrl+Z (Review's undoes a rating); a field
+  // keeps its own undo
+  const latestUndo = [...list].reverse().find((t) => t.undo && t.action)
+  useEffect(() => {
+    if (!latestUndo) return
+    const on = (e: KeyboardEvent) => {
+      if (!matches(e, 'undoToast')) return
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"], [contenteditable=""]')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      close(latestUndo.n)
+      latestUndo.action!.run()
+    }
+    window.addEventListener('keydown', on, true)
+    return () => window.removeEventListener('keydown', on, true)
+  }, [latestUndo, close])
   return (
     <div className="toast-host">
       {list.map((t) => <Toast key={t.n} t={t} ms={t.ms ?? ms} onClose={() => close(t.n)} />)}

@@ -12,6 +12,7 @@ import { type GifHandle } from '../components/GifPlayer'
 import Icon from '../components/Icon'
 import { CategorySelect, useCustomLabel, EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
 import Tip from '../components/Tip'
+import { suspendCard } from '../components/ItemActions'
 import { matches } from '../shortcuts'
 import WritingQuiz from '../components/WritingQuiz'
 import NumberedStrokes from '../components/NumberedStrokes'
@@ -232,11 +233,17 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     }
   }, [sid, busy, data, showCard])
 
+  // Never show again: at once, with Undo in a toast (8 s, or Ctrl+Z); undone, the card comes back in this session
   const suspend = useCallback(async () => {
-    if (!card || sid === null) return
-    await api.post(`/api/cards/${card.card_id}/suspend`, { suspended: true })
-    flash('Card suspended. You can unsuspend it from its item’s page.')
-    await loadNext(sid)
+    if (!card || sid === null || lock.current) return
+    lock.current = true
+    try {
+      const p = card.prompt
+      await suspendCard(card.card_id, true, p.hanzi ?? p.word ?? p.keyword ?? p.initial ?? p.final ?? p.meaning ?? 'Card', () => {})
+      await loadNext(sid)
+    } finally {
+      lock.current = false
+    }
   }, [card, sid, loadNext])
 
   const startNew = useCallback(async () => {

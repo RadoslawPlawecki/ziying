@@ -28,6 +28,7 @@ export const SHORTCUTS = {
   sidebar: { group: 'Navigation', label: 'Fold or unfold the sidebar', combos: [{ key: '[' }] },
   shortcuts: { group: 'Navigation', label: 'Keyboard shortcuts', combos: [{ key: '?', shift: true }] },
   goPrefix: { group: 'Navigation', label: 'Go to a page: G, then its letter', combos: [{ key: 'g' }] },
+  undoToast: { group: 'Navigation', label: 'Undo what the message reports', combos: [{ key: 'z', mod: true }] },
 
   listDown: { group: 'Lists', label: 'Next row', combos: [{ key: 'j' }] },
   listUp: { group: 'Lists', label: 'Previous row', combos: [{ key: 'k' }] },

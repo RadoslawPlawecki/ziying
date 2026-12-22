@@ -15,7 +15,7 @@ import { showToast } from '../components/Toast'
 import HistoryModal from '../components/History'
 import Field from '../components/Field'
 import { useGlyphMatches } from '../components/ObjectLink'
-import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
+import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton, suspendCard, suspendItem } from '../components/ItemActions'
 import { EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
 import { filledNote, formatDateTime, withArticle } from '../format'
 import { markSyllable, pinyinChange, toneFromPinyin } from '../pinyinInput'
@@ -324,10 +324,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const [deleting, setDeleting] = useState(false)
   const reloadCards = () => { if (id !== null) api.get<Character>(`/api/content/characters/${id}`).then((c) => setCh(c)) }
   const allSuspended = !!ch && ch.cards.length > 0 && ch.cards.every((c) => c.suspended)
-  const suspend = async (cardId: number, s: boolean) => {
-    await api.post(`/api/cards/${cardId}/suspend`, { suspended: s })
-    if (id !== null) api.get<Character>(`/api/content/characters/${id}`).then((c) => setCh(c))
-  }
+  const suspend = (cardId: number, s: boolean, kind: string) => suspendCard(cardId, s, `${kind} card of ${ch?.hanzi ?? ''}`, reloadCards)
   const nameSpot = async (name: string) => {
     if (!place || !form.tone || !name.trim()) return
     await api.put(`/api/content/places/${place.id}/spots/${form.tone}`, { name })
@@ -443,7 +440,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
             <span className="parts"><span>{L.kind(c.kind)}</span><span>{c.suspended ? 'suspended' : c.state}</span>{c.due_at && !c.suspended ? <span>due {formatDateTime(c.due_at)}</span> : null}</span>
             <span className="button-row">
               <button className="btn small ghost" onClick={() => setHistory(c.id)}>History</button>
-              <button className="btn small ghost" onClick={() => suspend(c.id, !c.suspended)}>{c.suspended ? 'Unsuspend' : 'Suspend'}</button>
+              <button className="btn small ghost" onClick={() => suspend(c.id, !c.suspended, L.kind(c.kind))}>{c.suspended ? 'Unsuspend' : 'Suspend'}</button>
             </span>
           </li>
         ))}
@@ -568,7 +565,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
               <button className="btn primary" disabled={saving} aria-keyshortcuts="Control+Enter" onClick={() => save('close')}>Save<kbd aria-hidden="true">{KEY_SUBMIT}</kbd></button>
               <button className="btn" disabled={saving} aria-keyshortcuts="Control+Shift+Enter" onClick={() => save('next')}>Save and add next<kbd aria-hidden="true">{KEY_SUBMIT_ANOTHER}</kbd></button>
               {ch && <span className="spacer" />}
-              {ch && <SuspendButton entity="characters" id={ch.id} suspended={allSuspended} onDone={reloadCards} />}
+              {ch && <SuspendButton entity="characters" id={ch.id} name={ch.hanzi} suspended={allSuspended} onDone={reloadCards} />}
               {ch && (
                 <MoreMenu label={`More actions for ${ch.hanzi}`}>
                   <DeleteMenuItem onClick={() => setDeleting(true)} />
@@ -581,7 +578,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
       <Presence>{history !== null && <HistoryModal cardId={history} onClose={() => setHistory(null)} />}</Presence>
       <Presence>{deleting && ch && (
         <DeleteDialog what={ch.hanzi} keyText={ch.hanzi} suspended={allSuspended} linked={linkedObject} onClose={() => setDeleting(false)}
-                      onSuspend={async () => { await api.post(`/api/content/characters/${ch.id}/suspend`, { suspended: true }); reloadCards() }}
+                      onSuspend={() => suspendItem('characters', ch.id, true, ch.hanzi, reloadCards)}
                       onDelete={async (withObject) => { await api.del(`/api/content/characters/${ch.id}?with_object=${withObject}`); navigate('/library/characters') }} />
       )}</Presence>
     </div>

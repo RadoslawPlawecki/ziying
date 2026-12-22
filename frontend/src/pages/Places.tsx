@@ -10,7 +10,7 @@ import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedLi
 import { useLeaveForm } from '../components/LeaveForm'
 import { KEY_SUBMIT } from '../keys'
 import { ITEM_STATUS, itemDue, itemStatus, statusLabel } from '../components/ItemFilters'
-import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
+import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton, suspendItem } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
 import CreateDialog from '../components/CreateDialog'
@@ -231,7 +231,7 @@ export function PlaceDetail({ id }: { id: number }) {
         ))}
       </div>
       <div className="button-row">
-        <SuspendButton entity="places" id={p.id} suspended={!!p.card_suspended} onDone={load} />
+        <SuspendButton entity="places" id={p.id} name={`${L.lc('place')} ${p.final}`} suspended={!!p.card_suspended} onDone={load} />
         {p.card_suspended ? <span className="tiny muted">Its card is not reviewed.</span> : null}
         <MoreMenu label={`More actions for ${p.final}`}>
           {/* always active: in use, the next step says why it cannot go and offers Suspend */}
@@ -240,11 +240,11 @@ export function PlaceDetail({ id }: { id: number }) {
       </div>
       <Presence>{deleting && (
         <DeleteDialog what={`${L.lc('place')} ${p.final}`} keyText={p.final} suspended={!!p.card_suspended} usedBy={p.used_by.length} onClose={() => setDeleting(false)}
-                      onSuspend={async () => { await api.post(`/api/content/places/${id}/suspend`, { suspended: true }); load() }}
+                      onSuspend={() => suspendItem('places', p.id, true, `${L.lc('place')} ${p.final}`, load)}
                       onDelete={async () => { await api.del(`/api/content/places/${id}`); navigate('/library/places') }} />
       )}</Presence>
       {dialog}
-      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
+      <Presence>{peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}</Presence>
     </div>
   )
 }

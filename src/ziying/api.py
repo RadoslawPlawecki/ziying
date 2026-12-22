@@ -49,6 +49,11 @@ class SuspendIn(BaseModel):
     suspended: bool
 
 
+class SuspendCardsIn(BaseModel):
+    card_ids: list[int]
+    suspended: bool
+
+
 class LinkIn(BaseModel):
     object_ids: list[int]
 
@@ -303,11 +308,23 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         col = ITEM_COLUMN.get(entity)
         if col is None:
             raise HTTPException(404, "not found")
+        value = 1 if body.suspended else 0
         with db.Tx(conn):
-            n = conn.execute(f"UPDATE card SET suspended = ? WHERE {col} = ?", (1 if body.suspended else 0, item_id)).rowcount
-        if n == 0:
+            ids = [r[0] for r in conn.execute(f"SELECT id FROM card WHERE {col} = ?", (item_id,))]
+            changed = [r[0] for r in conn.execute(f"SELECT id FROM card WHERE {col} = ? AND suspended != ? ORDER BY id", (item_id, value))]
+            conn.execute(f"UPDATE card SET suspended = ? WHERE {col} = ?", (value, item_id))
+        if not ids:
             raise HTTPException(404, "no cards for this item")
-        return {"cards": n, "suspended": body.suspended}
+        # `changed`: the cards this changed, so Undo puts back exactly those (a card suspended on its own stays so)
+        return {"cards": len(ids), "changed": changed, "suspended": body.suspended}
+
+    @app.post("/api/cards/suspend")
+    def suspend_cards(body: SuspendCardsIn, conn=Depends(get_conn)):
+        """Suspend or unsuspend the given cards: Undo of an item's Suspend, with the cards it changed."""
+        with db.Tx(conn):
+            for card_id in body.card_ids:
+                reviews.set_suspended(conn, card_id, body.suspended)
+        return {"card_ids": body.card_ids, "suspended": body.suspended}
 
     @app.get("/api/cards/{card_id}/history")
     def card_history(card_id: int, conn=Depends(get_conn)):

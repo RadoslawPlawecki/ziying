@@ -3,6 +3,7 @@
    removes the review history. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type LinkedObject } from '../api'
+import { showUndoToast } from './Toast'
 import { useLabels } from '../settings'
 import Icon from './Icon'
 import { Modal } from './Pickers'
@@ -10,13 +11,40 @@ import { PopPanel, Presence } from './Presence'
 
 export type ItemEntity = 'characters' | 'guests' | 'places' | 'objects' | 'words'
 
+/** Suspends or unsuspends every card of an item at once, then offers Undo, which puts back exactly the cards it
+ *  changed (one suspended on its own before stays so). `onChange` reloads what shows it. */
+export async function suspendItem(entity: ItemEntity, id: number, suspended: boolean, name: string, onChange: () => void,
+  onUndone: () => void = onChange) {
+  const r = await api.post<{ changed?: number[] }>(`/api/content/${entity}/${id}/suspend`, { suspended })
+  onChange()
+  showUndoToast(`${name} ${suspended ? 'suspended' : 'unsuspended'}`, () => {
+    api.post('/api/cards/suspend', { card_ids: r.changed ?? [], suspended: !suspended }).then(onUndone).catch(() => {})
+  })
+}
+
+/** The same for one card. */
+export async function suspendCard(cardId: number, suspended: boolean, name: string, onChange: () => void) {
+  await api.post(`/api/cards/${cardId}/suspend`, { suspended })
+  onChange()
+  showUndoToast(`${name} ${suspended ? 'suspended' : 'unsuspended'}`, () => {
+    api.post(`/api/cards/${cardId}/suspend`, { suspended: !suspended }).then(onChange).catch(() => {})
+  })
+}
+
 export function SuspendButton({
-  entity, id, suspended, onDone, small,
-}: { entity: ItemEntity; id: number; suspended: boolean; onDone: () => void; small?: boolean }) {
+  entity, id, name, suspended, onDone, onUndone, small,
+}: {
+  entity: ItemEntity; id: number; name: string; suspended: boolean; onDone: () => void
+  /** after Undo (default: onDone) */
+  onUndone?: () => void; small?: boolean
+}) {
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
   const toggle = async () => {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
-    try { await api.post(`/api/content/${entity}/${id}/suspend`, { suspended: !suspended }); onDone() } finally { setBusy(false) }
+    try { await suspendItem(entity, id, !suspended, name, onDone, onUndone) } finally { inFlight.current = false; setBusy(false) }
   }
   return (
     <button type="button" className={`btn ${suspended ? '' : 'ghost'}`} disabled={busy} onClick={toggle}

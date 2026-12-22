@@ -63,28 +63,24 @@ paths:
 ## Shared components: always use them, never rebuild them
 
 - Dialog: `Modal` in `frontend/src/components/Pickers.tsx`, shown inside `<Presence>`
-  - header with title and close button, a body that scrolls on its own, a footer; at most 85vh high
-  - 720 px wide (`edit`) or 480 px (`confirm`)
+  - header with title and close button, a body that scrolls on its own, a footer; at most 85vh high, 720 or 480 px
   - footer: secondary and destructive actions, a spacer, Cancel, the primary action (create dialogs: Cancel first)
   - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener: all in
     `DialogFrame.tsx`, also used by `CommandSearch.tsx`; nothing else sets `aria-modal`
 - Full-page form (a character, a word, a place): `useLeaveForm()` in `frontend/src/components/LeaveForm.tsx` gives the back
   link with its Esc cap, the "Discard changes?" dialog and the keys
-  - Esc and the back link go back to the page that led here (`frontend/src/entry.ts`), else to the form's list; the
-    link is named after where it leads
+  - Esc and the back link go back to the page that led here (`entry.ts`), else the list; the link names where it leads
   - Save is Ctrl/Cmd+Enter, Save and add next adds Shift; caps on the buttons (`.form-save`). Saving goes where Esc does
-  - fields filled in automatically are not a change of the user's
-  - a control that closes on Esc calls `preventDefault()`, so the page under it stays
+  - fields filled in automatically are no change; a control closing on Esc calls `preventDefault()` (the page stays)
 - Select: `frontend/src/components/Select.tsx`, a themed listbox. No native select element (a test checks)
-- Field: `frontend/src/components/Field.tsx`
-  - label, control, helper and error are 4 px apart; field groups 16 px apart on pages, fields 12 px apart in dialogs
-  - "optional" is the only text beside a label; help goes under the control
-  - a Level field is 80 px wide
-- Toast: `showToast()` from `frontend/src/components/Toast.tsx`; confirmations go after 5 s, errors stay
 - List: `frontend/src/components/GroupedList.tsx`
   - header and rows share one column grid, so fixed meta columns (Status, Due) line up
   - 40 px rows; group headers on `surface-2` with the count in a small chip
   - hover is a rounded tint 4 px in from the sides; over 300 rows the list is virtualised
+- Field: `Field.tsx`: label, control, helper, error 4 px apart; groups 16 px apart on pages, fields 12 in dialogs
+  - "optional" is the only text beside a label; help goes under the control; a Level field is 80 px wide
+- Toast: `showToast()` from `frontend/src/components/Toast.tsx`; confirmations go after 5 s, errors stay. Suspend,
+  Unsuspend and Never show again act at once with `showUndoToast()` (8 s, Ctrl/Cmd+Z); Delete keeps its dialog
 - Peek panel: `Peek.tsx`, 420 px at the right (a bottom sheet under 760 px), in `<Presence>`. The list keeps the
   focus; another row changes only the content. `usePeeked()` and `useListPeek()` keep it open on going back
 - Tooltip with layout: `Tip.tsx`. Popover or menu box: `PopPanel` in `Presence.tsx`. Empty page: `EmptyState.tsx`

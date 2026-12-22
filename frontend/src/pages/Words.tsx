@@ -9,7 +9,7 @@ import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedLi
 import { useLeaveForm } from '../components/LeaveForm'
 import { replaceWith } from '../entry'
 import { KEY_SUBMIT, KEY_SUBMIT_ANOTHER } from '../keys'
-import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton } from '../components/ItemActions'
+import { DeleteDialog, DeleteMenuItem, MoreMenu, SuspendButton, suspendItem } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
 import CreateDialog from '../components/CreateDialog'
@@ -413,7 +413,7 @@ export function WordEditor({ id }: { id: number | null }) {
 
         {missing.length > 0 && <p className="muted tiny">To save, fill in: {missing.join(', ')}.</p>}
         <div className="row-end form-save">
-          {w && <SuspendButton entity="words" id={w.id} suspended={!!w.card?.suspended} onDone={load} />}
+          {w && <SuspendButton entity="words" id={w.id} name={w.text} suspended={!!w.card?.suspended} onDone={load} />}
           {w && <MoreMenu label={`More actions for ${w.text}`}><DeleteMenuItem onClick={() => setDeleting(true)} /></MoreMenu>}
           <button type="button" className="btn" disabled={missing.length > 0 || saving || duplicate} onClick={() => save('next')} aria-keyshortcuts="Control+Shift+Enter">
             Save and add next<kbd aria-hidden="true">{KEY_SUBMIT_ANOTHER}</kbd>
@@ -424,7 +424,7 @@ export function WordEditor({ id }: { id: number | null }) {
       {dialog}
       <Presence>{deleting && w && (
         <DeleteDialog what={`${L.lc('word')} ${w.text}`} keyText={w.text} suspended={!!w.card?.suspended} onClose={() => setDeleting(false)}
-                      onSuspend={async () => { await api.post(`/api/content/words/${w.id}/suspend`, { suspended: true }); load() }}
+                      onSuspend={() => suspendItem('words', w.id, true, w.text, load)}
                       onDelete={async () => { await api.del(`/api/content/words/${w.id}`); navigate('/library/words') }} />
       )}</Presence>
     </div>
