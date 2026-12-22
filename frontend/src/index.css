@@ -36,6 +36,7 @@
   --r-tile: 6px; --r-control: 4px; --r-chip: 999px;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
   --chevron-size: 12px; --clear-size: 30px; --peek-w: 420px;
+  --bar-h: 64px; --fab-size: 56px; --tap: 44px; /* the bottom bar on phones, its raised Review button, a touch target */
 }
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
 a { color: var(--text); text-decoration: underline; text-decoration-color: var(--text-secondary); text-underline-offset: 3px; }
@@ -1383,10 +1384,11 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   .pop-anim.is-leaving, .backdrop-anim.is-leaving { animation: veil-out 80ms ease-in forwards; }
 }
 .chip-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
-.filter-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--border); border-radius: var(--r-chip); background: var(--surface); overflow: hidden; font-size: 0.875rem; }
+.filter-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--border); border-radius: var(--r-chip); background: var(--surface); font-size: 0.875rem; }
+.filter-chip-main { border-radius: var(--r-chip) 0 0 var(--r-chip); }
 .filter-chip button { font: inherit; color: var(--text); background: none; border: none; cursor: pointer; }
 .filter-chip-main { padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); }
-.filter-chip-x { padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1); color: var(--text-secondary); display: inline-flex; align-items: center; }
+.filter-chip-x { padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1); color: var(--text-secondary); display: inline-flex; align-items: center; border-radius: 0 var(--r-chip) var(--r-chip) 0; }
 .filter-chip button:hover { background: var(--surface-2); }
 .no-results { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-1); margin: 0; }
 
@@ -2004,3 +2006,84 @@ button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transpare
 }
 .hint-input:focus-within .key-hint { opacity: 1; }
 .hint-input .answer-input[readonly] ~ .key-hint { display: none; }
+
+/* ------------------------------------------------------------------ phones: the bottom bar (BottomBar.tsx)
+   Under 760 px the sidebar gives way to a bar at the bottom: five tabs of at least 44 px, Review raised in the centre
+   with the number due now; the page keeps room for it and for the home indicator (safe area). Library and More open a
+   sheet standing on the bar. */
+@media (max-width: 759px) {
+  .app > main, .app.side-collapsed > main { margin-left: 0; padding-bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)); }
+  .app.app-review > main { padding-bottom: 0; }
+  .page { padding: var(--space-2) var(--space-4) var(--space-6); }
+  /* the peek panel: a bottom sheet standing on the bar, with a handle; it slides up, and down to go (also with a
+     swipe, components/useSwipeDismiss.ts) */
+  .peek {
+    top: calc(env(safe-area-inset-top) + var(--space-7)); bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)); width: 100vw;
+    border-left: none; border-top: 1px solid var(--border); border-radius: var(--r-tile) var(--r-tile) 0 0; box-shadow: 0 -2px 8px var(--shadow);
+  }
+  @starting-style { .peek { transform: translateY(100%); } }
+  .peek.is-leaving { transform: translateY(100%); }
+  /* a dialog stays clear of the notch and the home indicator */
+  .modal-backdrop { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .modal { max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-6)); }
+}
+/* a sheet's handle: a short bar to swipe down by (with the header) */
+.sheet-handle { flex: none; width: 36px; height: 4px; margin: 0 auto; border-radius: var(--r-chip); background: var(--border); }
+.peek > .sheet-handle { margin: var(--space-2) auto 0; }
+.sheet-grab { touch-action: none; }
+.bottom-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch;
+  height: calc(var(--bar-h) + env(safe-area-inset-bottom)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--surface); border-top: 1px solid var(--border);
+}
+.bar-tab {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--tap); min-width: var(--tap);
+  padding: 0; font: inherit; font-size: 0.75rem; line-height: 1.4; color: var(--text-secondary); text-decoration: none;
+  background: none; border: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.bar-tab .icon { flex: none; }
+.bar-tab.active { color: var(--ink-strong); font-weight: 600; }
+.bar-tab.active .icon { color: var(--accent); }
+.bar-tab:focus-visible, .bar-review:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.bar-label { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.bar-icon { position: relative; display: inline-flex; }
+.bar-dot { position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: var(--r-chip); background: var(--rate-1); box-shadow: 0 0 0 2px var(--surface); }
+/* Review: a round button standing out of the bar by a quarter of its size, in the accent colour */
+.bar-review {
+  position: relative; align-self: start; justify-self: center; width: var(--fab-size); height: var(--fab-size); margin-top: calc(var(--fab-size) / -4);
+  display: grid; place-items: center; border-radius: var(--r-chip); color: var(--on-accent); background: var(--accent-fill);
+  box-shadow: 0 0 0 4px var(--surface), 0 2px 8px var(--shadow); text-decoration: none; -webkit-tap-highlight-color: transparent;
+}
+.bar-review:hover { background: var(--accent-hover); }
+.bar-review.active { box-shadow: 0 0 0 4px var(--surface), 0 0 0 6px var(--accent-fill); }
+.bar-badge {
+  position: absolute; top: 0; right: 0; transform: translate(25%, -10%); min-width: 20px; height: 20px; padding: 0 var(--space-1); display: grid; place-items: center;
+  border-radius: var(--r-chip); font-size: 0.7rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  color: var(--rate-text); background: var(--rate-1); box-shadow: 0 0 0 2px var(--surface);
+}
+.sheet-backdrop { align-items: flex-end; padding-bottom: calc(var(--bar-h) + env(safe-area-inset-bottom)); }
+.sheet {
+  width: 100%; max-height: calc(70vh - env(safe-area-inset-top)); overflow: auto; display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right)) var(--space-4) max(var(--space-3), env(safe-area-inset-left));
+  background: var(--surface); border: 1px solid var(--border); border-bottom: none; border-radius: var(--r-tile) var(--r-tile) 0 0;
+}
+.sheet-head { display: flex; align-items: center; gap: var(--space-2); padding-left: var(--space-2); }
+.sheet-head h2 { margin: 0; flex: 1; font-size: 1rem; }
+.sheet-close { width: var(--tap); height: var(--tap); padding: 0; justify-content: center; }
+.sheet-rows { display: flex; flex-direction: column; gap: 1px; }
+.sheet .nav-item { height: var(--tap); font-size: 1rem; }
+
+/* Hit areas: a small control keeps its look and place, and an invisible layer (::before) takes clicks and taps
+   around it, at least --hit square (32 px; 44 px on a touch screen). Where neighbours sit closer than that, the
+   layer only reaches halfway to them, so it never takes another control's taps: the token's arrows and ×
+   (24 px, 8 px apart: 32 px wide), mosaic squares (their 4 px gap shared), a filter chip's × (its own width) */
+:root { --hit: 32px; }
+@media (pointer: coarse) { :root { --hit: var(--tap); } }
+.token button, .filter-chip-x, .mq { position: relative; }
+.token button::before, .filter-chip-x::before, .dialog-replay::before, .mq::before {
+  content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: max(100%, var(--hit-w, var(--hit))); height: max(100%, var(--hit-h, var(--hit)));
+}
+.token button { --hit-w: calc(100% + var(--space-2)); --hit-h: min(var(--hit), 40px); }
+.filter-chip-x { --hit-w: 100%; }
+.mq { --hit-w: calc(100% + var(--space-1)); --hit-h: calc(100% + var(--space-1)); }

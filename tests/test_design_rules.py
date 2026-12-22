@@ -135,7 +135,7 @@ def test_checkboxes_are_themed_and_animate_only_when_checked():
 
 
 # single-line marks of a fixed height, not text to read in lines
-TIGHT_TEXT_ALLOW = (".numbered-strokes .stroke-num text", ".glist-count, .count-chip", ".need-chip", ".key-hint")
+TIGHT_TEXT_ALLOW = (".numbered-strokes .stroke-num text", ".glist-count, .count-chip", ".need-chip", ".key-hint", ".bar-badge")  # single-line marks of a fixed height
 
 
 def test_small_text_has_room_between_its_lines():

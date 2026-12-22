@@ -46,12 +46,14 @@ export async function openReview(href: string, anchor: HTMLElement | null) {
   show?.({ anchor, text: nothingText(s.next_due), parts: nothingParts(s.next_due), n: ++count })
 }
 
-/** Where the message goes: right of a sidebar control, under any other; kept inside the window. */
-function place(anchor: HTMLElement, width: number): { left: number; top: number } {
+/** Where the message goes: right of a sidebar control, centred above the bottom bar's Review, under any other; kept
+ *  inside the window. */
+function place(anchor: HTMLElement, width: number, height: number): { left: number; top: number } {
   const r = anchor.getBoundingClientRect()
   const side = anchor.closest('.sidebar')
   const fit = (x: number) => Math.max(8, Math.min(x, window.innerWidth - width - 8))
   if (side) return { left: fit(side.getBoundingClientRect().right + 8), top: Math.max(8, r.top + r.height / 2 - 26) }
+  if (anchor.closest('.bottom-bar')) return { left: fit(r.left + r.width / 2 - width / 2), top: Math.max(8, r.top - height - 8) }
   return { left: fit(r.left), top: r.bottom + 8 }
 }
 
@@ -88,7 +90,7 @@ function Pop({ shown }: { shown: Shown }) {
   const leaving = usePopMotion(ref)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   // placed once its width (from its content) is known
-  useLayoutEffect(() => { setPos(place(shown.anchor, ref.current?.offsetWidth ?? 240)) }, [shown.anchor])
+  useLayoutEffect(() => { setPos(place(shown.anchor, ref.current?.offsetWidth ?? 240, ref.current?.offsetHeight ?? 52)) }, [shown.anchor])
   return (
     <div ref={ref} className={`nothing-pop pop-anim${leaving ? ' is-leaving' : ''}`} aria-hidden="true"
          style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: 'hidden' }}>

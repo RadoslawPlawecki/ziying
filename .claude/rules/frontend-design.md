@@ -85,8 +85,8 @@ paths:
   - header and rows share one column grid, so fixed meta columns (Status, Due) line up
   - 40 px rows; group headers on `surface-2` with the count in a small chip
   - hover is a rounded tint 4 px in from the sides; over 300 rows the list is virtualised
-- Peek panel: `Peek.tsx`, 420 px at the right, for characters and words. The list keeps the focus; another row changes
-  only the content. `usePeeked()` and `useListPeek()` hold its state: going back to a page reopens it
+- Peek panel: `Peek.tsx`, 420 px at the right (a bottom sheet under 760 px), in `<Presence>`. The list keeps the
+  focus; another row changes only the content. `usePeeked()` and `useListPeek()` keep it open on going back
 - Tooltip with layout: `Tip.tsx`. Popover or menu box: `PopPanel` in `Presence.tsx`. Empty page: `EmptyState.tsx`
 
 ## Layout
@@ -122,13 +122,18 @@ paths:
 - Popovers, menus and dialogs: 140 ms in, 100 ms out, scale 0.97, transform and opacity only (`.pop-anim`)
 - Sidebar width: 200 ms; icons never move sideways. The page keeps its old width until the end, so nothing reflows
 - Group fold: 180 ms; groups over 100 rows fade in instead. Page change: 120 ms fade with a 4 px rise
+- Touch: a control under 32 px gets an invisible `::before` hit area of `--hit` (32 px, 44 on touch screens), no
+  wider than halfway to its neighbours. Sheets close with a swipe down on handle or header (`useSwipeDismiss.ts`)
 - `prefers-reduced-motion` (`tests/test_design_rules.py`): one rule in `index.css` turns every transition off, each
   animation has its own reduced rule, scripts ask `prefersReducedMotion()`; stroke order then plays only when asked
 
 ## Sidebar
 
-- Hover a 6 %, the current page a 10 % tint of the text colour (the pattern shows through). Import, Settings, the mode
-  and Source code are rows at the bottom. Collapsed, the logo 字 is the expand button (an arrow on hover and focus)
+- Hover a 6 %, the current page a 10 % tint of the text colour. Import, Settings, the mode and Source code at the
+  bottom. Collapsed, the logo 字 is the expand button
+- Under 760 px (`PHONE` in `BottomBar.tsx`) a bottom bar: Dashboard, Levels, Review (raised, due badge), Library
+  (sheet of the five lists), More (Needs attention with a dot on More, Search, Import, Settings, mode, Source code).
+  Sheets on `DialogFrame`, 44 px targets (`--tap`), safe area kept, none in a review, the peek panel above it
 
 ## Keyboard
 

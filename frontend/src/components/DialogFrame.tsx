@@ -2,6 +2,7 @@
    in, kept inside with Tab, given back to the control that opened it) and the keys. Modal (Pickers.tsx) puts a
    header, a body and a footer in it; the global search (CommandSearch.tsx) its field and results. Show either
    inside <Presence>. */
+import { useSwipeDismiss } from './useSwipeDismiss'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePopMotion } from './Presence'
 import { selectOpen } from './Select'
@@ -13,12 +14,15 @@ export const dialogOpen = () => !!document.querySelector('[aria-modal="true"]:no
 
 /** The frame: `className` is the panel's look, `backdrop` an extra class for the backdrop.
  *  Esc closes; Ctrl/Cmd+Enter presses the primary button of a footer (.modal-foot), where there is one. */
-export function DialogFrame({ label, onClose, className, backdrop, children }: {
+export function DialogFrame({ label, onClose, className, backdrop, children, swipe }: {
   label: string; onClose: () => void; className: string; backdrop?: string; children: ReactNode
+  /** a bottom sheet: swiping down on what this selector finds (its handle and header) closes it */
+  swipe?: string
 }) {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const leaving = usePopMotion(root, panel)
+  useSwipeDismiss(panel, swipe ?? '', onClose, !!swipe)
   // the control that opened it, for the focus to go back to
   const [trigger] = useState(() => (typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null))
   useEffect(() => {

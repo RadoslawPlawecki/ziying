@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useSt
 import { api, type SidebarCounts } from './api'
 import CommandSearch from './components/CommandSearch'
 import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
+import BottomBar, { PHONE, useMedia } from './components/BottomBar'
 import ToastHost from './components/Toast'
 import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
@@ -122,6 +123,7 @@ export default function App() {
   useEffect(() => { if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual' }, [])
   const [counts, setCounts] = useState<SidebarCounts | null>(null)
   const [collapsed, setCollapsed] = useState(isNarrow)
+  const phone = useMedia(PHONE) // the bottom bar instead of the sidebar
   const mainRef = useRef<HTMLElement>(null)
   const [searching, setSearching] = useState(false)
   useEffect(() => {
@@ -184,7 +186,7 @@ export default function App() {
     toggleSidebar: () => setCollapsed((c) => !c),
     go: (key) => {
       const item = navItems(L.t).find((n) => n.key === key)
-      if (item?.id === 'review') void openReview(item.href, document.querySelector<HTMLElement>('.sidebar a.nav-item[data-nav="review"]'))
+      if (item?.id === 'review') void openReview(item.href, document.querySelector<HTMLElement>('.sidebar a.nav-item[data-nav="review"], .bottom-bar [data-nav="review"]'))
       else if (item) navigate(item.href)
       return !!item
     },
@@ -216,8 +218,9 @@ export default function App() {
   const review = p === '/review'
   useFoldReflow(collapsed, mainRef)
   return (
-    <div className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}`}>
-      <Sidebar path={navPath} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />
+    <div className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}${phone ? ' app-phone' : ''}`}>
+      {!phone && <Sidebar path={navPath} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />}
+      {phone && !review && <BottomBar path={navPath} counts={counts} onSearch={() => setSearching(true)} />}
       <main ref={mainRef}>
         <div className="page-frame" key={p}>{page}</div>
       </main>

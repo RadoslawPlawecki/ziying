@@ -15,6 +15,9 @@ import { useLabels } from '../settings'
 import { GlyphSlot } from './CardLayout'
 import { MemoryGrid } from './Details'
 import type { GifHandle } from './GifPlayer'
+import { usePopMotion } from './Presence'
+import { PHONE, useMedia } from './media'
+import { useSwipeDismiss } from './useSwipeDismiss'
 import { StatusChip } from './GroupedList'
 import Icon from './Icon'
 
@@ -209,9 +212,14 @@ export function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', childr
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
   }, [onClose, editHref])
+  const root = useRef<HTMLElement>(null)
+  const leaving = usePopMotion(root)
+  const phone = useMedia(PHONE)
+  useSwipeDismiss(root, '.sheet-grab', onClose, phone) // a bottom sheet on phones
   return (
-    <aside className="peek" aria-label={title} style={{ width: PEEK_WIDTH }}>
-      <div className="peek-bar">
+    <aside ref={root} className={`peek${leaving ? ' is-leaving' : ''}`} aria-label={title} style={phone ? undefined : { width: PEEK_WIDTH }} inert={leaving || undefined}>
+      {phone && <div className="sheet-handle sheet-grab" aria-hidden="true" />}
+      <div className="peek-bar sheet-grab">
         {editHref
           ? <a className="btn peek-edit" href={`#${editHref}`} aria-keyshortcuts="E"><Icon name="edit" size={14} />{editLabel}<kbd>E</kbd></a>
           : heading}
