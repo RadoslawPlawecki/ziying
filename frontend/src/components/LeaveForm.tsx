@@ -2,6 +2,7 @@
    Esc goes back to where the page was opened from: that list with its filters, scroll position and peek panel,
    or the page's own list when the app was opened right here. With unsaved changes it asks first. A list, menu
    or dialog that is open takes the Esc for itself. */
+import { matches } from '../shortcuts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { navigate, setLeaveGuard } from '../App'
 import { readEntry } from '../entry'
@@ -44,11 +45,11 @@ export function useLeaveForm({ list, dirty, unsaved, busy = false, save, stop }:
   keys.current = (e) => {
     if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || busy) return
     const mod = e.ctrlKey || e.metaKey
-    if (e.key === 'Escape' && !mod && !e.shiftKey) {
+    if (matches(e, 'close') && !e.shiftKey) {
       if (coveredBy()) return
       e.preventDefault()
       ask(stop ?? leave)
-    } else if (save && mod && (e.key === 'Enter' || e.key.toLowerCase() === 's')) {
+    } else if (save && (matches(e, 'submit') || matches(e, 'submitAnother') || (mod && e.key.toLowerCase() === 's'))) {
       e.preventDefault()
       if (!dialogOpen()) save(e.key === 'Enter' && e.shiftKey)
     }

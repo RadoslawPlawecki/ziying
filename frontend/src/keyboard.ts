@@ -1,5 +1,7 @@
-/* Global shortcuts: G then a letter goes to a page, [ folds the sidebar, / or Ctrl/Cmd+K opens search.
-   None of them act while typing in a field, inside a dialog, or during a review. */
+/* Global shortcuts: G then a letter goes to a page, [ folds the sidebar, / or Ctrl/Cmd+K opens search, ? the
+   shortcuts sheet. None of them act while typing in a field, inside a dialog, or during a review. The keys are
+   the registry's (shortcuts.ts). */
+import { matches } from './shortcuts'
 
 /** True when keys belong to what has focus: a field, an editable area or an open dialog. */
 export function typing(e: KeyboardEvent): boolean {
@@ -12,6 +14,8 @@ export interface ShortcutHandlers {
   go: (key: string) => boolean
   toggleSidebar: () => void
   openSearch: () => void
+  /** the shortcuts sheet (not on touch screens: the handler decides) */
+  openShortcuts?: () => void
   /** no shortcuts at all (the review page) */
   disabled: () => boolean
 }
@@ -26,7 +30,7 @@ export function installShortcuts(h: ShortcutHandlers): () => void {
   const on = (e: KeyboardEvent) => {
     if (h.disabled() || e.defaultPrevented) return
     const mod = e.ctrlKey || e.metaKey
-    if (mod && !e.altKey && e.key.toLowerCase() === 'k') {
+    if (mod && matches(e, 'search')) {
       if (document.querySelector('[aria-modal="true"]')) return
       e.preventDefault()
       h.openSearch()
@@ -41,9 +45,10 @@ export function installShortcuts(h: ShortcutHandlers): () => void {
       return
     }
     pendingG = 0
-    if (e.key === 'g' || e.key === 'G') { pendingG = Date.now(); return }
-    if (e.key === '/') { e.preventDefault(); h.openSearch(); return }
-    if (e.key === '[') { e.preventDefault(); h.toggleSidebar() }
+    if (matches(e, 'goPrefix')) { pendingG = Date.now(); return }
+    if (matches(e, 'search')) { e.preventDefault(); h.openSearch(); return }
+    if (matches(e, 'shortcuts') && h.openShortcuts) { e.preventDefault(); h.openShortcuts(); return }
+    if (matches(e, 'sidebar')) { e.preventDefault(); h.toggleSidebar() }
   }
   window.addEventListener('keydown', on)
   return () => { window.removeEventListener('keydown', on); pendingG = 0 }

@@ -1,5 +1,6 @@
 /* New … on the library pages: the primary button at the right end of the toolbar, and N. On Characters it opens
    the New character page, on the others the create dialog (CreateDialog). */
+import { matches } from '../shortcuts'
 import { useEffect, useRef } from 'react'
 import { awaitingG, typing } from '../keyboard'
 import Icon from './Icon'
@@ -11,7 +12,7 @@ export function useNewKey(run: () => void) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e) || awaitingG()) return
-      if (e.key !== 'n' && e.key !== 'N') return
+      if (!matches(e, 'listNew')) return
       e.preventDefault()
       latest.current()
     }

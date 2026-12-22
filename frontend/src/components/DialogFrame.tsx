@@ -3,6 +3,7 @@
    header, a body and a footer in it; the global search (CommandSearch.tsx) its field and results. Show either
    inside <Presence>. */
 import { useSwipeDismiss } from './useSwipeDismiss'
+import { matches } from '../shortcuts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { usePopMotion } from './Presence'
 import { selectOpen } from './Select'
@@ -43,13 +44,13 @@ export function DialogFrame({ label, onClose, className, backdrop, children, swi
     const on = (e: KeyboardEvent) => {
       const el = panel.current
       if (!el) return
-      if (e.key === 'Escape') {
+      if (matches(e, 'close')) {
         if (selectOpen()) return // closes its own list first
         e.stopPropagation()
         onClose()
         return
       }
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      if (matches(e, 'submit') || matches(e, 'submitAnother')) {
         // the primary action: the last primary button of the footer (or one marked data-primary, as Delete for good)
         // (with Shift: Create and add another, where a dialog has it)
         const another = e.shiftKey ? el.querySelector<HTMLButtonElement>('.modal-foot [data-another]') : null

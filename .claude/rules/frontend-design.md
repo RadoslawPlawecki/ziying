@@ -137,13 +137,13 @@ paths:
 
 ## Keyboard
 
-- Everywhere but the review page: G then a letter (the keys in `frontend/src/nav.ts`), `/` or Ctrl/Cmd+K for search,
-  `[` for the sidebar
-- Lists: `J` and `K` move, Enter opens, `N` is New. `P` plays on Characters. In the peek panel `E` edits, Esc closes
-- A new global key goes into `installShortcuts()` in `frontend/src/keyboard.ts`
+- Every key is an entry of `SHORTCUTS` in `frontend/src/shortcuts.ts` (label, group); handlers test `matches(e, id)`,
+  and the `?` sheet and the caps read it (`shortcuts.test.tsx` fails on an entry no handler uses). G keys: `nav.ts`
+- Global keys (not in a review): G then a letter, `/` or Ctrl/Cmd+K for search and actions, `[`, `?`, in
+  `installShortcuts()` (`keyboard.ts`). Lists: `J`, `K`, Enter, `N`; `P` on Characters; peek panel `E`, Esc
 - A page's own key returns early on `e.defaultPrevented`, a modifier, `typing(e)` or `awaitingG()`, as `useNewKey()` does
-- Review has its own handler in `frontend/src/pages/Review.tsx`; global keys are off there
-- Show a key in a `kbd` cap and set `aria-keyshortcuts`; dialog caps come from `frontend/src/keys.ts`
+- Review has its own handler in `frontend/src/pages/Review.tsx`; global keys are off there. Caps: a `kbd` and
+  `aria-keyshortcuts`. The palette's actions (`paletteActions()`) show their keys; unavailable ones are not listed
 
 ## Accessibility
 

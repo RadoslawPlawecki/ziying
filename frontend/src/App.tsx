@@ -4,6 +4,7 @@ import CommandSearch from './components/CommandSearch'
 import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
 import BottomBar, { PHONE, useMedia } from './components/BottomBar'
 import ToastHost from './components/Toast'
+import ShortcutsDialog, { touchOnly } from './components/ShortcutsDialog'
 import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
 import { enter, hashOf, readEntry, type Entry } from './entry'
@@ -126,6 +127,7 @@ export default function App() {
   const phone = useMedia(PHONE) // the bottom bar instead of the sidebar
   const mainRef = useRef<HTMLElement>(null)
   const [searching, setSearching] = useState(false)
+  const [showingKeys, setShowingKeys] = useState(false)
   useEffect(() => {
     let at = route.entry // the entry of the last page asked for
     enter(at)
@@ -183,6 +185,7 @@ export default function App() {
   useEffect(() => installShortcuts({
     disabled: () => window.location.hash.startsWith('#/review'),
     openSearch: () => setSearching(true),
+    openShortcuts: () => { if (!touchOnly()) setShowingKeys(true) },
     toggleSidebar: () => setCollapsed((c) => !c),
     go: (key) => {
       const item = navItems(L.t).find((n) => n.key === key)
@@ -211,7 +214,7 @@ export default function App() {
   else if (p === '/import') page = <ImportPage />
   else if (p === '/settings/licences') page = <LicencesPage />
   else if (p === '/settings') page = <SettingsPage />
-  else if (p === '/levels') page = <LevelsPage />
+  else if (p === '/levels') page = <LevelsPage params={route.params} />
   else page = <DashboardPage />
 
   // one shell for every page (never mounted again); only the page inside <main> changes, fading in
@@ -224,7 +227,8 @@ export default function App() {
       <main ref={mainRef}>
         <div className="page-frame" key={p}>{page}</div>
       </main>
-      <Presence>{searching && <CommandSearch onClose={() => setSearching(false)} />}</Presence>
+      <Presence>{searching && <CommandSearch onClose={() => setSearching(false)} onShortcuts={() => setShowingKeys(true)} />}</Presence>
+      <Presence>{showingKeys && <ShortcutsDialog onClose={() => setShowingKeys(false)} />}</Presence>
       <ToastHost />
       <NothingToReviewHost />
     </div>

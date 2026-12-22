@@ -12,6 +12,7 @@ import { type GifHandle } from '../components/GifPlayer'
 import Icon from '../components/Icon'
 import { CategorySelect, useCustomLabel, EntityPicker, guestMatch, objectMatches, ObjectTokens, placeMatch } from '../components/Pickers'
 import Tip from '../components/Tip'
+import { matches } from '../shortcuts'
 import WritingQuiz from '../components/WritingQuiz'
 import NumberedStrokes from '../components/NumberedStrokes'
 import { formatDuration, formatMinutes, formatNumber, plural } from '../format'
@@ -268,21 +269,21 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       }
       const target = e.target as HTMLElement
       const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
-      const mod = e.ctrlKey || e.metaKey
-      if (e.key === 'Escape') { e.preventDefault(); end(); return }
-      if (mod && e.key.toLowerCase() === 'z' && (!inField || (typed === '' && typedPinyin === ''))) { e.preventDefault(); undo(); return }
+      // the keys are the registry's (shortcuts.ts), so the shortcuts sheet lists these
+      if (matches(e, 'end')) { e.preventDefault(); end(); return }
+      if (matches(e, 'undo') && (!inField || (typed === '' && typedPinyin === ''))) { e.preventDefault(); undo(); return }
       if (phase === 'prompt') {
-        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); reveal() }
+        if (matches(e, 'reveal')) { e.preventDefault(); reveal() }
         return
       }
       if (phase === 'revealed') {
-        if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); suspend(); return }
+        if (matches(e, 'neverShow')) { e.preventDefault(); suspend(); return }
         if (inField && (target as HTMLInputElement).type !== 'checkbox') return
-        if (RATING_KEYS[e.key]) { e.preventDefault(); rate(RATING_KEYS[e.key]) }
-        else if (e.key === 'Enter') { e.preventDefault(); rate(3) }
-        else if (e.key.toLowerCase() === 'p' && !mod) { if (card?.kind !== 'word_read') { e.preventDefault(); playAudio() } }  // words have no audio
-        else if (e.key === ' ') { e.preventDefault(); gif.current?.restart() }
-        else if (e.key.toLowerCase() === 'e' && !mod) { e.preventDefault(); setEditing(true) }
+        if (matches(e, 'rate')) { e.preventDefault(); rate(RATING_KEYS[e.key]) }
+        else if (matches(e, 'rateGood')) { e.preventDefault(); rate(3) }
+        else if (matches(e, 'play')) { if (card?.kind !== 'word_read') { e.preventDefault(); playAudio() } }  // words have no audio
+        else if (matches(e, 'replay')) { e.preventDefault(); gif.current?.restart() }
+        else if (matches(e, 'edit')) { e.preventDefault(); setEditing(true) }
       }
       if (phase === 'transition' && e.key === 'Enter') { e.preventDefault(); startNew() }
       if (phase === 'done' && e.key === 'Enter') end()

@@ -49,7 +49,7 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
   const [busy, setBusy] = useState<number | null>(null)
   const load = useCallback(() => { api.get<Obj[]>('/api/content/objects').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => params.get('new') === '1') // ?new=1: the palette's New
   const created = (x: Obj, closing: boolean) => {
     load()
     // a GIF the same way as characters, when stroke data exists; the object is added even if this fails

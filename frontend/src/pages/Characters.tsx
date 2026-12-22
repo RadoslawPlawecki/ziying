@@ -1,4 +1,5 @@
 /* Characters: the library list. Filters, grouping and sort live in the address (listState.ts). */
+import { matches as isKey } from '../shortcuts'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, peek, type CharacterRow, type Guest, type Obj, type Place } from '../api'
 import EmptyState from '../components/EmptyState'
@@ -137,7 +138,7 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e) || awaitingG()) return
       const r = activeRow.current
-      if ((e.key === 'p' || e.key === 'P') && r?.audio_url) { e.preventDefault(); audio.toggle(`c${r.id}`, r.audio_url) }
+      if (isKey(e, 'listPlay') && r?.audio_url) { e.preventDefault(); audio.toggle(`c${r.id}`, r.audio_url) }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)

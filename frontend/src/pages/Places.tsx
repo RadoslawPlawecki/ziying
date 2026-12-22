@@ -39,7 +39,7 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
   const [focusKey, setFocusKey] = useState<string | null>(() => (params.get('highlight') ? `r:${params.get('highlight')}` : null))
   const load = useCallback(() => { api.get<Place[]>('/api/content/places').then(setRows).catch((e) => setErr(e.message)) }, [])
   useEffect(load, [load])
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState(() => params.get('new') === '1') // ?new=1: the palette's New
   const created = (x: Place, closing: boolean) => {
     load()
     if (closing) { setView({ q: '', filters: {} }); setFocusKey(`r:${x.id}`) }

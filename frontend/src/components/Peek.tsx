@@ -6,6 +6,7 @@
    changes: only its content changes, crossfading over 120 ms, scrolled back to the top; the rows before and
    after the selected one are loaded ahead, so J/K never shows a loading state.
    Also the play button of a row: the character's recording, stopped by a second click. */
+import { matches } from '../shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, peek, type Character, type Word } from '../api'
 import { formatDateShort, formatNumber, plural } from '../format'
@@ -207,7 +208,7 @@ export function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', childr
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return
       if (e.key === 'Escape') { e.preventDefault(); onClose() }
-      else if (editHref && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); window.location.hash = editHref }
+      else if (editHref && matches(e, 'peekEdit')) { e.preventDefault(); window.location.hash = editHref }
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)

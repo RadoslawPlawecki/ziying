@@ -2,6 +2,7 @@
    "Review N" button (N = cards due in the level; "Up to date" when none). Inside an open level, in learning order:
    its guests, places and objects (by the level their card is reviewed with: their own, or the lowest of the
    characters that use them), then its characters, then its words. Levels with nothing due start folded. */
+import { matches } from '../shortcuts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, peek, type CharacterRow, type Guest, type LevelRow, type Obj, type Place, type Word } from '../api'
 import EmptyState from '../components/EmptyState'
@@ -29,8 +30,19 @@ function partRow(it: Part, L: Labels) {
 
 const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', learning: 'Learning', review: 'In review', suspended: 'Suspended' }
 
-function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels }) {
-  const fold = useFoldState(null, () => levels.filter((r) => r.due_now === 0).map((r) => String(r.number)))
+function LevelList({ levels, items, L, goTo }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels; goTo?: number | null }) {
+  const fold = useFoldState(null, () => levels.filter((r) => r.due_now === 0 && r.number !== goTo).map((r) => String(r.number)))
+  // ?level=n (the palette's "Go to Level n"): that level open, its header at the top and focused
+  useEffect(() => {
+    if (goTo == null || !levels.some((r) => r.number === goTo)) return
+    if (!fold.isOpen(String(goTo))) fold.toggle(String(goTo))
+    const f = window.requestAnimationFrame(() => {
+      const head = document.querySelector<HTMLElement>(`.glist-head[data-group="${goTo}"] .glist-toggle`)
+      head?.scrollIntoView?.({ block: 'start' })
+      head?.focus({ preventScroll: true })
+    })
+    return () => window.cancelAnimationFrame(f)
+  }, [goTo]) // eslint-disable-line react-hooks/exhaustive-deps
   const groups: ListGroup<Item>[] = useMemo(() => levels.map((r) => ({
     key: String(r.number),
     label: `Level ${r.number}`,
@@ -42,7 +54,7 @@ function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number
                 onClick={() => startReview({ mode: 'due', level: r.number })}>Review {formatNumber(r.due_now)}</button>
       : <span className="muted tiny up-to-date">Up to date</span>,
     onHeaderKey: (e) => {
-      if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && r.due_now > 0) {
+      if (matches(e, 'levelReview') && r.due_now > 0) {
         startReview({ mode: 'due', level: r.number })
         return true
       }
@@ -92,7 +104,8 @@ function LevelList({ levels, items, L }: { levels: LevelRow[]; items: Map<number
   )
 }
 
-export default function LevelsPage() {
+export default function LevelsPage({ params }: { params?: URLSearchParams }) {
+  const goTo = Number(params?.get('level')) || null
   const L = useLabels()
   const [rows, setRows] = useState<LevelRow[] | null>(() => peek('/api/levels'))
   const [chars, setChars] = useState<CharacterRow[] | null>(() => peek('/api/content/characters'))
@@ -143,7 +156,7 @@ export default function LevelsPage() {
           <Disclosure title="Review a range of levels" className="scope-details">
             <ScopePicker levels={rows.map((r) => r.number)} />
           </Disclosure>
-          <LevelList levels={rows} items={items} L={L} />
+          <LevelList levels={rows} items={items} L={L} goTo={goTo} />
           <p className="legend tiny muted">
             {PROGRESS.map(([key, label]) => <span key={key} className={`st-${key}`}><span className="st-dot" aria-hidden="true" /> {label}</span>)}
             <span>Mastered: in review with an interval of at least the days set in Settings.</span>

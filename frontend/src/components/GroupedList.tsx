@@ -2,6 +2,7 @@
    progress bar and buttons), 40 px rows, instant hover, J/K or ↑/↓ to move, Enter to open, a 2 px focus
    ring. Opening or closing a group slides its rows (FoldBody); over 300 rows only the rows on screen are
    rendered (@tanstack/react-virtual), without the slide. */
+import { matches } from '../shortcuts'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { typing } from '../keyboard'
@@ -155,8 +156,8 @@ export default function GroupedList<T>({
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return
       const inside = box.current?.contains(document.activeElement)
       const k = e.key
-      const down = k === 'j' || (inside && k === 'ArrowDown')
-      const up = k === 'k' || (inside && k === 'ArrowUp')
+      const down = matches(e, 'listDown') || (inside && k === 'ArrowDown')
+      const up = matches(e, 'listUp') || (inside && k === 'ArrowUp')
       if (!down && !up) return
       const focusable = (i: number) => items[i] && items[i].type !== 'summary'
       let i = active < 0 || !inside ? (down ? -1 : items.length) : active
@@ -201,7 +202,7 @@ export default function GroupedList<T>({
       const g = it.g
       const open = fold.isOpen(g.key)
       return (
-        <div key={keyOf(it)} className="glist-head" role="row" style={style} ref={measure} data-index={i}>
+        <div key={keyOf(it)} className="glist-head" role="row" style={style} ref={measure} data-index={i} data-group={g.key}>
           <button type="button" className="glist-toggle" data-idx={i >= 0 ? i : undefined} tabIndex={i >= 0 ? tab : -1} aria-expanded={open}
                   onFocus={() => setActive(i)} onClick={() => fold.toggle(g.key)}
                   onKeyDown={(e) => { if (g.onHeaderKey?.(e)) e.preventDefault() }}>
@@ -231,7 +232,7 @@ export default function GroupedList<T>({
     return href
       ? <a key={keyOf(it)} href={`#${href(r)}`} {...common}>{renderRow(r, show)}</a>
       : <div key={keyOf(it)} {...common} onClick={() => onOpen?.(r)}
-             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen?.(r) } }}>{renderRow(r, show)}</div>
+             onKeyDown={(e) => { if (matches(e, 'listOpen') || e.key === ' ') { e.preventDefault(); onOpen?.(r) } }}>{renderRow(r, show)}</div>
   }
 
   if (!virtual && !grouped) {
