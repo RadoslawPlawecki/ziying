@@ -258,11 +258,13 @@ export interface IncorrectCard {
 
 export interface HeatDay { date: string; count: number; points: number }
 
+export interface ProgressRow { kind: 'characters' | 'words' | 'guests' | 'places' | 'objects'; total: number; new: number; learning: number; review: number; mastered: number }
 export interface ForecastDay { date: string; count: number }
 
 export interface Dashboard {
   items: { characters: number; guests: number; places: number; objects: number; words: number }
   cards_total: number
+  /** every card that can be reviewed now (reviews.due_count): the badges and the forecast's today bar show it too */
   due_now: number
   due_review: number
   overdue: number
@@ -295,6 +297,8 @@ export interface Dashboard {
   /** every character with its status; the level learned now (of the next new card, else the highest reviewed one)
    *  and the level with characters before it */
   /** mastered_days: the mastered interval, against which the mosaic shades an in-review character's `interval` */
+  /** the Progress tile: per kind, how many there are and how many learning, in review and mastered (new: the rest) */
+  progress: ProgressRow[]
   wall: { total: number; learning_now: number | null; previous: number | null; characters: (WallChar & { level: number })[]; mastered_days?: number }
   streak: { current: number; longest: number }
   mastered: { total: number; this_week: number; per_level: { level: number; mastered: number; characters: number }[] }

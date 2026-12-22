@@ -93,29 +93,28 @@ paths:
 
 - Every page header (`.edit-head`, `.page-band`, `.lib-head`, `.dash-head`): 32 px above it, 24 px to the content;
   8 px between a back link and the title, 12 px under a list's toolbar, 24 px between Dashboard tiles
-- Library toolbar: search, Filter, Display, New (its `N` cap inside), the ⋯ menu; a result count only while filtering
+- Library toolbar: search, Filter, Display, New (`N`; a dialog: Create, Create and add another), the ⋯ menu; a result
+  count only while filtering. Characters open their full page, a word's is in the ⋯ menu
 - A linked object (also a character): no mark in the list (there is a filter), "Also an object" in the peek panel,
   "Also a character: 日" (`ObjectLink.tsx`) in its dialogs, which never link or unlink; its glyph read-only while linked
-- New opens a dialog (Create, Create and add another); Characters open their full page, a word's is in the ⋯ menu
-- Dashboard tile: a title, an optional link, an optional ⋯ menu, then the content. No icon beside the title. Rows
-  have dividers between them, none under the last
-- Dashboard rows, on 12 shares: Today 5, Streak 3, Progress 4; Characters with Words 12; Next N days 6, Activity 6;
-  Hardest 6, New this week 6; This week 6, Milestones 6; Recent sessions 12. A hidden tile leaves its width to its row;
-  an empty row collapses
-- Characters | Words: one tile split 5 | 7 (hairline under Today's right edge), one page of 5 levels, each column its
-  own row spacing; a footer under both: legend (Locked while a word is locked) left, "Levels 6–10 of n" ‹ › right
-- Today's ring: reviews done, top-aligned with the figures; overdue muted under "due now". Streak: the last 7 days
-- Words as the mosaic: cells as wide as the longest word, "–" for none, no counts, no state in the magnifier. Next N
-  days: a day opens its due cards in the side panel
-- No teasers, no flicker: a tile appears once it has something real to show and then stays (thresholds look at all
-  data so far; This week shows zeros on a Monday), in `dashboard_tiles()` in `src/ziying/reviews.py`:
-  - no characters: only Get started (New character, Import), no other tile and no zeros
-  - Today, Progress, Characters with Words: 1 character. Streak, Activity, This week: the first review
-  - Next N days: a card has got a due date. Milestones: 1 reached. Recent sessions: 1 with reviews
-  - Hardest (2 misses in 30 days) and New this week (7 days) keep their own windows
+- Dashboard tile: a title, an optional right side, link or ⋯ menu, then the content; no icon. Dividers between rows
+- Rows on 12 shares: Today 6 | Progress 6 (one height); Characters | Words 12 (5 | 7, stacked under 1200 px); then
+  6 | 6: Next N days, Activity; Hardest, New this week; This week, Milestones; Recent sessions 12. Under 760 px one
+  tile per row. A hidden tile leaves its width to its row. Checked at 360, 768, 1024, 1440 and 1920 px: no overlap,
+  wrapped label, horizontal scroll or empty tile bottom; a narrow Activity shows fewer weeks (8 at least)
+- Characters | Words: 5 levels a page; footer: legend left, "Levels 6–10 of n" ‹ › right. Words: cells as wide as
+  the longest word, "–" for none, no counts. Next N days: a day opens its due cards in the side panel
+- Due: one number, `due_count()` (backend.md) for Today, the badges, a session, the forecast's today bar, Levels
+- Today: the ring, "n due now", "n new today", "Review all due" ("Review" where it does not fit), "About n min",
+  centred in its height. Progress, per kind with items (`progress_by_kind()`): label, bar, total; rows spread over
+  the height, one legend row, a segment's tooltip "Characters: 94 in review"; no headline. Activity's header, right:
+  "16-day streak" (the number 600), muted "longest 21" while longer; none going: "Longest streak n days"
+- No teasers, no flicker: a tile shows once it has something real and then stays (`dashboard_tiles()` in `reviews.py`,
+  on all data so far): no characters, only Get started; 1 character: Today, Progress, Characters with Words; the
+  first review: Activity and its streak, This week (zeros on a Monday); Next N days: a due date; Milestones: 1
+  reached; Recent sessions: 1 with reviews. Hardest (2 misses in 30 days), New this week (7 days): their own windows
 - Mosaic states, legend and Progress too: one `accent-fill` ramp (new outline, learning 24 %, in review 34–48 % by
   `masteryShare`, mastered full with `on-accent`); neighbours ΔE00 10 apart, others 15 (`contrast.test.ts`)
-- A tile's main figure: `.big-row`, a `.big-number` and its unit or state beside it, muted, on one baseline
 - List state (search, filters, grouping, sort, columns) lives in the address through `useListView()`
 
 ## Motion

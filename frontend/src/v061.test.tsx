@@ -245,6 +245,12 @@ describe('the forecast', () => {
     expect(onDay).toHaveBeenCalledWith(1, d[1].date)
   })
 
+  it('today\'s bar is the number due now, named Today', async () => {
+    const { forecastBars } = await import('./pages/Dashboard')
+    expect(forecastBars(days(7, (i) => [14, 5, 0, 0, 0, 0, 0][i]), false)[0].title).toBe('Today: 14 due')
+    expect(forecastBars(days(7, () => 3), true)[0].title).toBe('This week: 21 due')
+  })
+
   it('a range that does not fit the tile at 6 px a bar is shown per week, and says so', async () => {
     let fire: ((w: number) => void) | null = null
     vi.stubGlobal('ResizeObserver', class {
@@ -378,7 +384,7 @@ describe('the dashboard', () => {
     const { default: DashboardPage } = await import('./pages/Dashboard')
     const dash = {
       cards_total: 4, by_kind: {}, due_now: 2, new_today: 1, new_words_today: 0, overdue: 0, learning: 0, goal: { done: 1, left: 2 }, estimate_minutes: null, hardest: [], new_this_week: { total: 0, items: [] },
-      hardest_total: 0, wall: { total: 0, learning_now: null, previous: null, characters: [] },
+      hardest_total: 0, wall: { total: 0, learning_now: null, previous: null, characters: [] }, progress: [],
       streak: { current: 1, longest: 2 }, mastered: { total: 0, this_week: 0, per_level: [] }, items: { characters: 1, guests: 0, places: 0, objects: 0, words: 0 },
       heatmap: [], activity: null, forecast: [{ date: '2026-12-12', count: 2 }], levels: [1], week: { current: { reviews: 1, recall: null, median_think_ms: null, per_active_day: null, active_days: 1, mastered: 0 }, start: '2026-12-07', end: '2026-12-13' },
       words: { total: 0, learned: 0, ready: 0, locked: 0, next: [], words: [] }, tiles: ['today', 'streak', 'progress', 'characters', 'forecast', 'activity', 'week'], words_learned: 0, locked_words: 0, milestones: [], needs_attention: 0, suspended: 0,

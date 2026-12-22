@@ -853,6 +853,33 @@ def learning_now(conn: sqlite3.Connection, settings: dict[str, Any]) -> int | No
     return conn.execute(f"SELECT MAX({LEVEL_SQL}) FROM card c WHERE EXISTS (SELECT 1 FROM review_log l WHERE l.card_id = c.id)").fetchone()[0]
 
 
+PROGRESS_KINDS = (("characters", None, None), ("words", "word", "word_read"), ("guests", "guest", "guest"),
+                  ("places", "place", "place"), ("objects", "object", "object"))
+
+
+def progress_by_kind(conn: sqlite3.Connection, settings: dict[str, Any], wall: dict[str, Any]) -> list[dict[str, Any]]:
+    """The Progress tile: for characters, words, guests, places and objects, how many there are (the sidebar's
+    counts) and how many are learning, in review and mastered; `new` is the rest (new, suspended, incomplete, locked).
+    A character's state is the wall's; the others have one card each, mastered once it is in review at
+    `mastered_interval_days` or more, as every card of a mastered character is."""
+    days = float(settings["mastered_interval_days"])
+    out = []
+    for name, table, kind in PROGRESS_KINDS:
+        if table is None:
+            st = [c["status"] for c in wall["characters"]]
+            total, learning, review, mastered = len(st), st.count("learning"), st.count("review"), st.count("mastered")
+        else:
+            total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            learning, review, mastered = conn.execute(
+                "SELECT COALESCE(SUM(state IN ('learning', 'relearning')), 0), "
+                "COALESCE(SUM(state = 'review' AND COALESCE(interval_days, 0) < ?), 0), "
+                "COALESCE(SUM(state = 'review' AND COALESCE(interval_days, 0) >= ?), 0) "
+                "FROM card WHERE kind = ? AND suspended = 0", (days, days, kind)).fetchone()
+        out.append({"kind": name, "total": total, "learning": learning, "review": review, "mastered": mastered,
+                    "new": total - learning - review - mastered})
+    return out
+
+
 def character_wall(conn: sqlite3.Connection, settings: dict[str, Any]) -> dict[str, Any]:
     """Every character in level order with its status (new, learning, review, mastered; attention and suspended
     as the list has them) and the shortest interval of its active cards (how near an in-review character is to
@@ -913,6 +940,7 @@ def sidebar_counts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
 
 def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     settings = get_settings(conn)
+    wall = character_wall(conn, settings)
     now_s = iso(now)
     today = study_day_start(settings, now)
     today_s = iso(today)
@@ -990,7 +1018,8 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "forecast": forecast_days,
         "activity": activity_stats(conn, settings, now),
         "week": week_stats(conn, settings, now),
-        "wall": character_wall(conn, settings),
+        "wall": wall,
+        "progress": progress_by_kind(conn, settings, wall),
         "tiles": dashboard_tiles(conn, settings, now),
         "by_kind": by_kind,
         "levels": levels,

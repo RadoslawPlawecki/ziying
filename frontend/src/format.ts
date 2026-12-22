@@ -34,7 +34,7 @@ export function formatDayRange(a: DateLike, b: DateLike): string {
 export const formatMonth = (d: DateLike) => fmt({ month: 'long' }).format(day(d))
 /** 6 */
 export const formatDayOfMonth = (d: DateLike) => fmt({ day: 'numeric' }).format(day(d))
-/** Sunday; Sun (short); S (narrow, the Streak tile's week) */
+/** Sunday; Sun (short); S (narrow) */
 export const formatWeekday = (d: DateLike, style: 'long' | 'short' | 'narrow' = 'long') => fmt({ weekday: style }).format(day(d))
 /** 14:05 */
 export const formatTime = (d: DateLike) => fmt({ hour: '2-digit', minute: '2-digit', hour12: false }).format(toDate(d))

@@ -675,6 +675,9 @@ async function round3(browser) {
 
   for (const fold of [false, true]) {
     if (fold) { await page.keyboard.press('['); await pause(500) }
+    // the tile in the middle of the window: at its top edge the tooltip flips below the bar, as it should
+    await page.evaluate(() => document.querySelector('.t-forecast').scrollIntoView({ block: 'center' }))
+    await pause(100)
     await page.locator('.t-forecast .fc-hit').first().hover()
     await pause(150)
     const r = await page.evaluate(() => {
@@ -1444,11 +1447,10 @@ async function round9(browser) {
       const q = document.querySelector('.mosaic .mq')
       const firstCells = [...document.querySelectorAll('.mosaic-cells')].map((c) => Math.round(c.getBoundingClientRect().left))
       const words = document.querySelector('.wall-words').getBoundingClientRect()
-      const today = document.querySelector('.t-today').getBoundingClientRect()
       const foot = document.querySelector('.t-wall > .wall-foot'), footBox = foot.getBoundingClientRect()
       const chars = document.querySelector('.wall-chars').getBoundingClientRect()
       const pagerBox = foot.querySelector('.mosaic-pager')?.getBoundingClientRect()
-      return { split: !!document.querySelector('.wall-split, .wall-level-label'), hairline: Math.round(words.left - today.right),
+      return { split: !!document.querySelector('.wall-split, .wall-level-label'), hairline: Math.round(chars.width - (chars.width + words.width) * 5 / 12), // the 5 | 7 split
         foot: [Math.round(footBox.top - Math.max(words.bottom, chars.bottom)), Math.round(footBox.left - chars.left), Math.round(footBox.right - words.right),
           !!foot.querySelector('.wall-legend'), pagerBox ? Math.round(footBox.right - pagerBox.right) : 0, !document.querySelector('.wall-chars .mosaic-pager, .wall-chars .wall-legend')],
         gaps: [Math.round(words.left - body.right), Math.round(document.querySelector('.word-rows').getBoundingClientRect().left - words.left)],
@@ -1475,7 +1477,7 @@ async function round9(browser) {
     await page.mouse.move(900, 20)
     await pause(200)
     const gone = await page.evaluate(() => !document.querySelector('.mq-mag'))
-    step('the Characters tile: the hairline under the Today tile\'s right edge (5 | 7), the divider 24 px from both columns, 32 px cells with the hanzi (18 px, 700), no "n/m" counts, at most 5 levels, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box; the legend and the page of levels in one footer under both columns (16 px under the taller one), the legend left, the pager right',
+    step('the Characters tile: split 5 | 7, the divider 24 px from both columns, 32 px cells with the hanzi (18 px, 700), no "n/m" counts, at most 5 levels, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box; the legend and the page of levels in one footer under both columns (16 px under the taller one), the legend left, the pager right',
       !tile.split && Math.abs(tile.hairline) <= 1 && tile.foot[0] === 16 && Math.abs(tile.foot[1]) <= 1 && Math.abs(tile.foot[2]) <= 1 && tile.foot[3] && Math.abs(tile.foot[4]) <= 1 && tile.foot[5] && tile.gaps[0] === 24 && Math.abs(tile.gaps[1] - 24) <= 1 && tile.cell.join() === '32,32,18px,700' && tile.counts === 0 &&
       tile.levels > 0 && tile.levels <= 5 && tile.aligned && !tile.nowText && /^Level \d+, in progress$/.test(tile.current ?? '') &&
       tile.numColour[0] !== tile.numColour[1] && tile.firstFromPadding <= 100 && tile.band !== 'rgba(0, 0, 0, 0)' &&
@@ -1488,32 +1490,67 @@ async function round9(browser) {
       mag && mag.w === 48 && mag.h === 48 && mag.hanzi && mag.font === '700' && mag.label && moved === 0 && gone,
       `${JSON.stringify(mag)}; moved ${moved} of ${before.length}; gone ${gone}`)
 
-    // Today, Streak and Progress: one row, 5 | 3 | 4 of the content widths, one top and one height
-    const row1 = await page.evaluate(() => ['.t-today', '.t-streak', '.t-progress'].map((q) => {
-      const t = document.querySelector(q), r = t.getBoundingClientRect(), cs = getComputedStyle(t)
-      return [Math.round(r.top), Math.round(r.height), r.width - 2 * parseFloat(cs.paddingLeft) - 2 * parseFloat(cs.borderLeftWidth)]
-    }))
-    const unit = row1.reduce((a, r) => a + r[2], 0) / 12
-    step('Today, Streak and Progress in one row: one top, one height, their content 5 | 3 | 4 of the row',
-      new Set(row1.map((r) => r[0])).size === 1 && new Set(row1.map((r) => r[1])).size === 1 && row1.every((r, i) => Math.abs(r[2] - [5, 3, 4][i] * unit) <= 1),
-      JSON.stringify(row1.map((r) => [r[0], r[1], Math.round(r[2])])))
-    // Today: the ring top-aligned with the figures, the reviews done in it, overdue muted under due now; Streak: the last
-    // 7 days; Progress: the legend in one row from the left, 16 px apart
-    const r1 = await page.evaluate(() => {
-      const box = (q) => document.querySelector(q)?.getBoundingClientRect()
-      const items = [...document.querySelectorAll('.state-counts > span')].map((x) => x.getBoundingClientRect())
-      const prog = document.querySelector('.t-progress'), pb = prog.getBoundingClientRect(), pad = parseFloat(getComputedStyle(prog).paddingLeft) + 1
-      return { ring: Math.round(box('.today-body .progress-ring').top - box('.today-figures').top), inside: document.querySelector('.progress-ring-inside').textContent,
-        warn: !!document.querySelector('.t-today .warn-text'), line: document.querySelector('.today-line')?.textContent ?? null,
-        overdue: document.querySelector('.today-overdue') ? [document.querySelector('.today-overdue').closest('.today-figures > div') === document.querySelector('.today-figures > div'), getComputedStyle(document.querySelector('.today-overdue')).color === getComputedStyle(document.querySelector('.today-figures .muted')).color] : null,
-        week: [...document.querySelectorAll('.streak-week li')].map((li) => [li.classList.contains('on'), li.classList.contains('today'), li.querySelector('.streak-wd').textContent]),
-        legend: [Math.round(items[0].left - pb.left - pad), new Set(items.map((x) => Math.round(x.top))).size, items.slice(1).map((x, i) => Math.round(x.left - items[i].right)),
-          items.length === 4 && Math.round(items[0].left) === Math.round(items[2].left) && Math.round(items[1].left) === Math.round(items[3].left)] }
+    // Today and Progress: one row, 6 | 6, one height (within 1 px) at 1440 and 1280 px; no Streak tile. Progress: a row per
+    // kind with items, its total the sidebar's count, its segments as wide as the counts; rows spread over the height
+    const sidebarCounts = await get('/api/sidebar')
+    const row1 = {}
+    for (const w of [1280, 1440]) {
+      await page.setViewportSize({ width: w, height: 900 })
+      await page.waitForTimeout(150)
+      row1[w] = await page.evaluate(() => {
+        const box = (t) => { const r = t.getBoundingClientRect(), cs = getComputedStyle(t); return [r.top, r.height, r.width - 2 * parseFloat(cs.paddingLeft) - 2 * parseFloat(cs.borderLeftWidth)] }
+        const [today, prog] = ['.t-today', '.t-progress'].map((q) => box(document.querySelector(q)))
+        const rows = [...document.querySelectorAll('.t-progress .progress-row')].map((r) => {
+          const bar = r.querySelector('.state-bar'), bw = bar.getBoundingClientRect().width
+          return { label: r.querySelector('.progress-label').textContent, total: +r.querySelector('.progress-total').textContent.replace(/\D/g, ''),
+            top: r.querySelector('.state-bar').getBoundingClientRect().top,
+            segs: [...bar.children].map((x) => [x.className, x.getBoundingClientRect().width / bw]) }
+        })
+        const gaps = rows.slice(1).map((r, i) => Math.round(r.top - rows[i].top))
+        const legend = [...document.querySelectorAll('.t-progress .state-counts > span')].map((x) => Math.round(x.getBoundingClientRect().top))
+        // Today: ring and figures centred in the body, the body in the tile's height below its head
+        const body = document.querySelector('.today-body').getBoundingClientRect(), ring = document.querySelector('.today-body .progress-ring').getBoundingClientRect()
+        const main = document.querySelector('.today-main').getBoundingClientRect()
+        const mid = (r) => r.top + r.height / 2
+        return { tops: Math.round(today[0] - prog[0]), heights: today[1] - prog[1], widths: Math.round(today[2] - prog[2]), streakTile: !!document.querySelector('.t-streak'),
+          rows, gaps, legendRows: new Set(legend).size, centred: [Math.round(mid(ring) - mid(body)), Math.round(mid(main) - mid(body))] }
+      })
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const kindsOk = (r) => {
+      const byLabel = { Characters: 'characters', Words: 'words', Guests: 'guests', Places: 'places', Objects: 'objects' }
+      const expected = Object.entries(byLabel).filter(([, k]) => sidebarCounts[k] > 0).map(([l]) => l)
+      return JSON.stringify(r.rows.map((x) => x.label)) === JSON.stringify(expected) && r.rows.every((x) => x.total === sidebarCounts[byLabel[x.label]])
+    }
+    step('Today 6 | Progress 6 at 1280 and 1440 px: one top, one height (within 1 px), the same width; no Streak tile; Today\'s ring and figures centred; Progress: a row per kind with items, totals as the sidebar\'s, rows evenly spread, the legend in one row',
+      Object.values(row1).every((r) => r.tops === 0 && Math.abs(r.heights) <= 1 && Math.abs(r.widths) <= 1 && !r.streakTile && kindsOk(r) &&
+        r.gaps.every((g) => Math.abs(g - r.gaps[0]) <= 1) && r.legendRows === 1 && r.centred.every((c) => Math.abs(c) <= 1)),
+      JSON.stringify(Object.fromEntries(Object.entries(row1).map(([w, r]) => [w, { ...r, rows: r.rows.map((x) => [x.label, x.total, x.segs.map(([c, f]) => `${c} ${f.toFixed(3)}`).join(' ')]) }]))))
+    // the segments match the counts of the dashboard's progress
+    const progress = (await get('/api/dashboard')).progress.filter((p) => p.total > 0)
+    const segsOk = row1[1440].rows.every((x, i) => {
+      const p = progress[i], want = ['learning', 'review', 'mastered'].filter((st) => p[st] > 0).map((st) => [`w-${st}`, p[st] / p.total])
+      return x.segs.length === want.length && x.segs.every(([c, f], j) => c === want[j][0] && Math.abs(f - want[j][1]) < 0.02)
     })
-    step('Today: the ring\'s top on the figures\' top, "n done" in it, no warning colour, no "reviews done" line, overdue (if any) muted under due now; Streak: 7 days, today last; Progress: the legend from the left, one row 16 px apart or two left-aligned columns',
-      r1.ring === 0 && /^\d+done$/.test(r1.inside) && !r1.warn && !/done|No reviews/.test(r1.line ?? '') && (!r1.overdue || (r1.overdue[0] && r1.overdue[1])) &&
-      r1.week.length === 7 && r1.week.every((d, i) => d[1] === (i === 6) && d[2].length === 1) &&
-      Math.abs(r1.legend[0]) <= 1 && ((r1.legend[1] === 1 && r1.legend[2].every((g) => g === 16)) || (r1.legend[1] === 2 && r1.legend[3] && r1.legend[2][0] === 16)), JSON.stringify(r1))
+    await page.hover('.t-progress .state-bar > span').catch(() => {})
+    const progTip = await page.locator('#progress-tip').textContent({ timeout: 2000 }).catch(() => null)
+    step('Progress: every segment as wide as its share of the kind, a tooltip on hover ("Characters: n in review")',
+      segsOk && (progress.every((p) => p.learning + p.review + p.mastered === 0) || /^[A-Z][a-z]+: \d+ (learning|in review|mastered)$/.test(progTip ?? '')),
+      JSON.stringify({ segsOk, progTip }))
+    await page.mouse.move(0, 0)
+    // Today: the reviews done in the ring, one due number (no overdue or later today text on the page), "Review all
+    // due" on one line; the streak in Activity's header; Progress: no headline
+    const r1 = await page.evaluate(() => ({
+      inside: document.querySelector('.progress-ring-inside').textContent,
+      warn: !!document.querySelector('.t-today .warn-text'), line: document.querySelector('.today-line')?.textContent ?? null,
+      words: /overdue|later today/i.test(document.querySelector('.page.dash').innerText),
+      headline: !!document.querySelector('.t-progress .big-number'),
+      button: [document.querySelector('.review-all').innerText.replace(/\s+/g, ' ').trim(), Math.round(document.querySelector('.review-all').getBoundingClientRect().height - parseFloat(getComputedStyle(document.querySelector('.review-all')).paddingTop) * 2), Math.round(document.querySelector('.review-all-long').getBoundingClientRect().height)],
+      streak: document.querySelector('.t-activity .tile-head .streak-line')?.textContent ?? null,
+    }))
+    step('Today: "n done" in the ring, no warning colour, no "reviews done" line, no "overdue" or "later today" on the page; "Review all due" with its Enter cap on one line; Activity\'s header: "n-day streak"; Progress: no headline',
+      /^\d+done$/.test(r1.inside) && !r1.warn && !/done|No reviews/.test(r1.line ?? '') && !r1.words && !r1.headline &&
+      r1.button[0] === 'Review all due Enter' && r1.button[1] <= r1.button[2] + 4 && /^\d+-day streak(longest \d+)?$/.test(r1.streak ?? ''), JSON.stringify(r1))
 
     // Words: by the levels of the mosaic's page, each column with its own even row spacing; cells of one width;
     // a word and a missing character open the panel; no word is cut off
@@ -1548,13 +1585,6 @@ async function round9(browser) {
       await page.waitForSelector('aside.peek .peek-card')
       await page.keyboard.press('Escape')
     }
-    const prog = await page.evaluate(() => {
-      const bar = document.querySelector('.state-bar'), w = bar.getBoundingClientRect().width
-      return { label: bar.getAttribute('aria-label'), seg: [...bar.children].map((s) => [s.className, s.getBoundingClientRect().width / w]), counts: [...document.querySelectorAll('.state-counts b')].map((b) => Number(b.textContent)) }
-    })
-    const all = Number(prog.label.split(' ')[0])
-    const shares = Object.fromEntries(prog.seg)
-    step('the Progress bar: each segment as wide as its share of the characters; the counts under it New, Learning, In review, Mastered, as the legend', ['w-learning', 'w-review', 'w-mastered'].every((c, i) => Math.abs((shares[c] ?? 0) - prog.counts[i + 1] / all) < 0.01) && prog.counts.length === 4, JSON.stringify(prog))
 
     // the peek panel: the level chip, Edit and Close 32 px; the buttons' bottom on the stroke box's bottom
     await go(page, '#/library/characters?group=none')

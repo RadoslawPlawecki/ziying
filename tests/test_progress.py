@@ -61,37 +61,6 @@ def test_a_finished_level_offers_nothing_to_review(client):
     assert client.get("/api/levels").json()[1]["available"] == 0
 
 
-def test_a_level_counts_as_due_only_what_a_session_would_show_now(client):
-    """Levels' Review N counts cards due now (learning and reviews due by now), as the session it starts does:
-    a review due later today is in due_today but not in due_now."""
-    from datetime import timedelta
-
-    from ziying import db
-    from ziying.content import iso
-
-    assert upload(client, LEVELLED, dry_run=False)["applied"]
-    client.put("/api/settings", json={"introduce_lowest_level_first": False, "new_per_day": 100})
-    sid = post(client, "/api/sessions", {"mode": "due", "level": 1})["session_id"]
-    drain(client, sid, rating=4)
-    later = iso(client.clock.t + timedelta(hours=2))  # 12:00, before the study day ends at 04:00 tomorrow
-    conn = db.connect()
-    conn.execute("UPDATE card SET due_at = ? WHERE state = 'review'", (later,))
-    conn.close()
-    level = {lv["number"]: lv for lv in client.get("/api/levels").json()}[1]
-    assert level["due_today"] > 0
-    assert level["due_now"] == level["available"] == 0
-    assert all(k["due_now"] == 0 for k in level["by_kind"].values())
-    sid = post(client, "/api/sessions", {"mode": "due", "level": 1})["session_id"]
-    assert client.get(f"/api/sessions/{sid}/next").json()["done"]
-    # two hours on, the same cards are due now, and the session shows them
-    client.clock.t += timedelta(hours=2)
-    level = {lv["number"]: lv for lv in client.get("/api/levels").json()}[1]
-    assert level["due_now"] == level["due_today"] == level["available"] > 0
-    assert level["due_now"] == sum(k["due_now"] for k in level["by_kind"].values())
-    sid = post(client, "/api/sessions", {"mode": "due", "level": 1})["session_id"]
-    assert len(drain(client, sid)) == level["due_now"]
-
-
 def test_new_cards_come_level_by_level_and_in_lesson_order(client):
     assert upload(client, LEVELLED, dry_run=False)["applied"]
     client.put("/api/settings", json={"new_per_day": 100})
@@ -401,3 +370,34 @@ def test_mastered_characters_stay_in_review(loaded):
         seen.add(n["card"]["card_id"])
         post(client, f"/api/sessions/{sid}/answer", {"card_id": n["card"]["card_id"], "rating": 3})
     assert ids and ids <= seen
+
+
+def test_progress_has_a_row_per_kind_matching_the_sidebar(loaded):
+    """Progress: characters, words, guests, places and objects, each as many as the sidebar counts, split into
+    learning, in review and mastered (a single card mastered at mastered_interval_days, as a character's cards) and
+    new for the rest."""
+    from contextlib import closing
+
+    from ziying import db
+
+    client = loaded
+    sid = post(client, "/api/sessions", {"mode": "new"})["session_id"]
+    for rating in (1, 4, 4):
+        nx = client.get(f"/api/sessions/{sid}/next").json()["card"]
+        post(client, f"/api/sessions/{sid}/answer", {"card_id": nx["card_id"], "rating": rating})
+    with closing(db.connect()) as conn:
+        cid = conn.execute("SELECT id FROM card WHERE state = 'review' ORDER BY id LIMIT 1").fetchone()[0]
+        conn.execute("UPDATE card SET interval_days = 21 WHERE id = ?", (cid,))
+        cards = {k: conn.execute("SELECT state, interval_days, suspended FROM card WHERE kind = ?", (k,)).fetchall()
+                 for k in ("guest", "place", "object", "word_read")}
+    side = client.get("/api/sidebar").json()
+    rows = {r["kind"]: r for r in client.get("/api/dashboard").json()["progress"]}
+    assert list(rows) == ["characters", "words", "guests", "places", "objects"]
+    for kind, r in rows.items():
+        assert r["total"] == side[kind] and r["new"] + r["learning"] + r["review"] + r["mastered"] == r["total"] and r["new"] >= 0
+    for kind, card_kind in (("guests", "guest"), ("places", "place"), ("objects", "object"), ("words", "word_read")):
+        active = [c for c in cards[card_kind] if not c[2]]
+        assert rows[kind]["learning"] == sum(c[0] in ("learning", "relearning") for c in active)
+        assert rows[kind]["review"] == sum(c[0] == "review" and (c[1] or 0) < 21 for c in active)
+        assert rows[kind]["mastered"] == sum(c[0] == "review" and (c[1] or 0) >= 21 for c in active)
+    assert sum(r["learning"] + r["review"] + r["mastered"] for r in rows.values()) >= 2

@@ -29,6 +29,13 @@ function dashboard(over: Partial<Dashboard> = {}): Dashboard {
     new_this_week: { total: 14, items: Array.from({ length: 12 }, (_, i) => wallChar(10 + i, String.fromCharCode(0x4e00 + i), 1, 'learning')) },
     wall: { total: 5, learning_now: 2, previous: 1, characters: [wallChar(1, '一', 1, 'mastered'), wallChar(2, '二', 1, 'learning'),
       wallChar(3, '三', 2, 'review'), wallChar(4, '四', 2, 'new'), wallChar(5, '五', 3, 'new')] },
+    progress: [
+      { kind: 'characters', total: 5, new: 2, learning: 1, review: 1, mastered: 1 },
+      { kind: 'words', total: 4, new: 3, learning: 0, review: 1, mastered: 0 },
+      { kind: 'guests', total: 1, new: 0, learning: 0, review: 0, mastered: 1 },
+      { kind: 'places', total: 0, new: 0, learning: 0, review: 0, mastered: 0 },
+      { kind: 'objects', total: 1, new: 1, learning: 0, review: 0, mastered: 0 },
+    ],
     words: { total: 4, learned: 1, ready: 1, locked: 2, next: [
       { id: 21, text: '上海', meaning: 'Shanghai', missing: [{ hanzi: '上', id: null, keyword: null }] },
       { id: 22, text: '四五', meaning: 'four or five', missing: [{ hanzi: '四', id: 4, keyword: 'kw4' }, { hanzi: '五', id: 5, keyword: 'kw5' }] },
@@ -83,11 +90,11 @@ beforeEach(() => { window.localStorage.clear(); window.history.replaceState(null
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('the dashboard, round 3', () => {
-  it('rows in order: Today with Streak and Progress, Characters with Words, forecast and activity, hardest and new, week and milestones, sessions', async () => {
+  it('rows in order: Today with Progress, Characters with Words, forecast and activity, hardest and new, week and milestones, sessions', async () => {
     await showDashboard()
     const titles = [...document.querySelectorAll('.dash-row')].map((r) => [...r.querySelectorAll('.tile-title')].map((t) => t.textContent))
     expect(titles).toEqual([
-      ['Today', 'Streak', 'Progress'], ['Characters', 'Words'], ['Next 7 days', 'Activity'],
+      ['Today', 'Progress'], ['Characters', 'Words'], ['Next 7 days', 'Activity'],
       ['Hardest characters', 'New this week'], ['This week, 30 November – 6 December', 'Milestones'], ['Recent sessions'],
     ])
     expect(screen.queryByText(/current level/i)).toBeNull()
@@ -95,49 +102,40 @@ describe('the dashboard, round 3', () => {
     expect(tile('Recall, 30 days')).toBeNull()
   })
 
-  it('Progress: the number in review, a bar whose segments match the counts, labelled counts, the bar named for screen readers', async () => {
+  it('Progress: a row per kind with items (label, bar, total), segments as wide as the counts, one legend, a tooltip per segment', async () => {
     await showDashboard()
     const p = tile('Progress')!
-    expect(p.textContent).toBe('Progress1 in reviewNew 2Learning 1In review 1Mastered 1')
-    expect([...p.querySelectorAll<HTMLElement>('.state-bar > span')].map((x) => [x.className, x.style.width])).toEqual([['w-learning', '20%'], ['w-review', '20%'], ['w-mastered', '20%']])
-    expect(within(p).getByRole('img').getAttribute('aria-label')).toBe('5 characters: 1 learning, 1 in review, 1 mastered, 2 new')
-    cleanup()
-    const { ProgressBar } = await import('./pages/Dashboard')
-    const of = (n: number, st: Parameters<typeof wallChar>[3]) => Array.from({ length: n }, (_, i) => wallChar(i, '一', 1, st))
-    render(<ProgressBar characters={[...of(9, 'learning'), ...of(64, 'review')]} />)
-    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('73 characters: 9 learning, 64 in review, 0 mastered, 0 new')
-    const widths = [...document.querySelectorAll<HTMLElement>('.state-bar > span')].map((x) => parseFloat(x.style.width))
-    expect(widths.map((w) => Math.round((w * 73) / 100))).toEqual([9, 64]) // nothing mastered: no segment
-    cleanup()
-    render(<ProgressBar characters={[...of(1, 'new'), ...of(2, 'suspended')]} />)
-    expect(screen.getByRole('img').getAttribute('aria-label')).toBe('3 characters: 0 learning, 0 in review, 0 mastered, 1 new, 2 suspended')
+    expect(p.querySelector('.big-number')).toBeNull()
+    const rows = [...p.querySelectorAll('.progress-row')]
+    // places has none: no row
+    expect(rows.map((r) => [r.querySelector('.progress-label')!.textContent, r.querySelector('.progress-total')!.textContent]))
+      .toEqual([['Characters', '5'], ['Words', '4'], ['Guests', '1'], ['Objects', '1']])
+    const segs = (i: number) => [...rows[i].querySelectorAll<HTMLElement>('.state-bar > span')].map((x) => [x.className, x.style.width])
+    expect(segs(0)).toEqual([['w-learning', '20%'], ['w-review', '20%'], ['w-mastered', '20%']])
+    expect(segs(1)).toEqual([['w-review', '25%']])
+    expect(within(rows[0] as HTMLElement).getByRole('img').getAttribute('aria-label')).toBe('Characters: 1 learning, 1 in review, 1 mastered, 2 new')
+    expect(p.querySelector('.state-counts')!.textContent).toBe('NewLearningIn reviewMastered')
+    fireEvent.mouseEnter(rows[0].querySelector('.w-review')!)
+    await waitFor(() => expect(document.getElementById('progress-tip')?.textContent).toBe('Characters: 1 in review'))
+    fireEvent.mouseLeave(rows[0].querySelector('.w-review')!)
+    await waitFor(() => expect(document.getElementById('progress-tip')).toBeNull())
   })
 
-  it('Streak: the longest one only while it is longer than the current one', async () => {
-    const text = async (current: number, longest: number) => {
+  it('no Streak tile: the streak at the right of the Activity header, "longest n" only while longer; Today 6, Progress 6', async () => {
+    const line = async (current: number, longest: number) => {
       cleanup()
       await showDashboard(dashboard({ streak: { current, longest } }))
-      return tile('Streak')!.querySelector('.streak-row')!.textContent
+      const head = tile('Activity')!.querySelector('.tile-head')!
+      return head.querySelector('.streak-line')?.textContent ?? null
     }
-    expect(await text(11, 11)).toBe('11 days')
-    expect([...tile('Streak')!.querySelectorAll('.big-row > *')].map((x) => [x.className, x.textContent])).toEqual([['big-number', '11'], ['muted', 'days']])
-    expect(await text(1, 1)).toBe('1 day')
-    expect(await text(3, 11)).toBe('3 daysLongest 11 days')
-    expect(await text(0, 11)).toBe('0 daysLongest 11 days')
-    expect(await text(0, 0)).toBe('0 days')
-  })
-
-  it('Streak: the last 7 days under it, today last and ringed, a day with reviews filled, the weekday initial under each', async () => {
-    const days = ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14']
-    await showDashboard(dashboard({ heatmap: days.map((date, i) => ({ date, count: i % 3 === 0 ? 0 : i, points: i })) }))
-    const week = tile('Streak')!.querySelector('.streak-week')!
-    const items = [...week.querySelectorAll('li')]
-    expect(items.map((d) => d.querySelector('.streak-wd')!.textContent).join('')).toBe('TWTFSSM') // 8 to 14 December
-    expect(items.map((d) => d.classList.contains('on'))).toEqual([true, true, false, true, true, false, true])
-    expect(items.map((d) => d.classList.contains('today'))).toEqual([false, false, false, false, false, false, true])
-    expect(items[2].getAttribute('aria-label')).toBe('Thursday: no reviews')
-    expect(items[6].getAttribute('aria-label')).toBe('Today: 7 reviews')
-    expect(week.getAttribute('aria-label')).toBe('The last 7 days')
+    expect(await line(16, 21)).toBe('16-day streaklongest 21')
+    expect(tile('Streak')).toBeNull()
+    expect(tile('Activity')!.querySelector('.streak-line b')!.textContent).toBe('16')
+    expect([tile('Today')!, tile('Progress')!].map((t) => t.style.getPropertyValue('--span'))).toEqual(['6', '6'])
+    expect(await line(11, 11)).toBe('11-day streak')
+    expect(await line(1, 1)).toBe('1-day streak')
+    expect(await line(0, 11)).toBe('Longest streak 11 days')
+    expect(await line(0, 0)).toBeNull()
   })
 
   it('no change chips; this week', async () => {
@@ -152,19 +150,25 @@ describe('the dashboard, round 3', () => {
     expect(document.body.textContent).not.toContain('·')
   })
 
-  it('Today: the ring holds the reviews done, the line about N min (none without an estimate); overdue muted under due now', async () => {
+  it('Today: the ring holds the reviews done, the line about N min (none without an estimate); one due number, no overdue or later today', async () => {
     await showDashboard()
     expect(document.querySelector('.progress-ring-inside')?.textContent).toBe('4done')
     expect(document.querySelector('.today-line')?.textContent).toBe('About 3 min')
     expect(document.body.textContent).not.toMatch(/reviews done|No reviews yet today/)
-    expect(document.querySelector('.today-overdue')).toBeNull() // none overdue
     cleanup()
     await showDashboard(dashboard({ estimate_minutes: null, overdue: 2 }))
     expect(document.querySelector('.today-line')).toBeNull()
-    const overdue = document.querySelector('.today-figures > div:first-child .today-overdue')!
-    expect(overdue.textContent).toBe('2 overdue')
-    expect(overdue.className).toBe('muted tiny today-overdue')
     expect(document.querySelector('.warn-text')).toBeNull()
+    expect(document.querySelector('.today-figures > div:first-child')!.textContent).toBe('3due now') // one number, nothing under it
+    expect(tile('Today')!.querySelector('.today-body')!.textContent).not.toMatch(/overdue|later today/)
+  })
+
+  it('Today: the button says Review all due, with a short label for narrow tiles and the Enter cap', async () => {
+    await showDashboard()
+    const b = document.querySelector('.review-all')!
+    expect(b.getAttribute('aria-label')).toBe('Review all due')
+    expect([...b.children].map((c) => [c.className || c.tagName, c.textContent])).toEqual([
+      ['review-all-label review-all-long', 'Review all due'], ['review-all-label review-all-short is-off', 'Review'], ['KBD', 'Enter']])
   })
 
   it('the mosaic: one line of squares per level, the state as a class; hover and focus show the character; click opens the peek; arrows move', async () => {
@@ -433,9 +437,8 @@ describe('the dashboard, feedback of 16 December', () => {
     expect(document.querySelector('.mq-mag-tile')).toBeNull()
   })
 
-  it('Streak is only as tall as its content; Recent sessions has fixed number columns', async () => {
+  it('Recent sessions has fixed number columns', async () => {
     await showDashboard()
-    expect(tile('Streak')!.classList.contains('t-streak')).toBe(true)
     const t = tile('Recent sessions')!.querySelector('table')!
     expect(t.classList.contains('data-table')).toBe(false)
     expect([...t.querySelectorAll('col')].map((c) => c.className)).toEqual(['sc-date', 'sc-time', 'sc-num', 'sc-num', 'sc-num', ''])

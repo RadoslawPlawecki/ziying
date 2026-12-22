@@ -1,7 +1,7 @@
 import Select from '../components/Select'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type SessionRow, type SessionScope, type WallChar, type WordStatus } from '../api'
+import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type ProgressRow, type SessionRow, type SessionScope, type WallChar, type WordStatus } from '../api'
 import { navigate } from '../App'
 import { PageSkeleton } from '../components/Skeleton'
 import Icon from '../components/Icon'
@@ -82,6 +82,9 @@ export function ScopePicker({ levels, initialLevel }: { levels: number[]; initia
 /** Activity of the last 16 weeks: columns are weeks (Monday on top), shaded by the points earned that day.
  *  Hover, focus or click a day to read its reviews. */
 export const HEAT_WEEKS = 16
+/** A narrow tile shows fewer weeks, never fewer than this; a week's column is a 15 px cell and its 3 px gap. */
+export const HEAT_WEEKS_MIN = 8
+const HEAT_COL = 18
 const WEEKDAY_LABELS = ['Mon', '', 'Wed', '', 'Fri', '', ''] // Monday first; every other row is labelled
 
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -140,7 +143,8 @@ function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number |
 
 interface Bar { key: string; date: string; count: number; title: string }
 
-/** Bars of one day each, or of one week each (the first day of the week names it). */
+/** Bars of one day each, or of one week each (the first day of the week names it). Today's bar is the cards due
+ *  now, the number Today and the badges show. */
 export function forecastBars(days: ForecastDay[], weekly: boolean): Bar[] {
   if (!weekly) {
     return days.map((d, i) => ({ key: d.date, date: d.date, count: d.count,
@@ -178,23 +182,33 @@ export function monthTicks(dates: string[], every: number): (string | null)[] {
 
 export function Heatmap({ days }: { days: HeatDay[] }) {
   const [picked, setPicked] = useState<HeatDay | null>(null)
+  const [wrap, width] = useWidth<HTMLDivElement>()
+  const [weeks, setWeeks] = useState(HEAT_WEEKS)
+  // as many of the last HEAT_WEEKS weeks as the tile has room for (at least HEAT_WEEKS_MIN): what is not a week's
+  // column (the weekday names, the room for a month name) stays the same, so it is measured once
+  useLayoutEffect(() => {
+    const frame = wrap.current?.querySelector<HTMLElement>('.heatmap-frame')
+    if (!frame || width == null) return
+    const fixed = frame.getBoundingClientRect().width - weeks * HEAT_COL
+    setWeeks(Math.max(HEAT_WEEKS_MIN, Math.min(HEAT_WEEKS, Math.floor((width - fixed) / HEAT_COL))))
+  }, [width]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!days.length) return null
   const max = Math.max(1, ...days.map((d) => d.points))
   const level = (n: number) => (n === 0 ? 0 : Math.min(4, Math.ceil((n / max) * 4)))
-  const grid = heatGrid(days)
+  const grid = heatGrid(days, weeks)
   const describe = (d: HeatDay) => `${formatWeekday(d.date)} ${formatDate(d.date)}: ${plural(d.count, 'review')}`
   const shown = picked ?? days[days.length - 1]
   const total = days.reduce((s, d) => s + d.count, 0)
   return (
-    <div className="heatmap-wrap">
-      <div className="heatmap-frame">
+    <div ref={wrap} className="heatmap-wrap">
+      <div className="heatmap-frame" style={{ '--weeks': weeks } as CSSProperties}>
         <div className="heat-months" aria-hidden="true">
           {grid.months.map((m, i) => <span key={i} className="heat-month">{m ?? ''}</span>)}
         </div>
         <div className="heat-days" aria-hidden="true">
           {WEEKDAY_LABELS.map((w, i) => <span key={i} className="heat-day">{w}</span>)}
         </div>
-        <div className="heatmap" role="group" aria-label={`Reviews per day for the last ${HEAT_WEEKS} weeks, ${formatNumber(total)} in total`}
+        <div className="heatmap" role="group" aria-label={`Reviews per day for the last ${weeks} weeks, ${formatNumber(total)} in total`}
              onMouseLeave={() => setPicked(null)}>
           {grid.weeks.map((w) => (
             <div key={w.start} className="heat-col">
@@ -294,7 +308,7 @@ function DayPanel({ offset, date, onClose, onOpen }: { offset: number; date: str
       {!cards && !err && <div className="peek-skeleton" aria-hidden="true"><span /><span /><span /></div>}
       {cards && (
         <section className="peek-section" aria-label="Cards">
-          <h3>{plural(cards.length, 'card')}{offset === 0 ? ', overdue ones included' : ''}</h3>
+          <h3>{plural(cards.length, 'card')}</h3>
           {cards.length === 0 ? <p className="muted tiny">No cards due.</p> : (
             <ul className="plain-list peek-rows" style={hanziColumn(cards.map((c) => c.item_key))}>
               {cards.map((c) => {
@@ -332,12 +346,12 @@ function TileHead({ title, link, menu, extra }: { title: string; link?: { href: 
   )
 }
 
-/** A dashboard tile: a header row (title, an optional quiet link or ⋯ menu), then its content. `span` is its
- *  share of a row of 12; a row shares out the width of tiles it does not show. */
-function Tile({ title, link, menu, className, children, pattern, span }: {
-  title: string; link?: { href: string; label: string }; menu?: ReactNode; className?: string; children: ReactNode; pattern?: boolean; span?: number
+/** A dashboard tile: a header row (title, something on its right, an optional quiet link or ⋯ menu), then its
+ *  content. `span` is its share of a row of 12; a row shares out the width of tiles it does not show. */
+function Tile({ title, link, menu, extra, className, children, pattern, span }: {
+  title: string; link?: { href: string; label: string }; menu?: ReactNode; extra?: ReactNode; className?: string; children: ReactNode; pattern?: boolean; span?: number
 }) {
-  const head = <TileHead title={title} link={link} menu={menu} />
+  const head = <TileHead title={title} link={link} menu={menu} extra={extra} />
   const style = span ? ({ '--span': span } as CSSProperties) : undefined
   return pattern
     ? <PatternSurface as="section" className={`dtile ${className ?? ''}`} aria-label={title} style={style}>{head}{children}</PatternSurface>
@@ -705,25 +719,45 @@ function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
   )
 }
 
-/** The characters by state: how many are in review, a bar of learning, in review and mastered (the empty track is
- *  the rest), and under its whole width the counts of those three and of the new ones. Suspended and incomplete characters are named for screen readers only. */
-export function ProgressBar({ characters }: { characters: WallChar[] }) {
-  const n = (st: CharStatus) => characters.filter((c) => c.status === st).length
-  const total = characters.length
-  const parts = (['learning', 'review', 'mastered'] as const).map((st) => ({ st, label: WALL_STATE[st], n: n(st) }))
-  const legend = [{ st: 'new' as const, label: WALL_STATE.new, n: n('new') }, ...parts] // the order of the mosaic's legend
-  const rest = ([['new', 'new'], ['suspended', 'suspended'], ['attention', 'incomplete']] as const)
-    .filter(([st]) => st === 'new' || n(st) > 0).map(([st, label]) => `${formatNumber(n(st))} ${label}`)
+const PROGRESS_STATES = ['learning', 'review', 'mastered'] as const
+type ProgressState = typeof PROGRESS_STATES[number]
+
+/** Progress: one row per kind that has items (characters, words, guests, places, objects), each a label, a bar of
+ *  learning, in review and mastered on the empty track of the new ones (as wide as their counts) and the total; the
+ *  rows spread over the tile's height, one legend under them. A segment names its count on hover. */
+export function ProgressKinds({ rows }: { rows: ProgressRow[] }) {
+  const L = useLabels()
+  const box = useRef<HTMLDivElement>(null)
+  const [tip, setTip] = useState<{ el: HTMLElement; text: string } | null>(null)
+  const name = (kind: ProgressRow['kind']) => (kind === 'characters' ? 'Characters' : L.t(kind))
+  const shown = rows.filter((r) => r.total > 0)
   return (
     <>
-      <div className="big-row"><span className="big-number">{formatNumber(n('review'))}</span> <span className="muted">in review</span></div>
-      <div className="state-bar" role="img"
-           aria-label={`${plural(total, 'character')}: ${[...parts.map((p) => `${formatNumber(p.n)} ${p.label.toLowerCase()}`), ...rest].join(', ')}`}>
-        {parts.map((p) => p.n > 0 && <span key={p.st} className={`w-${p.st}`} style={{ width: `${(100 * p.n) / total}%` }} />)}
+      <div className="progress-rows" ref={box}>
+        {shown.map((r) => {
+          const label = name(r.kind)
+          const said = [...PROGRESS_STATES.map((st) => `${formatNumber(r[st])} ${WALL_STATE[st].toLowerCase()}`), `${formatNumber(r.new)} new`]
+          return (
+            <div key={r.kind} className="progress-row">
+              <span className="progress-label">{label}</span>
+              <div className="state-bar" role="img" aria-label={`${label}: ${said.join(', ')}`}>
+                {PROGRESS_STATES.map((st: ProgressState) => r[st] > 0 && (
+                  <span key={st} className={`w-${st}`} style={{ width: `${(100 * r[st]) / r.total}%` }}
+                        onMouseEnter={(e) => setTip({ el: e.currentTarget, text: `${label}: ${formatNumber(r[st])} ${WALL_STATE[st].toLowerCase()}` })}
+                        onMouseLeave={() => setTip(null)} />
+                ))}
+              </div>
+              <span className="progress-total">{formatNumber(r.total)}</span>
+            </div>
+          )
+        })}
       </div>
       <p className="state-counts tile-line">
-        {legend.map((p) => <span key={p.st}><span className={`wall-swatch w-${p.st}`} aria-hidden="true" />{p.label} <b>{formatNumber(p.n)}</b></span>)}
+        {(['new', ...PROGRESS_STATES] as const).map((st) => (
+          <span key={st}><span className={`wall-swatch w-${st}`} aria-hidden="true" />{WALL_STATE[st]}</span>
+        ))}
       </p>
+      {tip && <Tip id="progress-tip" anchor={tip.el} bounds={box}>{tip.text}</Tip>}
     </>
   )
 }
@@ -825,24 +859,49 @@ function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboar
   )
 }
 
-/** The last 7 days under the streak, today last: a square per day, filled when it has reviews, today's ringed; the
- *  weekday's initial under it. The heatmap's days end with today (the app's day, day_start_hour). */
-export function StreakWeek({ days }: { days: HeatDay[] }) {
-  const week = days.slice(-7)
-  if (!week.length) return null
+/** "Review all due" on one line: when that does not fit beside the ring, "Review". Both labels are in the button, the
+ *  unused one out of the flow (.is-off), so the long one can be measured in any font; the Enter cap only where there
+ *  is a keyboard (index.css). */
+function ReviewAllButton() {
+  const ref = useRef<HTMLButtonElement>(null)
+  const [short, setShort] = useState(false)
+  useLayoutEffect(() => {
+    const b = ref.current
+    const box = b?.parentElement
+    if (!b || !box || typeof ResizeObserver === 'undefined') return
+    const check = () => {
+      const on = b.querySelector<HTMLElement>('.review-all-label:not(.is-off)')
+      const long = b.querySelector<HTMLElement>('.review-all-long')
+      if (!on || !long) return
+      setShort(b.offsetWidth - on.offsetWidth + long.offsetWidth > box.clientWidth + 0.5)
+    }
+    const ro = new ResizeObserver(check)
+    ro.observe(box)
+    ro.observe(b)
+    check()
+    return () => ro.disconnect()
+  }, [])
   return (
-    <ol className="plain-list streak-week" aria-label="The last 7 days">
-      {week.map((d, i) => {
-        const today = i === week.length - 1
-        return (
-          <li key={d.date} className={`streak-day${d.count > 0 ? ' on' : ''}${today ? ' today' : ''}`}
-              aria-label={`${today ? 'Today' : formatWeekday(d.date)}: ${d.count > 0 ? plural(d.count, 'review') : 'no reviews'}`}>
-            <span className="streak-mark" aria-hidden="true" />
-            <span className="streak-wd" aria-hidden="true">{formatWeekday(d.date, 'narrow')}</span>
-          </li>
-        )
-      })}
-    </ol>
+    <button ref={ref} type="button" className="btn primary big review-all" aria-label="Review all due" aria-keyshortcuts="Enter"
+            onClick={(e) => { void openReview('/review?mode=due', e.currentTarget) }}>
+      <span className={`review-all-label review-all-long${short ? ' is-off' : ''}`} aria-hidden="true">Review all due</span>
+      <span className={`review-all-label review-all-short${short ? '' : ' is-off'}`} aria-hidden="true">Review</span>
+      <kbd aria-hidden="true">Enter</kbd>
+    </button>
+  )
+}
+
+/** The streak in the Activity tile's header, at its right: "16-day streak" (the number in 600), then "longest 21"
+ *  while the longest is longer; with no streak going, only the longest one, if there is one. */
+export function StreakLine({ current, longest }: { current: number; longest: number }) {
+  if (current === 0 && longest === 0) return null
+  return (
+    <span className="streak-line parts">
+      {current > 0
+        ? <span><b>{formatNumber(current)}</b>-day streak</span>
+        : <span>Longest streak <b>{plural(longest, 'day')}</b></span>}
+      {current > 0 && longest > current && <span>longest {formatNumber(longest)}</span>}
+    </span>
   )
 }
 
@@ -936,8 +995,8 @@ export default function DashboardPage() {
       )}
 
       <div className="dash-rows">
-        <Row>{[
-          <Tile key="today" title="Today" className="t-today" pattern span={5}
+        <Row className="dash-row-top">{[
+          <Tile key="today" title="Today" className="t-today" pattern span={6}
             menu={<>
               {sessionTypes.map(([kinds, ks, label]) => (
                 <button key={kinds} type="button" role="menuitem" className="menu-item" onClick={() => startReview({ mode: 'due', kinds })}>
@@ -962,27 +1021,15 @@ export default function DashboardPage() {
                 <div className="today-figures">
                   <div>
                     <span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span>
-                    {d.overdue > 0 && <span className="muted tiny today-overdue">{formatNumber(d.overdue)} overdue</span>}
                   </div>
                   <div><span className="big-number">{formatNumber(d.new_today + d.new_words_today)}</span><span className="muted">new today</span></div>
                 </div>
-                <button type="button" className="btn primary big review-all" onClick={(e) => { void openReview('/review?mode=due', e.currentTarget) }}>
-                  Review all due <kbd>Enter</kbd>
-                </button>
+                <ReviewAllButton />
                 {d.estimate_minutes != null && <p className="muted tile-line today-line">About {formatNumber(d.estimate_minutes)} min</p>}
               </div>
             </div>
           </Tile>,
-          shows('streak') && (
-              <Tile key="streak" title="Streak" className="t-streak" span={3}>
-                <div className="big-row streak-row">
-                  <span className="big-number">{formatNumber(d.streak.current)}</span> <span className="muted">{d.streak.current === 1 ? 'day' : 'days'}</span>
-                  {d.streak.longest > d.streak.current && <span className="muted tile-line streak-longest">Longest {plural(d.streak.longest, 'day')}</span>}
-                </div>
-                <StreakWeek days={d.heatmap} />
-              </Tile>
-          ),
-          <Tile key="progress" title="Progress" className="t-progress" span={4}><ProgressBar characters={d.wall.characters} /></Tile>,
+          <Tile key="progress" title="Progress" className="t-progress" span={6}><ProgressKinds rows={d.progress} /></Tile>,
         ]}</Row>
 
         <Row>{[
@@ -1001,7 +1048,8 @@ export default function DashboardPage() {
             ))}>
             <Forecast initial={d.forecast} range={range} onDay={openDay} />
           </Tile>,
-          shows('activity') && <Tile key="activity" title="Activity" className="t-activity" span={6}>
+          shows('activity') && <Tile key="activity" title="Activity" className="t-activity" span={6}
+            extra={shows('streak') ? <StreakLine current={d.streak.current} longest={d.streak.longest} /> : undefined}>
             <Heatmap days={d.heatmap} />
           </Tile>,
         ]}</Row>

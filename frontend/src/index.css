@@ -592,7 +592,7 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 /* 16 weeks x 7 days, Monday first: month names above, weekday names on the left. The cells are chart marks, 3 px
    apart (not layout: an allowed exception to the spacing tokens, tests/test_design_rules.py) */
 .heatmap-frame { display: grid; grid-template-columns: auto max-content; grid-template-rows: auto auto; column-gap: var(--space-2); width: max-content; padding-right: 2.5em; /* room for a month name over the last weeks */ }
-.heat-months { grid-column: 2; display: grid; grid-template-columns: repeat(16, 18px); padding: 0 var(--space-1); height: 1.4em; }
+.heat-months { grid-column: 2; display: grid; grid-template-columns: repeat(var(--weeks, 16), 18px); padding: 0 var(--space-1); height: 1.4em; }
 .heat-months .heat-month { grid-column: auto; font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap; overflow: visible; width: 0; }
 .heat-days { grid-row: 2; display: grid; grid-template-rows: repeat(7, 15px); row-gap: 3px; padding: var(--space-1) 0; }
 .heat-day { font-size: 0.75rem; line-height: 15px; color: var(--text-secondary); text-align: right; }
@@ -1630,8 +1630,8 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .tile-link { font-size: 0.875rem; color: var(--text-secondary); }
 .tile-head .more-menu .icon-btn { width: 26px; height: 26px; padding: 0; justify-content: center; }
 .tile-line { margin: 0; font-size: 0.9rem; line-height: 1.4; }
-.big-row { display: flex; align-items: baseline; gap: var(--space-2); }
-.today-body { display: flex; align-items: flex-start; gap: var(--space-5); flex-wrap: wrap; flex: 1; }
+/* Today and Progress share row 1's height: Today's ring and figures sit in the middle of the tile */
+.today-body { display: flex; align-items: center; align-content: center; gap: var(--space-5); flex-wrap: wrap; flex: 1; }
 .progress-ring { position: relative; flex: none; }
 .progress-ring svg { display: block; }
 .progress-ring .ring-track { fill: none; stroke: var(--border); stroke-width: 7; }
@@ -1639,21 +1639,16 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .progress-ring-inside { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .progress-ring-inside .big-number { font-size: 2.1rem; }
 .today-main { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; flex: 1; }
-.today-figures { display: flex; gap: var(--space-5); }
+.today-figures { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .today-figures > div { display: flex; flex-direction: column; gap: var(--space-1); }
-.today-overdue { line-height: 1.4; }
-/* Streak: one line, the longest streak (only while it is longer) at its right end; under it the last 7 days, a
-   square of up to 24 px each (smaller in a narrow tile; filled with reviews, today's ringed), the weekday's initial
-   under it, 8 px apart */
-.streak-longest { margin-left: auto; }
-.streak-week { display: grid; grid-template-columns: repeat(7, minmax(0, 24px)); gap: var(--space-2); margin-top: var(--space-3); }
-.plain-list.streak-week > li { padding: 0; border-bottom: none; }
-.streak-day { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); min-width: 0; }
-.streak-mark { width: 100%; aspect-ratio: 1; box-sizing: border-box; border-radius: 4px; border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.streak-day.on .streak-mark { background: var(--accent-fill); border-color: var(--accent-fill); }
-.streak-day.today .streak-mark { outline: 2px solid var(--text-secondary); outline-offset: 1px; }
-.streak-wd { font-size: 0.75rem; line-height: 1.4; color: var(--text-muted); }
-.streak-day.today .streak-wd { color: var(--text); font-weight: 600; }
+/* "Review all due" never wraps: where it does not fit it says "Review" (ReviewAllButton measures it, the unused label
+   out of the flow and unseen); the Enter cap only with a keyboard */
+.review-all { position: relative; overflow: hidden; white-space: nowrap; }
+.review-all-label.is-off { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; }
+@media (hover: none) and (pointer: coarse) { .review-all kbd { display: none; } }
+/* the streak at the right of the Activity tile's header: the number in 600, the words muted */
+.streak-line { font-size: 0.875rem; line-height: 1.4; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.streak-line b { font-weight: 600; color: var(--text); }
 .start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* Progress: the colours of the mosaic and its legend on an empty track, an outline like New there; a 2 px gap in the tile's colour between segments,
    inside their widths, so these match the counts */
@@ -1663,10 +1658,15 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .state-bar > .w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); }
 .state-bar > .w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); }
 .state-bar > .w-mastered { background: var(--accent-fill); }
-.state-counts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-variant-numeric: tabular-nums; }
-/* too narrow for one line: two aligned columns from the left */
-.t-progress { container-type: inline-size; }
-@container (max-width: 380px) { .state-counts { display: grid; grid-template-columns: auto auto; justify-content: start; } }
+/* Progress: a row per kind on one grid (the label column as wide as the longest label, the totals right-aligned),
+   the rows spread over the tile's height; the legend under them in one row (wrapping only in a very narrow tile) */
+.progress-rows { flex: 1; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-content: space-between; align-items: center; gap: var(--space-3); }
+.progress-row { display: contents; }
+.progress-label { font-size: 0.9rem; line-height: 1.4; color: var(--text-secondary); }
+.progress-total { font-size: 0.9rem; line-height: 1.4; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.progress-rows .state-bar { margin-top: 0; }
+.t-progress .state-counts { margin-top: var(--space-2); flex-wrap: wrap; }
+.state-counts { display: flex; gap: var(--space-1) var(--space-4); font-variant-numeric: tabular-nums; }
 .state-counts > span { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .state-counts b { font-weight: 600; }
 .week-list { margin: 0; display: flex; flex-direction: column; }
@@ -1677,22 +1677,22 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .tile-list li { padding: calc(var(--space-3) / 2) 0; font-size: 0.92rem; }
 /* layout: rows of tiles on 12 shares (--span); a tile a row does not show leaves its share to the others.
    Which ones show: dashboard_tiles() in reviews.py.
-   Today 5 | Streak 3 | Progress 4; Characters with Words 12; Next N days 6 | Activity 6; Hardest 6 | New 6;
-   This week 6 | Milestones 6; Recent sessions 12. Narrow windows wrap the tiles. */
+   760 px and up: Today 6 | Progress 6, one height (the taller content); Characters with Words 12 (above each other under
+     1200 px); Next N days 6 | Activity 6; Hardest 6 | New 6; This week 6 | Milestones 6; Recent sessions 12
+   under 760 px: one tile per row */
 .dash-rows { display: flex; flex-direction: column; gap: var(--space-5); margin-top: 0; }
-.dash-row { display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: stretch; }
-.dash-row > * { flex: var(--span, 1) 1 0; min-width: min(100%, 300px); }
-.dash-row > .t-today { min-width: min(100%, 420px); }
-.dash-row > .t-streak { min-width: min(100%, 200px); } /* its 3 of 12 stays 3 of 12 at 1280 px and up */
+.dash-row { display: flex; gap: var(--space-5); align-items: stretch; }
+.dash-row > * { flex: var(--span, 1) 1 0; min-width: 0; }
+@media (max-width: 759px) {
+  .dash-row, .dash-row-top { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .dash-row > * { flex: none; }
+}
 .heat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); margin-top: var(--space-1); }
 .heat-foot .heat-readout { margin: 0; min-height: 0; contain: none; }
-/* the Characters tile in two columns on the row above's 5 | 3 | 4 split: the hairline between them under the right
-   edge of the Today tile (5 | 7), Words on the rest; under each other below 1100 px. The taller column sets the
-   height; each keeps its own row spacing. The row's flex shares are of content boxes: the row less its two 24 px gaps
-   and the three tiles' padding and borders (3 × 50 px) is shared 5 : 3 : 4, so Today ends at 5/12 of that plus its
-   50 px; this tile's own 50 px of padding and border (25 px before its content) are out of its 100 %. A footer row
-   across both columns: the legend, the page of levels. */
-.dtile.t-wall { display: grid; grid-template-columns: calc((100% - 2 * var(--space-5) - 100px) * 5 / 12 + 25px) minmax(0, 1fr); gap: 0; }
+/* the Characters tile in two columns, 5 | 7 of its width (Words on the wider one); under each other below 1200 px.
+   The taller column sets the height; each keeps its own row spacing. A footer row across both columns: the legend,
+   the page of levels. */
+.dtile.t-wall { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0; }
 .wall-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .wall-foot .wall-legend { margin-top: 0; }
 .wall-chars { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-right: var(--space-5); }
@@ -1737,7 +1737,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 }
 .need-chip:hover { outline: 1px solid var(--text); outline-offset: 1px; }
 .next-word:focus-visible, .need-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-@media (max-width: 1099px) {
+@media (max-width: 1199px) {
   .dtile.t-wall { grid-template-columns: minmax(0, 1fr); }
   .wall-chars { padding-right: 0; }
   .wall-words { margin-top: var(--space-4); padding: var(--space-4) 0 0; border-left: none; border-top: 1px solid var(--border); }
