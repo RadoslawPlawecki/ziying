@@ -114,8 +114,8 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
                     </span>
                   )
                 })}
-                <span className="cell-due">{itemDue(p)}</span>
-                <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
+                {show('due') && <span className="cell-due">{itemDue(p)}</span>}
+                {show('status') && <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>}
               </>
             )
           }} />

@@ -9,6 +9,7 @@ import { typing } from '../keyboard'
 import { prefersReducedMotion } from '../motion'
 import type { FoldState } from '../listState'
 import Icon from './Icon'
+import { PHONE, useMedia } from './media'
 
 export interface ListGroup<T> {
   key: string
@@ -121,7 +122,13 @@ export default function GroupedList<T>({
   const box = useRef<HTMLDivElement>(null)
   const width = useBoxWidth(box)
   const [ruler, statusW] = useStatusWidth(statusLabels)
-  const visible = columns.filter((c) => !c.hideBelow || width == null || width >= c.hideBelow)
+  // a phone (under 760 px) keeps the item itself (the first two columns) and its Status; the rest is in the peek
+  // panel or the item's page. The list's own width cannot decide this there: too wide a list widens the page
+  const phone = useMedia(PHONE)
+  const tracks = columns.filter((c) => !c.virtual)
+  const visible = phone
+    ? columns.filter((c) => !c.virtual && (tracks.indexOf(c) < 2 || c.key === 'status'))
+    : columns.filter((c) => !c.hideBelow || width == null || width >= c.hideBelow)
   const show = (key: string) => visible.some((c) => c.key === key)
   const template = visible.filter((c) => !c.virtual).map((c) => (typeof c.width === 'function' ? c.width(show) : c.width)).join(' ')
   const boxStyle = statusW ? ({ '--col-status': `${statusW}px` } as CSSProperties) : undefined

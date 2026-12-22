@@ -136,10 +136,10 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
               <>
                 <span className="cell-hanzi" lang="zh-CN">{w.text}</span>
                 <span className="cell-main">{w.meaning}</span>
-                <span className="cell-pinyin">{w.pinyin}</span>
+                {show('pinyin') && <span className="cell-pinyin">{w.pinyin}</span>}
                 {show('missing') && <span className="cell-num warn-text">{missing > 0 ? `${missing} missing` : ''}</span>}
-                <span className="cell-due">{formatDue(w.card?.due_at && !w.locked ? w.card.due_at : null)}</span>
-                <span className="cell-status"><WordStatusPill w={w} /></span>
+                {show('due') && <span className="cell-due">{formatDue(w.card?.due_at && !w.locked ? w.card.due_at : null)}</span>}
+                {show('status') && <span className="cell-status"><WordStatusPill w={w} /></span>}
               </>
             )
           }} />

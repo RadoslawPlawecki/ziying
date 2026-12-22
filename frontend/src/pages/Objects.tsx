@@ -121,22 +121,22 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
             { key: 'due', width: 'var(--col-due)', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' }, { key: 'gif', width: '28px' },
           ]} statusLabels={ITEM_STATUS.map(([, l]) => l)} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(x) => x.id} onOpen={(x) => setEditing(x.id)} rowClass={(x) => (x.card_suspended ? 'is-suspended' : undefined)}
-          renderRow={(x) => {
+          renderRow={(x, show) => {
             const st = itemStatus(x)
             const gif = gifState(x)
             return (
               <>
                 <span className="cell-hanzi" lang="zh-CN">{x.glyph}</span>
                 <span className="cell-main">{x.meaning ?? <span className="muted">no meaning yet</span>}</span>
-                <span className="cell-num">{x.level_effective != null ? `Level ${x.level_effective}` : '—'}</span>
-                <span className="cell-num">{x.used_by ?? 0} used</span>
-                <span className="cell-due">{itemDue(x)}</span>
-                <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
-                <span className="cell-icon">
+                {show('level') && <span className="cell-num">{x.level_effective != null ? `Level ${x.level_effective}` : '—'}</span>}
+                {show('used') && <span className="cell-num">{x.used_by ?? 0} used</span>}
+                {show('due') && <span className="cell-due">{itemDue(x)}</span>}
+                {show('status') && <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>}
+                {show('gif') && <span className="cell-icon">
                   <span className={gif === 'yes' ? 'media-on' : 'media-off'} role="img"
                         aria-label={gif === 'yes' ? 'Has a stroke GIF' : gif === 'na' ? 'No stroke data for a GIF' : 'No stroke GIF yet'}
                         title={gif === 'yes' ? 'Has a stroke GIF' : gif === 'na' ? 'No stroke data for a GIF' : 'No stroke GIF yet'}><Icon name="gif" size={14} /></span>
-                </span>
+                </span>}
               </>
             )
           }} />

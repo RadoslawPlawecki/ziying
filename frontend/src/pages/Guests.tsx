@@ -110,17 +110,17 @@ export default function GuestsPage({ params }: { params: URLSearchParams }) {
             { key: 'status', width: 'var(--col-status)', label: 'Status' },
           ]} statusLabels={ITEM_STATUS.map(([, l]) => l)} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
           rowKey={(x) => x.id} onOpen={(x) => setEditing(x.id)} rowClass={(x) => (x.card_suspended ? 'is-suspended' : undefined)}
-          renderRow={(x) => {
+          renderRow={(x, show) => {
             const st = itemStatus(x)
             return (
               <>
                 <span className="cell-key k-guest">{x.initial}</span>
                 <span className="cell-main">{x.name ?? <span className="muted">no name yet</span>}</span>
-                <span className="cell-sub muted">{x.category ? categoryLabel(x.category) : 'No category'}</span>
-                <span className="cell-num">{x.level_effective != null ? `Level ${x.level_effective}` : '—'}</span>
-                <span className="cell-num">{x.used_by ?? 0} used</span>
-                <span className="cell-due">{itemDue(x)}</span>
-                <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>
+                {show('category') && <span className="cell-sub muted">{x.category ? categoryLabel(x.category) : 'No category'}</span>}
+                {show('level') && <span className="cell-num">{x.level_effective != null ? `Level ${x.level_effective}` : '—'}</span>}
+                {show('used') && <span className="cell-num">{x.used_by ?? 0} used</span>}
+                {show('due') && <span className="cell-due">{itemDue(x)}</span>}
+                {show('status') && <span className="cell-status"><StatusChip status={st} label={statusLabel(st)} /></span>}
               </>
             )
           }} />

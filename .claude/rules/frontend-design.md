@@ -75,14 +75,12 @@ paths:
   - Save is Ctrl/Cmd+Enter, Save and add next adds Shift; caps on the buttons (`.form-save`). Saving goes where Esc does
   - fields filled in automatically are no change; a control closing on Esc calls `preventDefault()` (the page stays)
 - Select: `frontend/src/components/Select.tsx`, a themed listbox. No native select element (a test checks)
-- List: `frontend/src/components/GroupedList.tsx`
-  - header and rows share one column grid, so fixed meta columns (Status, Due) line up
-  - 40 px rows; group headers on `surface-2` with the count in a small chip
-  - hover is a rounded tint 4 px in from the sides; over 300 rows the list is virtualised
 - Field: `Field.tsx`: label, control, helper, error 4 px apart; groups 16 px apart on pages, fields 12 in dialogs
   - "optional" is the only text beside a label; help goes under the control; a Level field is 80 px wide
 - Toast: `showToast()` from `frontend/src/components/Toast.tsx`; confirmations go after 5 s, errors stay. Suspend,
   Unsuspend and Never show again act at once with `showUndoToast()` (8 s, Ctrl/Cmd+Z); Delete keeps its dialog
+- List: `GroupedList.tsx`; one column grid for header and rows; a phone keeps the first two columns and Status
+  - 40 px rows; group headers on `surface-2` with the count in a chip; hover a rounded tint 4 px in; virtual over 300
 - Peek panel: `Peek.tsx`, 420 px at the right (a bottom sheet under 760 px), in `<Presence>`. The list keeps the
   focus; another row changes only the content. `usePeeked()` and `useListPeek()` keep it open on going back
 - Tooltip with layout: `Tip.tsx`. Popover or menu box: `PopPanel` in `Presence.tsx`. Empty page: `EmptyState.tsx`
