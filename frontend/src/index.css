@@ -2097,3 +2097,13 @@ button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transpare
 .token button { --hit-w: calc(100% + var(--space-2)); --hit-h: min(var(--hit), 40px); }
 .filter-chip-x { --hit-w: 100%; }
 .mq { --hit-w: calc(100% + var(--space-1)); --hit-h: calc(100% + var(--space-1)); }
+
+/* Figures: any number that changes in place or sits in a column has tabular figures (the timer, counts, badges,
+   table columns, chart labels), so it does not shift as it changes; the rule in .claude/rules/frontend-design.md */
+.review-timer, .phase-counter, .queue-counts, .nav-count, .bar-badge, .glist-count, .count-chip, .data-table td,
+.fc-day, .float-tip, .heat-months, .heat-readout, .big-number, .progress-ring-inside, .today-figures,
+.levels-table td, .peek-table td, .toast-title, .command-detail { font-variant-numeric: tabular-nums; }
+/* Titles wrap into lines of even length; descriptions and helper texts avoid a lone last word */
+h1, h2, h3, .tile-title, .modal-head h2, .sheet-head h2, .peek-title { text-wrap: balance; }
+p, .lib-line, .field-help, .tile-line, .toast-detail, .command-empty, .empty-state p { text-wrap: pretty; }
+

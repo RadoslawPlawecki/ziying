@@ -326,7 +326,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
             <span>{data.counts.new} new</span>
           </span>
         )}
-        <span className="muted">{formatDuration(elapsed)}</span>
+        <span className="muted review-timer">{formatDuration(elapsed)}</span>
       </div>
       <div className="progress" role="progressbar" aria-label={phaseLabel ? `${phaseLabel} progress` : 'Session progress'}
            aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>

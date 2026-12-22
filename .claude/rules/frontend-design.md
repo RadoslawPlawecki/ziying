@@ -24,10 +24,12 @@ paths:
   - fields in a group, rows in a list: 12px (rows split by a divider: `calc(var(--space-3) / 2)` on each side)
   - groups inside a card or dialog: 16–24px; sections and tiles on a page: 24–32px; page header to content: 24px
 - Text under 15 px has a line-height of 1.4 or more; only single-line marks of a fixed height (chips, key caps) less
+- Numbers that change or sit in a column (timer, counts, badges, table columns, chart labels): `tabular-nums`. Titles
+  (page, tile, dialog) `text-wrap: balance`; descriptions and helper texts `pretty` (the end of `index.css`)
 - Containers: padding equal on all sides (cards and dialogs 24px, popovers 12px); the inner gap never exceeds it
 - Controls (buttons, inputs, chips, key caps) have a fixed height; only their horizontal padding is a token
-- Room for an element of fixed size is that size, named in `index.css` (`--peek-w`, `--chevron-size`), not a gap
-- Chart marks are not layout: the forecast's 2 px bar gap stays (`BAR_GAP`)
+- Room for an element of fixed size is that size, named in `index.css` (`--peek-w`), not a gap. Chart marks are not
+  layout: the forecast's 2 px bar gap stays (`BAR_GAP`)
 - Alignment: one row shares a baseline or a centre line, repeated rows one column grid; same kind, same gap
 - Verify layout changes by measuring gaps in Playwright (bounding boxes, within 1px), not only by screenshots
 
