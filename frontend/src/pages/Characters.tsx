@@ -202,7 +202,7 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
             </>
           )} />
       )}
-      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} listKind="character" />}
+      <Presence>{peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} listKind="character" />}</Presence>
       <Presence>{bulk && <BulkMedia onClose={() => { setBulk(false); load() }} />}</Presence>
     </div>
   )

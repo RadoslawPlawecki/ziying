@@ -137,7 +137,7 @@ export default function GuestsPage({ params }: { params: URLSearchParams }) {
           empty={{ initial: '', name: '', category: '', level: '', notes: '', custom_label: custom.current }} nameOf={(x) => x.initial}
           onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
       )}</Presence>
-      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
+      <Presence>{peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}</Presence>
     </div>
   )
 }

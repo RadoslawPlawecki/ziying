@@ -156,7 +156,7 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
           ]}
           onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
       )}</Presence>
-      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} listKind="word" />}
+      <Presence>{peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} listKind="word" />}</Presence>
     </div>
   )
 }

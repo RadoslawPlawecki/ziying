@@ -161,13 +161,19 @@ def test_the_seal_is_gone():
 
 
 def test_popovers_menus_and_dialogs_animate_transform_and_opacity_only():
-    css = (SRC / "index.css").read_text(encoding="utf-8")
-    for name in ("pop-in", "pop-out", "veil-in", "veil-out"):
-        frames = re.search(r"@keyframes " + name + r" \{(.*?)\}\s*\}", css, re.S).group(1)
-        props = set(re.findall(r"([a-z-]+)\s*:", frames))
-        assert props <= {"opacity", "transform"}, (name, props)
-    assert re.search(r"\.pop-anim \{ animation: pop-in 140ms ease-out; \}", css)
-    assert re.search(r"\.pop-anim\.is-leaving \{ animation: pop-out 100ms ease-in", css)
+    """Transitions (so a close while opening goes back from where it is): in over 140 ms from @starting-style, out
+    over 100 ms; only opacity and transform move."""
+    css = without_comments((SRC / "index.css").read_text(encoding="utf-8"))
+    assert re.search(r"\.pop-anim \{ transition: opacity 140ms ease-out, transform 140ms ease-out; \}", css)
+    assert re.search(r"\.backdrop-anim \{ transition: opacity 140ms ease-out; \}", css)
+    for sel in (r"\.pop-anim", r"\.backdrop-anim"):
+        start = re.search(r"@starting-style \{ " + sel + r" \{ ([^}]*)\} \}", css).group(1)
+        assert set(re.findall(r"([a-z-]+)\s*:", start)) <= {"opacity", "transform"}
+        leave = re.search(sel + r"\.is-leaving \{ ([^}]*)\}", css).group(1)
+        props = set(re.findall(r"([a-z-]+)\s*:", leave))
+        assert props - {"transition-duration", "transition-timing-function", "pointer-events"} <= {"opacity", "transform"}, props
+        assert "transition-duration: 100ms" in leave
+    assert "@keyframes pop-in" not in css and "@keyframes pop-out" not in css
 
 
 def _rules(css: str) -> list[tuple[bool, str, str]]:
@@ -189,8 +195,7 @@ def test_every_animation_and_transition_honours_reduced_motion():
     rules = _rules(without_comments((SRC / "index.css").read_text(encoding="utf-8")))
     reduced = {s.strip() for inside, head, body in rules if inside and "animation" in body for s in head.split(",")}
     moving = {s.strip() for inside, head, body in rules if not inside and re.search(r"animation:(?!\s*none)", body) for s in head.split(",")}
-    # a leaving magnified square is hidden as a whole; its parts need no rule of their own
-    assert len(moving) > 10 and {s for s in moving - reduced if not s.startswith(".mq-mag.leaving ")} == set()
+    assert len(moving) >= 8 and moving - reduced == set()
     assert any(inside and head.split(",")[0].strip() == "*" and "transition: none !important" in body for inside, head, body in rules)
     # script animations go through prefersReducedMotion()
     for name in ("CardLayout.tsx", "GifPlayer.tsx", "WritingQuiz.tsx", "ProgressRing.tsx", "GroupedList.tsx"):

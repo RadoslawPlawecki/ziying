@@ -115,9 +115,10 @@ paths:
 
 ## Motion
 
-- Popovers, menus and dialogs: 140 ms in, 100 ms out, scale 0.97, transform and opacity only (`.pop-anim`)
-- Sidebar width: 200 ms; icons never move sideways. The page keeps its old width until the end, so nothing reflows
-- Group fold: 180 ms; groups over 100 rows fade in instead. Page change: 120 ms fade with a 4 px rise
+- What can reverse is a CSS transition (`@starting-style` for the way in), never keyframes: reversed midway it goes
+  on from where it is. Popovers, menus, dialogs: 140 ms in, 100 ms out, scale 0.97, transform and opacity only
+  (`.pop-anim`); the peek panel and the magnified square the same way. Sidebar width 200 ms, icons never move
+  sideways, the page keeps its width until the end. Group fold 180 ms (over 100 rows a fade). Page change: 120 ms fade
 - Touch: a control under 32 px gets an invisible `::before` hit area of `--hit` (32 px, 44 on touch screens), no
   wider than halfway to its neighbours. Sheets close with a swipe down on handle or header (`useSwipeDismiss.ts`)
 - `prefers-reduced-motion` (`tests/test_design_rules.py`): one rule in `index.css` turns every transition off, each

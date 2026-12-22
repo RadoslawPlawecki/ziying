@@ -1110,10 +1110,10 @@ export default function DashboardPage() {
           <p className="tiny muted">The <a href="#/levels">Levels</a> page has a Review button for each level.</p>
         </Modal>
       )}</Presence>
-      {peeked && (
-        <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} />
-      )}
-      {day && !peeked && <DayPanel offset={day.offset} date={day.date} onClose={closeDay} onOpen={openPeek} />}
+      {/* one panel at a time, sliding in and out (Presence): an item's, or a day's of Next N days */}
+      <Presence>{peeked
+        ? <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} />
+        : day ? <DayPanel offset={day.offset} date={day.date} onClose={closeDay} onOpen={openPeek} /> : null}</Presence>
       <KeyStart onStart={() => { if (!peeked && !day) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
     </div>
   )

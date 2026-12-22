@@ -4,8 +4,8 @@
 //     frame: no icon may move sideways and the page may not reflow; the collapse button stays inside the sidebar;
 //   - the sidebar header and footer: collapsed, the logo is the expand button (字, » on hover and keyboard focus),
 //     one control that keeps the focus; the footer row; no two controls overlap, expanded or collapsed;
-//   - popovers, menus and dialogs (Display, Filter, ⋯, search, a guest's dialog) open with pop-in (140 ms) and
-//     stay until their close animation (100 ms) has run; Display and Filter on video and frame by frame;
+//   - popovers, menus and dialogs (Display, Filter, ⋯, search, a guest's dialog) open with a 140 ms transition and
+//     stay until their close transition (100 ms) has run; Display and Filter on video and frame by frame;
 //   - every sidebar item: no blank frame while the page changes, each page starts at the top, Back restores
 //     the scroll position; G + key still goes everywhere;
 //   - Levels opens at scrollY 0; opening and closing a level group does not move anything above it;
@@ -557,7 +557,8 @@ async function closesSmoothly(page, sel, close) {
   const gone = (await page.locator(sel).count()) === 0
   return { during, gone }
 }
-const openAnim = (page, sel) => page.locator(sel).evaluate((e) => e.getAnimations().map((a) => `${a.animationName} ${a.effect.getTiming().duration}ms`).join(', '))
+// what moves it in: transitions (opacity, transform) since the motion became reversible; keyframes by name
+const openAnim = (page, sel) => page.locator(sel).evaluate((e) => e.getAnimations().map((a) => `${a.animationName ?? a.transitionProperty} ${a.effect.getTiming().duration}ms`).join(', '))
 
 async function popovers(browser) {
   const videoDir = join(out, 'video')
@@ -597,7 +598,8 @@ async function popovers(browser) {
     await page.keyboard.press('Escape')
     await page.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
     const leaving = []
-    for (const t of [0, 25, 50, 75, 100]) {
+    // up to 95 ms, then it runs out by itself: Chrome never settles a transition seeked to its very end
+    for (const t of [0, 25, 50, 75, 95]) {
       await page.evaluate((ms) => { for (const a of document.getAnimations()) a.currentTime = ms }, t)
       leaving.push(await page.locator(sel).evaluate((e) => Number(getComputedStyle(e).opacity).toFixed(2)).catch(() => 'gone'))
       await page.screenshot({ path: join(frames, `${name.toLowerCase()}-close-${String(t).padStart(3, '0')}ms.png`), ...clip })
@@ -642,8 +644,8 @@ async function popovers(browser) {
   await pause(250)
   const dialog = await closesSmoothly(page, '.modal', () => page.keyboard.press('Escape'))
   const ok = (c) => c.during?.leaving && c.gone
-  step('⋯ menu, search and a guest dialog: open with pop-in, close with their animation before they go',
-    [menu, search, dialog].every(ok) && [menuIn, searchIn, dialogIn].every((a) => a.includes('pop-in 140ms')),
+  step('⋯ menu, search and a guest dialog: open with a 140 ms transition, close with theirs before they go',
+    [menu, search, dialog].every(ok) && [menuIn, searchIn, dialogIn].every((a) => a.includes('opacity 140ms') && a.includes('transform 140ms')),
     `menu ${menuIn} ${JSON.stringify(menu)}; search ${searchIn} ${JSON.stringify(search)}; dialog ${dialogIn} ${JSON.stringify(dialog)}`)
   const video = page.video()
   await context.close()
@@ -2084,7 +2086,7 @@ async function v062(browser) {
     await shot('category-open')
     kb.pop = await page.evaluate(() => {
       const p = document.querySelector('.select-pop'), btn = document.querySelector('.field-category .select-btn'), b = btn.getBoundingClientRect(), r = p.getBoundingClientRect()
-      return { width: p.offsetWidth - btn.offsetWidth, under: Math.round(r.top - b.bottom), anim: getComputedStyle(p).animationName, options: [...p.querySelectorAll('[role=option]')].map((x) => x.textContent) }
+      return { width: p.offsetWidth - btn.offsetWidth, under: Math.round(r.top - b.bottom), anim: getComputedStyle(p).transitionDuration, options: [...p.querySelectorAll('[role=option]')].map((x) => x.textContent) }
     })
     await page.keyboard.press('Escape')
     await page.waitForSelector('.select-pop', { state: 'detached' })
@@ -2098,7 +2100,7 @@ async function v062(browser) {
     kb.row = await page.locator('.glist-row.is-new').textContent()
     for (const x of (await get('/api/content/guests')).filter((g) => g.initial === 'kb-')) await call('DELETE', `/api/content/guests/${x.id}`)
     step('New guest by keyboard alone (v0.6.2): the themed category list opens with Enter under its field, Esc closes only the list, arrows and Enter pick; Tab goes through Level, Notes, Cancel, Create and add another, Create, each with the 2 px ring; the key caps; Enter on Create creates it',
-      kb.category === 'Category' && kb.pop.width === 0 && kb.pop.under === 4 && kb.pop.anim === 'pop-in' && kb.pop.options.join() === 'Male,Female,Fictional,Custom' && kb.stillOpen && kb.chosen === 'Female' &&
+      kb.category === 'Category' && kb.pop.width === 0 && kb.pop.under === 4 && kb.pop.anim.startsWith('0.14s') && kb.pop.options.join() === 'Male,Female,Fictional,Custom' && kb.stillOpen && kb.chosen === 'Female' &&
       kb.order.join() === 'Level optional,Notes optional,Cancel,Create and add another,Create' && kb.rings.every((r) => r === 'solid 2px') &&
       kb.caps.join() === 'Ctrl+Shift+Enter,Ctrl+Enter' && kb.row.includes('kb-') && kb.row.includes('Female'), JSON.stringify(kb))
 

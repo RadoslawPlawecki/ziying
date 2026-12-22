@@ -158,7 +158,7 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
           empty={{ glyph: '', meaning: '', level: '', notes: '' }} nameOf={(x) => x.glyph}
           onCreated={created} onUndone={load} onClose={() => setCreating(false)} />
       )}</Presence>
-      {peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}
+      <Presence>{peeked && <PeekPanel item={peeked} onOpen={setPeeked} onClose={() => setPeeked(null)} />}</Presence>
     </div>
   )
 }

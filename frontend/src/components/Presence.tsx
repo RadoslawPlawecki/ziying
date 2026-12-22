@@ -1,6 +1,7 @@
 /* Opening and closing popovers, menus and dialogs smoothly. They grow in from 97 % and fade in over 140 ms
-   (ease-out) and leave the reverse way over 100 ms (ease-in), scaled from the control that opened them; under
-   reduced motion they only fade, over 80 ms (index.css: .pop-anim). Only transform and opacity move.
+   (ease-out) and leave the reverse way over 100 ms (ease-in), scaled from the control that opened them (index.css:
+   .pop-anim). Only transform and opacity move, as CSS transitions: closed while still opening, one goes back from
+   where it is, and opened again while leaving, it turns round. Under reduced motion they appear and go at once.
 
    <Presence> keeps showing its last children for as long as their close animation runs, after the parent has
    stopped giving them, and only then unmounts them:
@@ -43,8 +44,10 @@ export function usePopMotion(root: RefObject<HTMLElement | null>, panel: RefObje
     if (!leaving) return
     let cancelled = false
     const el = root.current
+    // what moves it out: its opacity and transform transitions (or a close animation, "-out")
     const exits = el && typeof el.getAnimations === 'function'
-      ? el.getAnimations({ subtree: true }).filter((a) => String((a as CSSAnimation).animationName ?? '').endsWith('-out'))
+      ? el.getAnimations({ subtree: true }).filter((a) => String((a as CSSAnimation).animationName ?? '').endsWith('-out')
+        || ['opacity', 'transform'].includes(String((a as CSSTransition).transitionProperty ?? '')))
       : []
     if (!exits.length) { done(); return }
     const finish = () => { if (!cancelled) done() }
