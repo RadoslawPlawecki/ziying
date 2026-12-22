@@ -32,6 +32,11 @@
 //     while hovered).
 //   - spacing: the key gaps of the spacing system, from bounding boxes within 1 px, on the Dashboard, the Characters
 //     list, a create dialog and the New character page.
+//   - UX round (v0.7): the sidebar and a level group toggled twice within 100 ms, sampled every frame (no jump,
+//     back where they started); Ctrl+K "new ch" lists New character with its keys; ? opens Keyboard shortcuts;
+//     Suspend shows an Undo toast and Undo restores the card; Enter twice on a rating records one answer; at
+//     390 px on a touch screen with a 34 px home indicator, the bar clears it, and Library, More and the peek panel
+//     close with a swipe (a short drag springs back, a drag in the body leaves the sheet).
 // Any console error, page error or failed request fails the run. Then screenshots in Xuan paper, Ink night and
 // Focus dark at 1440×900: the sidebar expanded and collapsed (one item hovered), Dashboard with the sidebar
 // expanded and collapsed, Levels, Characters with one row hovered and with the peek panel, Guests, Places, the
@@ -2544,6 +2549,215 @@ async function formPages(browser) {
   await context.close()
 }
 
+// ------------------------------------------------------------------ UX round (v0.7)
+/** Every animation frame (requestAnimationFrame) for `ms`, with `probe` evaluated in the page. */
+const framesOf = (page, probe, ms) => page.evaluate(([src, ms]) => new Promise((done) => {
+  const f = new Function(`return (${src})()`)
+  const xs = [], t0 = performance.now()
+  const tick = () => { xs.push({ t: performance.now() - t0, ...f() }); if (performance.now() - t0 < ms) requestAnimationFrame(tick); else done(xs) }
+  requestAnimationFrame(tick)
+}), [probe.toString(), ms])
+/** The biggest change of `key` from one frame to the next, and how often it turned round. */
+const motion = (xs, key) => {
+  const d = xs.slice(1).map((x, i) => x[key] - xs[i][key])
+  const moving = d.filter((v) => Math.abs(v) > 0.5)
+  const turns = moving.slice(1).filter((v, i) => Math.sign(v) !== Math.sign(moving[i])).length
+  // per millisecond too: a late frame is not a jump
+  const rate = Math.max(0, ...d.map((v, i) => Math.abs(v) / Math.max(1, xs[i + 1].t - xs[i].t)))
+  return { biggest: Math.round(Math.max(0, ...d.map(Math.abs))), rate: Math.round(rate * 100) / 100, turns, from: Math.round(xs[0][key]), to: Math.round(xs.at(-1)[key]),
+    span: Math.round(Math.max(...xs.map((x) => x[key])) - Math.min(...xs.map((x) => x[key]))) }
+}
+/** A touch drag through the DevTools protocol (real touch pointer events), `dy` down in `n` moves `gap` ms apart. */
+async function touchDrag(page, cdp, x, y, dy, n, gap) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  for (let i = 1; i <= n; i++) {
+    await pause(gap)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (dy * i) / n }] })
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+
+async function uxRound(browser) {
+  // 1. interruptible: the sidebar and a level group, each toggled twice within 100 ms, sampled every frame
+  {
+    const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, '#/levels')
+    await page.locator('h1').click()
+    const twice = (fn) => page.evaluate((src) => { const f = new Function(src); f(); setTimeout(f, 60) }, fn)
+    const sideProbe = () => ({ side: document.querySelector('.sidebar').getBoundingClientRect().width, left: document.querySelector('main').getBoundingClientRect().left,
+      folded: document.querySelector('.app').classList.contains('side-collapsed') ? 1 : 0, label: Number(getComputedStyle(document.querySelector('.sidebar .nav-text')).opacity) * 100 })
+    const sideP = framesOf(page, sideProbe, 700)
+    await pause(80) // the sampling runs before the first key
+    const t0 = Date.now()
+    await page.keyboard.press('[')
+    await pause(40)
+    const gap = Date.now() - t0
+    await page.keyboard.press('[')
+    const side = await sideP
+    await pause(300)
+    const heads = page.locator('.glist-toggle')
+    let idx = 0
+    for (let i = 0; i < await heads.count(); i++) if ((await heads.nth(i).getAttribute('aria-expanded')) === 'false') { idx = i; break }
+    await heads.nth(idx).click()
+    await pause(400)
+    const full = await page.evaluate((i) => document.querySelectorAll('.glist-group')[i].getBoundingClientRect().height, idx)
+    await heads.nth(idx).click()
+    await pause(400)
+    const folded = await page.evaluate((i) => document.querySelectorAll('.glist-group')[i].getBoundingClientRect().height, idx)
+    const groupProbe = new Function(`return () => ({ h: document.querySelectorAll('.glist-group')[${idx}].getBoundingClientRect().height })`)()
+    const groupP = framesOf(page, groupProbe, 700)
+    await pause(80)
+    await twice(`document.querySelectorAll('.glist-toggle')[${idx}].click()`)
+    const group = await groupP
+    const s = motion(side, 'side'), l = motion(side, 'left'), g = motion(group, 'h'), lab = motion(side, 'label')
+    const toggles = side.slice(1).filter((x, i) => x.folded !== side[i].folded).length
+    const travel = full - folded
+    step('the sidebar and a level group toggled twice within 100 ms: each turns round from where it is (the sidebar width still waiting for its labels), no jump between frames, back where it started',
+      gap < 100 && toggles === 2 && s.turns <= 1 && s.biggest <= 40 && l.biggest <= 40 && s.from === s.to && lab.turns <= 1 && lab.rate <= 2 && lab.from === lab.to &&
+      g.turns === 1 && g.biggest <= Math.max(40, travel * 0.35) && Math.abs(g.from - g.to) <= 1 && g.span > 5,
+      JSON.stringify({ gap, toggles, sidebar: s, labels: lab, mainLeft: l, group: g, travel: Math.round(travel), frames: [side.length, group.length] }))
+    await context.close()
+  }
+
+  // 2. the command menu's actions, the shortcuts sheet, Undo after Suspend, a double Enter on a rating
+  {
+    const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, '#/')
+    await page.keyboard.press('Control+k')
+    await page.waitForSelector('.command')
+    await page.keyboard.type('new ch')
+    await pause(250)
+    const first = await page.locator('.command-option').first().evaluate((o) => ({ name: o.querySelector('.command-main')?.textContent, caps: [...o.querySelectorAll('.command-caps kbd')].map((k) => k.textContent) }))
+    await page.keyboard.press('Enter')
+    await pause(500)
+    const at = await page.evaluate(() => location.hash)
+    step('Ctrl+K, "new ch": New character first, with its keys; Enter opens the new character page',
+      first.name === 'New character' && first.caps.length === 2 && first.caps[0].startsWith('G ') && first.caps[1] === 'N' && at.startsWith('#/characters/new'),
+      JSON.stringify({ first, at }))
+
+    await go(page, '#/')
+    await page.locator('h1').first().click()
+    await page.keyboard.press('?')
+    const sheet = page.locator('[role=dialog][aria-label="Keyboard shortcuts"]')
+    await sheet.waitFor({ timeout: 3000 }).catch(() => {})
+    const keys = await sheet.evaluate((d) => ({ groups: [...d.querySelectorAll('h3')].map((h) => h.textContent), rows: d.querySelectorAll('dt').length,
+      good: [...d.querySelectorAll('.shortcut-list > div')].some((r) => r.textContent.includes('Rate Good')), oneLine: [...d.querySelectorAll('.shortcut-list > div')].every((r) => r.getBoundingClientRect().height < 40) })).catch(() => null)
+    await page.keyboard.press('Escape')
+    await pause(250)
+    step('? opens Keyboard shortcuts: groups, a row a shortcut (Rate Good among them), each on one line; Esc closes',
+      !!keys && keys.groups.length >= 3 && keys.rows > 15 && keys.good && keys.oneLine && await sheet.count() === 0, JSON.stringify(keys))
+
+    const ids = (await get('/api/content/guests')).map((x) => x.id)
+    const held = async () => (await Promise.all(ids.map((id) => get(`/api/content/guests/${id}`)))).filter((x) => x.card_suspended === 1).map((x) => x.id).join()
+    const was = await held()
+    await go(page, '#/library/guests?group=none')
+    await page.locator('.glist-row').first().click()
+    await page.waitForSelector('.modal')
+    await pause(250)
+    await page.locator('.modal').getByRole('button', { name: /^Suspend/ }).click()
+    const toast = page.locator('.toast-box', { hasText: 'suspended' })
+    await toast.waitFor({ timeout: 3000 })
+    const now = await held()
+    const suspended = now !== was && now.split(',').length === (was ? was.split(',').length : 0) + 1 ? 1 : 0
+    const hasUndo = await toast.getByRole('button', { name: 'Undo' }).count()
+    await toast.getByRole('button', { name: 'Undo' }).click()
+    await pause(600)
+    const restored = (await held()) === was ? 0 : 1
+    const row = await page.locator('.glist-row').first().innerText()
+    step('Suspend acts at once (the dialog closes) with an Undo toast; Undo restores the card and its row',
+      suspended === 1 && hasUndo === 1 && restored === 0 && !/suspended/i.test(row), JSON.stringify({ suspended, hasUndo, restored, row }))
+
+    const before = (await get('/api/dashboard')).goal.done
+    await go(page, '#/review?kinds=scene_read&mode=new')
+    await page.waitForSelector('input[aria-label="Keyword"]')
+    await page.keyboard.type('x')
+    await page.keyboard.press('Tab')
+    await page.keyboard.type('ma1')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.typed-compare')
+    await pause(300)
+    const answers = []
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/answer')) answers.push(r.headers()['idempotency-key']) })
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await pause(1200)
+    const after = (await get('/api/dashboard')).goal.done
+    const nextShown = await page.locator('.typed-compare').count() === 0
+    step('Enter twice on a rating records one answer, and the next card waits for its own answer',
+      after - before === 1 && nextShown && new Set(answers).size === 1, JSON.stringify({ before, after, posts: answers.length, keys: new Set(answers).size, nextShown }))
+    await context.close()
+  }
+
+  // 3. phones: the safe area, and the sheets and the peek panel close with a swipe (a slow short drag springs back)
+  {
+    const { context, page } = await newPage(browser, { width: 390, height: 844 }, { hasTouch: true, isMobile: true })
+    const cdp = await context.newCDPSession(page)
+    const inset = await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34, left: 0, right: 0 } }).then(() => true, (e) => String(e.message))
+    await go(page, '#/')
+    const bar = await page.evaluate(() => {
+      const b = document.querySelector('.bottom-bar').getBoundingClientRect()
+      const tabs = [...document.querySelectorAll('.bottom-bar .bar-tab')].map((t) => t.getBoundingClientRect())
+      return { h: Math.round(b.height), bottom: Math.round(b.bottom), tabsAbove: Math.round(innerHeight - Math.max(...tabs.map((t) => t.bottom))), vh: innerHeight }
+    })
+    const widths = {}
+    for (const list of ['characters', 'words', 'guests', 'places', 'objects']) {
+      await go(page, `#/library/${list}`)
+      widths[list] = await page.evaluate(() => ({ w: innerWidth, cols: document.querySelectorAll('.glist-colhead [role=columnheader]').length }))
+    }
+    await go(page, '#/')
+    step('390 px: every Library list fits the screen (the page stays 390 px wide), with the item and its Status',
+      Object.values(widths).every((x) => x.w === 390 && x.cols <= 3), JSON.stringify(widths))
+    step('390 px with a 34 px home indicator: the bottom bar is 64 px plus the inset, its tabs above the inset',
+      inset === true && bar.h === 64 + 34 && bar.bottom === bar.vh && bar.tabsAbove >= 34, JSON.stringify({ inset, bar }))
+
+    const grab = (sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
+    const swipe = {}
+    await page.locator('.bottom-bar').getByRole('button', { name: 'Library' }).click()
+    await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}1` })
+    await pause(300)
+    let p = await grab('.sheet-head h2')
+    await touchDrag(page, cdp, p.x, p.y, 24, 8, 40)
+    await pause(400)
+    swipe.shortStays = await page.locator('.sheet').count() === 1 && await page.locator('.sheet').evaluate((e) => getComputedStyle(e).transform === 'none' || getComputedStyle(e).transform === 'matrix(1, 0, 0, 1, 0, 0)')
+    p = await grab('.sheet .sheet-row')
+    await touchDrag(page, cdp, p.x, p.y, 120, 6, 30)
+    await pause(400)
+    swipe.bodyLeft = await page.locator('.sheet').count() === 1
+    const sh = await page.locator('.sheet').evaluate((e) => e.getBoundingClientRect().height)
+    p = await grab('.sheet-handle')
+    await touchDrag(page, cdp, p.x, p.y, sh * 0.45, 12, 40)
+    await pause(500)
+    swipe.libraryGone = await page.locator('.sheet').count() === 0
+    await page.locator('.bottom-bar').getByRole('button', { name: /^More/ }).click()
+    await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}2` })
+    await pause(300)
+    p = await grab('.sheet-head h2')
+    await touchDrag(page, cdp, p.x, p.y, 50, 2, 10)
+    await pause(500)
+    swipe.moreFlicked = await page.locator('.sheet').count() === 0
+    // the sheets open with a click: Chrome may take a tap soon after a flick as stopping the fling (no click)
+    await page.locator('.bottom-bar').getByRole('button', { name: 'Library' }).click()
+    await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}3` })
+    await page.keyboard.press('Escape')
+    await pause(400)
+    swipe.escStill = await page.locator('.sheet').count() === 0
+    await go(page, '#/')
+    await page.locator('.mosaic .mq').first().tap()
+    await page.waitForSelector('aside.peek', { timeout: 3000 }).catch(() => { swipe.peekNotOpened = true })
+    await pause(400)
+    const peek = await page.locator('aside.peek').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: Math.round(r.width), top: Math.round(r.top), bottom: Math.round(r.bottom) } })
+    const barTop = await page.locator('.bottom-bar').evaluate((e) => Math.round(e.getBoundingClientRect().top))
+    p = await grab('aside.peek .sheet-handle')
+    await touchDrag(page, cdp, p.x, p.y, (peek.bottom - peek.top) * 0.4, 12, 40)
+    await pause(500)
+    swipe.peekGone = !swipe.peekNotOpened && await page.locator('aside.peek').count() === 0
+    swipe.peekSheet = peek.w === 390 && peek.bottom === barTop && peek.top >= 47
+    step('390 px: Library, More and the peek panel close with a swipe down (drag or flick); a short drag springs back; a drag in the body leaves the sheet; Esc still closes',
+      Object.values(swipe).every((v) => v === true), JSON.stringify({ ...swipe, peek, barTop }))
+    await context.close()
+  }
+}
+
 const browser = await chromium.launch()
 let files = []
 try {
@@ -2553,6 +2767,7 @@ try {
   else if (only === 'spacing') await spacing(browser)
   else if (only === 'linked') await linkedObjects(browser)
   else if (only === 'forms') await formPages(browser)
+  else if (only === 'ux') await uxRound(browser)
   else await filters(browser)
   if (!only) {
     await linkedObjects(browser)
@@ -2574,6 +2789,7 @@ try {
     await round3(browser)
     await round4(browser)
     await round5(browser)
+    await uxRound(browser)
     files = await screenshots(browser)
     files.push(...(await bigDashboard(browser)))
   }
