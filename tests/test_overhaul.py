@@ -62,7 +62,9 @@ def test_sidebar_counts(loaded):
     c = loaded.get("/api/sidebar").json()
     assert c == {"due": 0, "characters": 3, "words": 0, "guests": 2, "places": 1, "objects": 3, "attention": 0}
     sid = post(loaded, "/api/sessions", {"mode": "new"})["session_id"]
-    answer_once(loaded, sid, 5, rating=1)  # five new cards Incorrect: now in learning, so due
+    answer_once(loaded, sid, 5, rating=1)  # five new cards Incorrect: in learning, due once their step has passed
+    assert loaded.get("/api/sidebar").json()["due"] == 0
+    loaded.clock.t += timedelta(minutes=5)
     due = loaded.get("/api/sidebar").json()["due"]
     assert due == 5 == loaded.get("/api/dashboard").json()["due_now"]
 

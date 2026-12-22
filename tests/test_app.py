@@ -92,7 +92,7 @@ def test_incorrect_relearns_within_session_and_counts(loaded):
     assert s["counts"]["1"] == 1 and s["incorrect_cards"][0]["label"].startswith("f-")
 
 
-def test_review_card_answered_incorrect_stays_due_everywhere(loaded):
+def test_review_card_answered_incorrect_is_due_again_after_its_step_and_the_session_keeps_it(loaded):
     client = loaded
     sid = post(client, "/api/sessions", {"kinds": ["scene_read"]})["session_id"]
     first = client.get(f"/api/sessions/{sid}/next").json()["card"]
@@ -102,6 +102,9 @@ def test_review_card_answered_incorrect_stays_due_everywhere(loaded):
     nxt = client.get(f"/api/sessions/{sid}/next").json()
     assert nxt["card"]["card_id"] == first["card_id"] and nxt["card"]["state"] == "review"
     post(client, f"/api/sessions/{sid}/answer", {"card_id": first["card_id"], "rating": 1})
+    # in relearning: not due until its step (5 minutes) has passed, then due everywhere
+    assert client.get("/api/dashboard").json()["learning"] == 0
+    client.clock.t += timedelta(minutes=5)
     dash = client.get("/api/dashboard").json()
     assert dash["learning"] == 1 and dash["due_now"] >= 1 and dash["by_kind"]["scene_read"]["due"] >= 1
     for _ in range(20):

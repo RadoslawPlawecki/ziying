@@ -59,6 +59,10 @@ paths:
 - `tests/test_scheduler.py` holds the expected intervals: they must keep passing unchanged
 - `preview()` must equal `apply()`: the fuzz is seeded by card id and review count
 - Register another algorithm in `_FACTORIES` (`src/ziying/scheduler/__init__.py`)
+- A review card's `due_at` is a day start: the study day of its last review plus its interval in days. Due is
+  compared by study day (`due_now_sql()` in `reviews.py`, the only definition); learning steps keep exact minutes.
+  A change of `day_start_hour` moves every review due date to the new hour (`reanchor_review_due()` in `db.py`, also
+  run by `migrate_to_v11()`); `rebuild()` gives the same dates
 
 ## Import
 

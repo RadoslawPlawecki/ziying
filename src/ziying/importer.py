@@ -464,6 +464,7 @@ def restore_full(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, in
             counts[t] = len(rows)
         db.backfill(conn)
         sync_cards(conn)
+        db.migrate_to_v11(conn)  # an export of an older version: its due dates onto the restored day start
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

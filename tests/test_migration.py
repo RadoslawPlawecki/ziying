@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from datetime import datetime, timezone
 import zipfile
 from contextlib import closing
 
@@ -69,7 +70,15 @@ def test_v1_database_migrates_without_losing_anything(tmp_path, monkeypatch):
     with closing(db.connect(path)) as c:
         assert db.schema_version(c) == db.SCHEMA_VERSION
         # every card state and every review-log row kept; kinds renamed
-        assert [tuple(r) for r in c.execute(f"SELECT {CARD_COLS} FROM card WHERE id <= 3 ORDER BY id")] == cards_before
+        after = [tuple(r) for r in c.execute(f"SELECT {CARD_COLS} FROM card WHERE id <= 3 ORDER BY id")]
+        # everything kept; a review card's due date moved to the start of its study day (v11: 04:00 local, that date)
+        assert [r[:2] + r[3:] for r in after] == [tuple(r)[:2] + tuple(r)[3:] for r in cards_before]
+        for new, old in zip(after, cards_before):
+            if old[1] == "review":
+                local = datetime.fromisoformat(old[2]).astimezone()
+                assert new[2] == local.replace(hour=4, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+            else:
+                assert new[2] == old[2]
         assert [r[0] for r in c.execute("SELECT kind FROM card WHERE id <= 3 ORDER BY id")] == ["guest", "scene_read", "object"]
         assert [tuple(r) for r in c.execute(f"SELECT {LOG_COLS} FROM review_log ORDER BY id")] == logs_before
         assert {r[0] for r in c.execute("SELECT DISTINCT scheduler FROM review_log")} == {"sm2-steps"}
@@ -120,7 +129,8 @@ def test_v1_database_migrates_without_losing_anything(tmp_path, monkeypatch):
     assert r.status_code == 200, r.text
     assert client.get("/api/needs-attention").json()["total"] == 0
     sid = post(client, "/api/sessions", {"kinds": ["scene_read"], "mode": "due"})["session_id"]
-    assert client.get(f"/api/sessions/{sid}/next").json()["counts"]["learning"] == 1  # card 2, relearning, is back
+    counts = client.get(f"/api/sessions/{sid}/next").json()["counts"]
+    assert counts["learning"] + counts["waiting"] == 1  # card 2, relearning, is back (due once its step has passed)
 
 
 def test_v5_database_migrates_its_areas_set_cards_and_categories(tmp_path):

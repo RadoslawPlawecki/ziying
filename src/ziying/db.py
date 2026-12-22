@@ -22,7 +22,8 @@ from pathlib import Path
 # the session phases and the typed keyword / pinyin of the review log. v0.5 databases (8) only get their
 # settings migrated to v9: the old default themes count as unset, so they move to the default, Sky after rain.
 # migrate_to_v10() adds object.character_id, the link between an object and the character it also is.
-SCHEMA_VERSION = 10
+# migrate_to_v11() puts the due date of every card in review on the start of its study day (reanchor_review_due()).
+SCHEMA_VERSION = 11
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 GUEST_CATEGORIES = ("male", "female", "fictional", "custom")
@@ -313,6 +314,8 @@ def init_db(conn: sqlite3.Connection) -> None:
             if has_content_tables(conn) and version < SCHEMA_VERSION:
                 migrate_to_v8(conn)
                 migrate_to_v10(conn)
+            if has_content_tables(conn) and version < 11:
+                migrate_to_v11(conn)
             _run_script(conn, SCHEMA)
             backfill(conn)
             from .settings import migrate_appearance
@@ -517,6 +520,42 @@ def migrate_to_v10(conn: sqlite3.Connection) -> None:
     index comes from SCHEMA, because ADD COLUMN cannot be UNIQUE). Nothing is linked: that is the user's choice."""
     if "object" in tables(conn) and "character_id" not in columns(conn, "object"):
         conn.execute("ALTER TABLE object ADD COLUMN character_id INTEGER REFERENCES character(id) ON DELETE SET NULL")
+
+
+def migrate_to_v11(conn: sqlite3.Connection) -> None:
+    """v0.7 -> v0.7.2: due dates of cards in review were written at the start of the study day under the day start
+    of the time (an earlier hour left some at 02:00 or 03:00), so a card due at 03:00 tomorrow counted as today's in
+    one place and as later in another. Puts them on today's day start. Safe to run twice."""
+    if "card" not in tables(conn) or "setting" not in tables(conn):
+        return
+    row = conn.execute("SELECT value_json FROM setting WHERE key = 'day_start_hour'").fetchone()
+    reanchor_review_due(conn, int(json.loads(row[0])) if row else 4)
+
+
+def reanchor_review_due(conn: sqlite3.Connection, day_start_hour: int) -> int:
+    """Put the due date of every card in review where the scheduler puts it (sm2_steps `_to_review()`): the start of
+    the study day of its last review (local `day_start_hour`) plus its interval in days. rebuild() gives the same date
+    for an unchanged interval. Without a last review, the day start of the local date it is due on. The review log
+    is not touched. Returns how many due dates changed. Runs in the migration and when day_start_hour changes."""
+    from datetime import datetime, timedelta, timezone
+
+    from .scheduler.base import ReviewContext
+
+    changed = 0
+    rows = conn.execute("SELECT id, due_at, interval_days, last_reviewed_at FROM card "
+                        "WHERE state = 'review' AND due_at IS NOT NULL").fetchall()
+    for card_id, due, interval, last in rows:
+        if last and interval is not None:
+            ref = datetime.fromisoformat(last)
+            new = ReviewContext(now=ref, day_start_hour=day_start_hour).day_start(ref) + timedelta(days=float(interval))
+        else:
+            local = datetime.fromisoformat(due).astimezone()
+            new = local.replace(hour=day_start_hour, minute=0, second=0, microsecond=0)
+        value = new.astimezone(timezone.utc).isoformat()
+        if value != due:
+            conn.execute("UPDATE card SET due_at = ? WHERE id = ?", (value, card_id))
+            changed += 1
+    return changed
 
 
 def backfill(conn: sqlite3.Connection) -> None:

@@ -187,6 +187,10 @@ def update_settings(conn: sqlite3.Connection, patch: dict[str, Any]) -> dict[str
             "ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
             (key, json.dumps(value, ensure_ascii=False)),
         )
+    if "day_start_hour" in patch and patch["day_start_hour"] != current["day_start_hour"]:
+        from .db import reanchor_review_due
+
+        reanchor_review_due(conn, int(patch["day_start_hour"]))  # due dates move to the new day start
     return get_settings(conn)
 
 

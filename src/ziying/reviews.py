@@ -149,6 +149,31 @@ def study_day_start(settings: dict[str, Any], now: datetime) -> datetime:
     return make_ctx(settings, now, 0).day_start(now)
 
 
+# What "due" means: the only definition, for every number of due cards (sidebar, bottom bar, Today, the forecast's
+# today bar, Levels) and for the queue. A card in review is due from the start of its due study day
+# (day_start_hour), compared by study day: due before the next study day starts, overdue ones included. A card in
+# learning or relearning is due once its step (minutes) has passed. A session still gives a learning card whose step
+# has not passed when nothing else is left (next_card(), step 4); counts leave it out (queue_counts' "waiting").
+LEARNING_SQL = "c.state IN ('learning','relearning')"
+
+
+def next_day_start(settings: dict[str, Any], now: datetime) -> datetime:
+    return study_day_start(settings, now) + timedelta(days=1)
+
+
+def due_now_sql(settings: dict[str, Any], now: datetime) -> tuple[str, tuple[str, str]]:
+    return (f"(({LEARNING_SQL} AND c.due_at <= ?) OR (c.state = 'review' AND c.due_at < ?))",
+            (iso(now), iso(next_day_start(settings, now))))
+
+
+def due_count(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> int:
+    """Cards that can be reviewed now, of every type: the sidebar's and bottom bar's badge, Today's "due now", the
+    forecast's today bar and a full review session's learning + reviews (queue_counts) all show this number."""
+    cond, args = due_now_sql(settings, now)
+    return conn.execute(f"SELECT COUNT(*) FROM card c WHERE c.suspended = 0 AND {ready_sql(settings)} AND {cond}",
+                        args).fetchone()[0]
+
+
 def today_counts(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime) -> dict[str, int]:
     start = iso(study_day_start(settings, now))
     words = conn.execute("SELECT COUNT(*) FROM card WHERE introduced_at >= ? AND kind = 'word_read'", (start,)).fetchone()[0]
@@ -165,28 +190,28 @@ PHASES = ("reviews", "new")
 def queue_counts(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str, Any], now: datetime,
                  phase: str | None = None) -> dict[str, int]:
     """Cards left: learning, due reviews and new cards for today. A session phase narrows it: 'reviews' has
-    no new cards, 'new' no due reviews (cards in learning count in both)."""
+    no new cards, 'new' no due reviews (cards in learning count in both). In mode 'due', learning + review is
+    due_count() for the filter (due_now_sql). `waiting`: cards in learning whose step has not passed yet (not due;
+    a session gives them last)."""
     where, args = _filter_sql(flt, settings)
     mode = flt.get("mode", "due")
     now_s = iso(now)
-    today = iso(study_day_start(settings, now))
-    # cards answered Incorrect (learning / relearning) always count: they stay in the
-    # queue until answered correctly, whether or not their short repeat delay has passed
-    learning = conn.execute(
-        f"SELECT COUNT(*) FROM card c WHERE {where} AND c.state IN ('learning','relearning')", args
-    ).fetchone()[0]
+    learning, waiting = conn.execute(
+        f"SELECT COALESCE(SUM(c.due_at <= ?), 0), COALESCE(SUM(c.due_at > ?), 0) FROM card c WHERE {where} AND {LEARNING_SQL}",
+        (now_s, now_s, *args),
+    ).fetchone()
     review = 0
     if mode in ("due", "overdue") and phase != "new":
-        cutoff = today if mode == "overdue" else now_s
-        op = "<" if mode == "overdue" else "<="
+        # due by study day; overdue: due before today's study day
+        cutoff = study_day_start(settings, now) if mode == "overdue" else next_day_start(settings, now)
         review = conn.execute(
-            f"SELECT COUNT(*) FROM card c WHERE {where} AND c.state = 'review' AND c.due_at {op} ?", (*args, cutoff)
+            f"SELECT COUNT(*) FROM card c WHERE {where} AND c.state = 'review' AND c.due_at < ?", (*args, iso(cutoff))
         ).fetchone()[0]
     new, new_words = 0, 0
     if mode in ("due", "new") and phase != "reviews":
         left = new_left(conn, where, args, settings, now)
         new, new_words = left["cards"] + left["words"], left["words"]
-    return {"learning": learning, "review": review, "new": new, "new_words": new_words}
+    return {"learning": learning, "review": review, "new": new, "new_words": new_words, "waiting": waiting}
 
 
 def next_card(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str, Any], now: datetime,
@@ -206,12 +231,11 @@ def next_card(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str,
         return row
     # 2. review cards: due today first, then yesterday, oldest backlog last
     if mode in ("due", "overdue") and counts["review"] > 0:
-        cutoff = iso(study_day_start(settings, now)) if mode == "overdue" else now_s
-        op = "<" if mode == "overdue" else "<="
+        cutoff = study_day_start(settings, now) if mode == "overdue" else next_day_start(settings, now)
         row = conn.execute(
-            f"SELECT c.* FROM card c WHERE {where} AND c.state = 'review' AND c.due_at {op} ? "
+            f"SELECT c.* FROM card c WHERE {where} AND c.state = 'review' AND c.due_at < ? "
             "ORDER BY c.due_at DESC, c.id LIMIT 1",
-            (*args, cutoff),
+            (*args, iso(cutoff)),
         ).fetchone()
         if row:
             return row
@@ -620,19 +644,23 @@ FORECAST_MAX_DAYS = 366
 
 
 def forecast(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, days: int) -> list[dict[str, Any]]:
-    """Review cards falling due on each of the next `days` study days; today includes everything overdue."""
+    """Cards due on each of the next `days` study days. Today is due_count() (overdue reviews and learning cards whose
+    step has passed included); later days are the review cards falling due that day."""
     days = max(1, min(FORECAST_MAX_DAYS, int(days)))
     today = study_day_start(settings, now)
     active = f"c.suspended = 0 AND {ready_sql(settings)}"
+    one = lambda sql, *a: conn.execute(sql, a).fetchone()[0]  # noqa: E731
     out = []
     for i in range(days):
         start = today + timedelta(days=i)
         end = start + timedelta(days=1)
-        lo = "" if i == 0 else iso(start)
-        n = conn.execute(
-            f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'review' AND c.due_at >= ? AND c.due_at < ?", (lo, iso(end))
-        ).fetchone()[0]
-        out.append({"date": (today + timedelta(days=i, hours=1)).astimezone().date().isoformat(), "count": n})
+        day: dict[str, Any] = {"date": (start + timedelta(hours=1)).astimezone().date().isoformat()}
+        if i == 0:
+            day["count"] = due_count(conn, settings, now)
+        else:
+            day["count"] = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'review' AND c.due_at >= ? AND c.due_at < ?",
+                               iso(start), iso(end))
+        out.append(day)
     return out
 
 
@@ -649,16 +677,17 @@ LEFT JOIN guest g ON g.id = c.guest_id LEFT JOIN place p ON p.id = c.place_id LE
 
 
 def due_on(conn: sqlite3.Connection, settings: dict[str, Any], now: datetime, offset: int) -> dict[str, Any]:
-    """The review cards of one day of the forecast (`offset` study days from today; today includes everything
-    overdue), the same cards forecast() counts, in the order they fall due."""
+    """The cards of one day of the forecast (`offset` study days from today; today is due_now_sql(), overdue and
+    learning included), the same cards forecast() counts, in the order they fall due."""
     offset = max(0, min(FORECAST_MAX_DAYS - 1, int(offset)))
     start = study_day_start(settings, now) + timedelta(days=offset)
     end = start + timedelta(days=1)
     active = f"c.suspended = 0 AND {ready_sql(settings)}"
-    rows = conn.execute(
-        f"{_DUE_ITEM_SQL} WHERE {active} AND c.state = 'review' AND c.due_at >= ? AND c.due_at < ? ORDER BY c.due_at, c.id",
-        ("" if offset == 0 else iso(start), iso(end)),
-    ).fetchall()
+    if offset == 0:
+        cond, args = due_now_sql(settings, now)
+    else:
+        cond, args = "c.state = 'review' AND c.due_at >= ? AND c.due_at < ?", (iso(start), iso(end))
+    rows = conn.execute(f"{_DUE_ITEM_SQL} WHERE {active} AND {cond} ORDER BY c.due_at, c.id", args).fetchall()
     date = (start + timedelta(hours=1)).astimezone().date().isoformat()
     return {"date": date, "offset": offset, "cards": [dict(r) for r in rows]}
 
@@ -843,16 +872,17 @@ def character_wall(conn: sqlite3.Connection, settings: dict[str, Any]) -> dict[s
 
 
 def review_status(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
-    """Whether Review (all due) has anything now, and if not, when the next card is due: the next review card,
-    or the next study day when new cards wait only for the daily limit. Cards answered Incorrect are always
-    available (the session gives them early when nothing else is left), so they never make "nothing"."""
+    """Whether Review (all due) has anything now, and if not, when the next card is due: a learning card's step, the
+    next review card (from the start of its study day), or the next study day when new cards wait only for the daily
+    limit. The same count as the badges (due_count) and today's new cards."""
     settings = get_settings(conn)
     flt = {"mode": "due"}
     c = queue_counts(conn, flt, settings, now)
     available = c["learning"] + c["review"] + c["new"]
     where, args = _filter_sql(flt, settings)
     nxt = conn.execute(
-        f"SELECT MIN(c.due_at) FROM card c WHERE {where} AND c.state = 'review' AND c.due_at > ?", (*args, iso(now))
+        f"SELECT MIN(c.due_at) FROM card c WHERE {where} AND ((c.state = 'review' AND c.due_at >= ?) OR ({LEARNING_SQL} AND c.due_at > ?))",
+        (*args, iso(next_day_start(settings, now)), iso(now)),
     ).fetchone()[0]
     candidates = [datetime.fromisoformat(nxt)] if nxt else []
     for group, (_, limit_key) in NEW_GROUPS.items():
@@ -871,8 +901,7 @@ def sidebar_counts(conn: sqlite3.Connection, now: datetime) -> dict[str, int]:
     active = f"c.suspended = 0 AND {ready_sql(settings)}"
     one = lambda sql, *a: conn.execute(sql, a).fetchone()[0]  # noqa: E731
     return {
-        "due": one(f"SELECT COUNT(*) FROM card c WHERE {active} AND (c.state IN ('learning','relearning') "
-                   "OR (c.state = 'review' AND c.due_at <= ?))", iso(now)),
+        "due": due_count(conn, settings, now),
         "characters": one("SELECT COUNT(*) FROM character"),
         "words": one("SELECT COUNT(*) FROM word"),
         "guests": one("SELECT COUNT(*) FROM guest"),
@@ -898,9 +927,12 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     ready = ready_sql(settings)
     active = f"c.suspended = 0 AND {ready}"
     cards_total = one("SELECT COUNT(*) FROM card")
-    due_review = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'review' AND c.due_at <= ?", now_s)
+    due_review = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'review' AND c.due_at < ?",
+                     iso(next_day_start(settings, now)))
     overdue = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'review' AND c.due_at < ?", today_s)
-    learning = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state IN ('learning','relearning')")
+    learning = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND {LEARNING_SQL} AND c.due_at <= ?", now_s)
+    due_now_cond, a_now = due_now_sql(settings, now)
+    due_now = due_count(conn, settings, now)
     new_available = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'new' AND c.kind <> 'word_read'")
     new_words_available = one(f"SELECT COUNT(*) FROM card c WHERE {active} AND c.state = 'new' AND c.kind = 'word_read'")
     paused = one(f"SELECT COUNT(*) FROM card c WHERE c.kind <> 'word_read' AND NOT {ready}")
@@ -915,11 +947,10 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     by_kind: dict[str, dict[str, int]] = {}
     for r in conn.execute(
         f"SELECT c.kind, COUNT(*) AS total, "
-        f"SUM(CASE WHEN {active} AND ((c.state = 'review' AND c.due_at <= ?) OR "
-        f"c.state IN ('learning','relearning')) THEN 1 ELSE 0 END) AS due, "
+        f"SUM(CASE WHEN {active} AND {due_now_cond} THEN 1 ELSE 0 END) AS due, "
         f"SUM(CASE WHEN {active} AND c.state = 'new' THEN 1 ELSE 0 END) AS new "
         f"FROM card c GROUP BY c.kind",
-        (now_s,),
+        a_now,
     ):
         by_kind[r["kind"]] = {"total": r["total"], "due": r["due"] or 0, "new": r["new"] or 0}
 
@@ -929,7 +960,7 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
     return {
         "items": items,
         "cards_total": cards_total,
-        "due_now": due_review + learning,
+        "due_now": due_now,
         "due_review": due_review,
         "overdue": overdue,
         "learning": learning,
@@ -946,9 +977,9 @@ def dashboard(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
         "needs_attention": attention,
         "suspended": suspended,
         "reviews_today": reviews_today,
-        # the goal is every card due today: reviews done so far and cards still left (due, learning, new for today)
-        "goal": {"done": reviews_today, "left": due_review + learning + new_today + new_words_today},
-        "estimate_minutes": estimate_minutes(conn, settings, now, due_review + learning + new_today + new_words_today),
+        # the goal: reviews done so far and cards still left (due now and new for today)
+        "goal": {"done": reviews_today, "left": due_now + new_today + new_words_today},
+        "estimate_minutes": estimate_minutes(conn, settings, now, due_now + new_today + new_words_today),
         "hardest": hardest_characters(conn, settings, now),
         "hardest_total": hardest_count(conn, settings, now),
         "new_this_week": new_this_week(conn, settings, now),
@@ -970,10 +1001,11 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
     """One row per level: characters, mastered, all its cards
     (new/learning/young/mature, due today) and the same broken down by card type in `by_kind`; `available` (and
     `available_up_to` for this level and every one below) is how many cards a review session would offer now, and
-    `due_now` the part of it that is not new: cards in learning and reviews due by now (Levels' Review N). A review
-    due later today is in `due_today` only, since a session started now does not show it."""
+    `due_now` the part of it that is not new (Levels' Review N); `due_today` the same cards counted from the cards
+    themselves (due_now_sql: reviews by study day, learning once its step has passed)."""
     settings = get_settings(conn)
-    tomorrow = iso(study_day_start(settings, now) + timedelta(days=1))
+    tomorrow = iso(next_day_start(settings, now))
+    now_s = iso(now)
     levels = {
         r["number"]: {"number": r["number"], "title": r["title"], "notes": r["notes"]}
         for r in conn.execute("SELECT * FROM level ORDER BY number")
@@ -1006,8 +1038,9 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
             continue
         lvl["cards"][r["kind"]] = lvl["cards"].get(r["kind"], 0) + 1
         kind = lvl["by_kind"].setdefault(r["kind"], counts())
-        due = bool(r["ready"]) and not r["suspended"] and (
-            r["state"] in ("learning", "relearning") or (r["state"] == "review" and bool(r["due_at"]) and r["due_at"] < tomorrow)
+        # due as due_now_sql() has it
+        due = bool(r["ready"]) and not r["suspended"] and bool(r["due_at"]) and (
+            (r["state"] in ("learning", "relearning") and r["due_at"] <= now_s) or (r["state"] == "review" and r["due_at"] < tomorrow)
         )
         for target in (lvl, kind):
             target["cards_total"] += 1
@@ -1169,7 +1202,8 @@ def session_next(conn: sqlite3.Connection, session_id: int, now: datetime) -> di
     left = queue_counts(conn, flt, settings, now, phase)
     out = {
         "done": card is None, "phase": phase, "reviewed": reviewed, "counts": queue_counts(conn, flt, settings, now),
-        "progress": {"done": done_in(phase), "left": left["learning"] + left["review"] + left["new"]},
+        # the session's own count also has the learning cards waiting for their step: it gives them before it ends
+        "progress": {"done": done_in(phase), "left": left["learning"] + left["review"] + left["new"] + left["waiting"]},
     }
     if card is not None:
         out["card"] = card_view(conn, card, settings, now, session_id)
