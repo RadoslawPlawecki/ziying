@@ -48,5 +48,5 @@ describe('v0.6.2 round 2: the review card of a guest, place or object', () => {
     expect(box.querySelector('h3')!.textContent).toBe('Used in')
     expect(screen.getByRole('button', { name: 'Show all' })).toBeTruthy()
     expect(box.textContent).not.toMatch(/\d/)
-  })
+  }, 20_000) // its first step imports the card's whole module graph, slow while every test file runs at once
 })
