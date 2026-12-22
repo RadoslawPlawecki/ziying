@@ -1,6 +1,6 @@
-// The API client: idempotency keys on writes.
+// The API client: idempotency keys on writes, and the cache a write drops (stale-while-revalidate).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api, clearApiCache } from './api'
+import { affects, api, clearApiCache, isFresh, peek } from './api'
 
 type Sent = { method: string; url: string; key: string | null }
 
@@ -44,5 +44,41 @@ describe('idempotency keys', () => {
     }))
     await api.post('/api/sessions/1/answer', { card_id: 1, rating: 3 }, { key: 'card-7' })
     expect(keys).toEqual(['card-7', 'card-7'])
+  })
+})
+
+describe('the cache a write drops', () => {
+  it('an answer drops counts and lists but keeps the settings and the backups; a backup drops only the backups', async () => {
+    const answer = affects('/api/sessions/3/answer')
+    expect(['/api/dashboard', '/api/sidebar', '/api/levels', '/api/content/characters', '/api/forecast?days=30'].every(answer)).toBe(true)
+    expect(['/api/settings', '/api/backups', '/api/about'].some(answer)).toBe(false)
+    expect(affects('/api/cards/12/suspend')('/api/dashboard')).toBe(true)
+    expect(affects('/api/content/objects')('/api/settings')).toBe(false)
+    expect(affects('/api/content/objects')('/api/content/characters')).toBe(true)
+    const backup = affects('/api/backups')
+    expect([backup('/api/backups'), backup('/api/dashboard')]).toEqual([true, false])
+    expect(affects('/api/settings')('/api/about')).toBe(true) // settings, restore, import: everything
+  })
+
+  it('fresh copies open their page at once; a write drops the ones it affects, and the rest stay', async () => {
+    stubFetch()
+    await api.get('/api/dashboard')
+    await api.get('/api/settings')
+    expect([isFresh('/api/dashboard'), isFresh('/api/settings')]).toEqual([true, true])
+    await api.post('/api/sessions/1/answer', { card_id: 1, rating: 3 })
+    expect(peek('/api/dashboard')).toBeNull()
+    expect(isFresh('/api/dashboard')).toBe(false)
+    expect(isFresh('/api/settings')).toBe(true)
+  })
+
+  it('a copy older than a minute is no longer fresh', async () => {
+    stubFetch()
+    const now = Date.now()
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now)
+    await api.get('/api/levels')
+    spy.mockReturnValue(now + 61_000)
+    expect(isFresh('/api/levels')).toBe(false)
+    expect(peek('/api/levels')).not.toBeNull() // still there to show under a refresh, but the page waits
+    spy.mockRestore()
   })
 })

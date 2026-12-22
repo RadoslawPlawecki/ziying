@@ -420,30 +420,62 @@ async function request<T>(method: string, url: string, body?: unknown, key?: str
   return res.json() as Promise<T>
 }
 
-/* An in-memory copy of every GET answer, so a page opens with its data at once (and a sidebar link can load a
-   page's data while hovered). Pages still ask the server each time they open and replace the copy; any change
-   (POST, PUT, DELETE) drops every copy, so nothing outdated is shown after an edit or a review. */
-const cache = new Map<string, unknown>()
+/* Stale-while-revalidate: an in-memory copy of every GET answer, so a page opens with its data at once (and a
+   sidebar link can load a page's data while hovered). A page still asks the server each time it opens and replaces
+   the copy. A change (POST, PUT, DELETE) drops the copies it can affect (`affects()`), before it is sent and again
+   when it is done, so a page it touched waits for fresh data instead of showing old numbers; the others keep theirs.
+   A copy older than FRESH_MS opens its page only after the fresh answer (or the 300 ms wait in App). */
+const cache = new Map<string, { data: unknown; at: number }>()
 const inflight = new Map<string, Promise<unknown>>()
+export const FRESH_MS = 60_000
 
 /** The last answer for `url`, if there is one (no request). */
-export function peek<T>(url: string): T | null { return (cache.get(url) as T | undefined) ?? null }
+export function peek<T>(url: string): T | null { return (cache.get(url)?.data as T | undefined) ?? null }
+/** True when `url` has an answer no change has dropped since, younger than FRESH_MS: its page can show it at once. */
+export function isFresh(url: string): boolean {
+  const e = cache.get(url)
+  return !!e && Date.now() - e.at < FRESH_MS
+}
 export function clearApiCache() { cache.clear(); inflight.clear() }
 
 function cachedGet<T>(url: string): Promise<T> {
   const running = inflight.get(url)
   if (running) return running as Promise<T>
   const gen = generation
-  const p = request<T>('GET', url).then((d) => { if (gen === generation) cache.set(url, d); return d })
+  const p = request<T>('GET', url).then((d) => { if (gen === generation) cache.set(url, { data: d, at: Date.now() }); return d })
     .finally(() => { if (inflight.get(url) === p) inflight.delete(url) })
   inflight.set(url, p)
   return p
 }
+
+/* What a write can change, by the GET addresses it leaves alone. A review (answers, undo, suspension) changes counts,
+   states and due dates everywhere, but not the settings, the dictionaries or the backups; an edit of content leaves
+   the settings and the dictionaries; a backup changes only the list of backups. Anything else (settings, import,
+   restore, rebuild, setup) drops every copy. */
+const NEVER_CHANGED = ['/api/about', '/api/words/dictionary', '/api/dictionary/', '/api/lookup']
+export function affects(writeUrl: string): (getUrl: string) => boolean {
+  const w = writeUrl.split('?')[0]
+  const keep = (prefixes: string[]) => (u: string) => !prefixes.some((p) => u.startsWith(p))
+  if (w === '/api/backups') return (u) => u.startsWith('/api/backups')
+  if (w.startsWith('/api/sessions') || /^\/api\/(cards(\/\d+)?|content\/[a-z]+\/\d+)\/suspend$/.test(w)) {
+    return keep([...NEVER_CHANGED, '/api/settings', '/api/resources', '/api/search', '/api/object-links', '/api/backups'])
+  }
+  if (w.startsWith('/api/content') || w.startsWith('/api/levels') || w.startsWith('/api/words')) {
+    return keep([...NEVER_CHANGED, '/api/settings', '/api/resources'])
+  }
+  return () => true
+}
+
 let generation = 0
-function change<T>(p: Promise<T>): Promise<T> {
+function drop(writeUrl: string) {
+  const hit = affects(writeUrl)
+  for (const u of [...cache.keys()]) if (hit(u)) cache.delete(u)
+  for (const u of [...inflight.keys()]) if (hit(u)) inflight.delete(u)
+}
+function change<T>(url: string, p: Promise<T>): Promise<T> {
   generation++
-  clearApiCache()
-  return p.finally(() => { generation++; clearApiCache() })
+  drop(url)
+  return p.finally(() => { generation++; drop(url) })
 }
 
 /* Every write carries an idempotency key. The caller may give one (an answer's key is the shown card's, so a second
@@ -451,12 +483,12 @@ function change<T>(p: Promise<T>): Promise<T> {
    one's key, and the server does it once. A file upload always gets a key of its own. */
 const writing = new Map<string, { key: string; n: number }>()
 function write<T>(method: string, url: string, body: unknown, key?: string): Promise<T> {
-  if (key || body instanceof FormData) return change(request<T>(method, url, body, key ?? newKey()))
+  if (key || body instanceof FormData) return change(url, request<T>(method, url, body, key ?? newKey()))
   const sig = `${method} ${url} ${body === undefined ? '' : JSON.stringify(body)}`
   const entry = writing.get(sig) ?? { key: newKey(), n: 0 }
   entry.n++
   writing.set(sig, entry)
-  return change(request<T>(method, url, body, entry.key)).finally(() => {
+  return change(url, request<T>(method, url, body, entry.key)).finally(() => {
     if (--entry.n === 0 && writing.get(sig) === entry) writing.delete(sig)
   })
 }

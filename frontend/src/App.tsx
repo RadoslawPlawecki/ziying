@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, type SidebarCounts } from './api'
+import { api, isFresh, type SidebarCounts } from './api'
 import CommandSearch from './components/CommandSearch'
 import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
 import BottomBar, { PHONE, useMedia } from './components/BottomBar'
@@ -8,7 +8,7 @@ import ShortcutsDialog, { touchOnly } from './components/ShortcutsDialog'
 import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
 import { enter, hashOf, readEntry, type Entry } from './entry'
-import { documentTitle, navItems, prefetchRoute, redirectOf } from './nav'
+import { documentTitle, navItems, prefetchRoute, redirectOf, routeData } from './nav'
 import { useLabels } from './settings'
 import DashboardPage from './pages/Dashboard'
 import ReviewPage from './pages/Review'
@@ -149,6 +149,10 @@ export default function App() {
         restoring.current = scrollOf.has(next.key)
         startTransition(() => setRoute(next))
       }
+      // its data in the cache and untouched by any change since: the page opens at once and refreshes itself;
+      // otherwise it waits for the fresh answer (at most DATA_WAIT_MS, then its skeleton)
+      const urls = routeData(next.path)
+      if (urls.length > 0 && urls.every(isFresh)) { void prefetchRoute(next.path); show(); return }
       Promise.race([prefetchRoute(next.path), new Promise((r) => window.setTimeout(r, DATA_WAIT_MS))]).then(show)
     }
     const unload = (e: BeforeUnloadEvent) => { if (leaveGuard) { e.preventDefault(); e.returnValue = '' } }

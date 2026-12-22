@@ -51,7 +51,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/entry.ts`: history entries (where a page was opened from);
   `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages
 - `frontend/src/format.ts`: every date, time and number shown
-- `frontend/src/api.ts`: typed API client with a GET cache; every write carries an idempotency key
+- `frontend/src/api.ts`: typed API client. GET cache: a page whose data is fresh (60 s) and untouched by a write
+  since (`affects()`) opens at once, never with old numbers; every write carries an idempotency key
 - `frontend/src/shortcuts.ts`: every keyboard shortcut; `frontend/src/nav.ts`: pages and their G keys
 - `tests/`: backend tests and repository scans; frontend tests sit in `frontend/src/` as `*.test.ts(x)`
 
