@@ -2,7 +2,7 @@
 // neighbours loaded ahead), Review with nothing due (the page stays, a message says when), and the sidebar
 // footer as ordinary rows.
 import { LEVEL_AND_NOTES } from './components/dialogFields'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Character, Word } from './api'
 import { clearApiCache } from './api'
@@ -179,7 +179,10 @@ describe('the peek panel', () => {
     view.rerender(<SettingsProvider initial={testSettings()}>{rows}<PeekPanel item={{ kind: 'character', id: 3 }} onOpen={() => {}} onClose={() => {}} listKind="character" /></SettingsProvider>)
     expect(document.querySelector('aside.peek')).toBe(aside) // the same panel
     expect(document.querySelector('.peek-skeleton')).toBeNull() // no loading state: it was loaded ahead
-    expect(document.querySelector('.peek-main')!.textContent).toBe('kw3')
-    expect(document.querySelector('.peek-content')!.className).toBe('peek-content') // the content crossfades (CSS)
+    // the new content is there at once, over the old one while they crossfade (one grid cell); then the old goes
+    const contents = () => [...document.querySelectorAll('.peek-swap > .peek-content')]
+    expect(contents().at(-1)!.querySelector('.peek-main')!.textContent).toBe('kw3')
+    await waitFor(() => expect(contents()).toHaveLength(1))
+    expect(contents()[0].querySelector('.peek-main')!.textContent).toBe('kw3')
   })
 })

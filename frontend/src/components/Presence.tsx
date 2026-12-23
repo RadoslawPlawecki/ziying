@@ -1,65 +1,99 @@
-/* Opening and closing popovers, menus and dialogs smoothly. They grow in from 97 % and fade in over 140 ms
-   (ease-out) and leave the reverse way over 100 ms (ease-in), scaled from the control that opened them (index.css:
-   .pop-anim). Only transform and opacity move, as CSS transitions: closed while still opening, one goes back from
-   where it is, and opened again while leaving, it turns round. Under reduced motion they appear and go at once.
+/* Opening and closing what comes and goes: popovers, menus, Select lists, dialogs, sheets and the peek panel, on
+   Motion (the library) with the tokens of motion.ts.
+   - popover, menu, Select (`pop`): 160 ms in (ease-out) from 95 %, scaled from the control that opened them; out
+     over 120 ms (ease-in) back towards it
+   - dialog (`dialog`): 200 ms in from 97 %, from the centre, 160 ms out; its backdrop fades with it
+   - the peek panel (`slide-x`) and sheets (`slide-y`): slide in over 200 ms and out over 160 ms (ease-in-out)
+   Each move starts from where the element is: closed while still opening, it goes back from there, and opened
+   again while leaving, it turns round. Under reduced motion all of them fade over 80 ms, nothing scales or slides.
 
-   <Presence> keeps showing its last children for as long as their close animation runs, after the parent has
-   stopped giving them, and only then unmounts them:
+   <Presence> keeps showing its last children for as long as their close motion runs, after the parent has
+   stopped giving them, and only then unmounts them (Motion's AnimatePresence):
      <Presence>{open && <Modal …/>}</Presence>
-   The element that animates calls usePopMotion(ref) and adds `is-leaving` while it leaves. */
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
-
-interface Exit { leaving: boolean; done: () => void }
-const ExitContext = createContext<Exit>({ leaving: false, done: () => {} })
-
-const given = (c: ReactNode) => c !== null && c !== undefined && c !== false && c !== ''
+   The element that moves calls usePopMotion(ref, …) and adds `is-leaving` while it leaves. */
+import { AnimatePresence, animate, usePresence } from 'motion/react'
+import { useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { EASE_IN, EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, reducedTween, tween } from '../motion'
 
 export function Presence({ children }: { children: ReactNode }) {
-  const shown = given(children)
-  const last = useRef<ReactNode>(null)
-  if (shown) last.current = children
-  const [gone, setGone] = useState(!shown)
-  if (shown && gone) setGone(false)
-  const done = useCallback(() => setGone(true), [])
-  if (!shown && gone) return null
-  return <ExitContext.Provider value={{ leaving: !shown, done }}>{shown ? children : last.current}</ExitContext.Provider>
+  return <AnimatePresence>{children}</AnimatePresence>
 }
 
-/** For the element that animates (`root`; `panel` is the part that scales, `root` itself by default):
- *  scales it from the control that had the focus when it opened, and once it is leaving, waits for its close
- *  animations to end before <Presence> unmounts it. Returns whether it is leaving. */
-export function usePopMotion(root: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null> = root): boolean {
-  const { leaving, done } = useContext(ExitContext)
+export type PopKind = 'pop' | 'dialog' | 'slide-x' | 'slide-y'
+
+type Values = Record<string, number | string>
+/** Where each kind comes from and goes to (its hidden state), and how long. */
+function hidden(kind: PopKind): Values {
+  if (kind === 'pop') return { opacity: 0, scale: MOTION.popScale }
+  if (kind === 'dialog') return { opacity: 0, scale: MOTION.dialogScale }
+  return kind === 'slide-x' ? { x: '100%' } : { y: '100%' }
+}
+const SHOWN: Record<PopKind, Values> = {
+  pop: { opacity: 1, scale: 1 }, dialog: { opacity: 1, scale: 1 }, 'slide-x': { x: '0%' }, 'slide-y': { y: '0%' },
+}
+/** The hidden state as inline style, for the very first frame (Motion writes its own values from its next frame). */
+function holdHidden(el: HTMLElement, v: Values) {
+  if (v.opacity != null) el.style.opacity = String(v.opacity)
+  const t = [v.x != null && `translateX(${v.x})`, v.y != null && `translateY(${v.y})`, v.scale != null && `scale(${v.scale})`].filter(Boolean)
+  if (t.length) el.style.transform = t.join(' ')
+}
+/** From one state to another, both given: Motion would otherwise start from the value it reads on the element. */
+const between = (a: Values, b: Values) => Object.fromEntries(Object.keys(b).map((k) => [k, [a[k], b[k]]])) as Record<string, (number | string)[]>
+function timing(kind: PopKind, dir: 'in' | 'out') {
+  if (kind === 'pop') return dir === 'in' ? tween(MOTION.popIn, EASE_OUT) : tween(MOTION.popOut, EASE_IN)
+  if (kind === 'dialog') return dir === 'in' ? tween(MOTION.dialogIn, EASE_OUT) : tween(MOTION.dialogOut, EASE_IN)
+  return tween(dir === 'in' ? MOTION.move : MOTION.moveOut, EASE_IN_OUT)
+}
+
+/** For the element that moves (`panel`, inside `root`, which fades as the backdrop when it is another element):
+ *  moves it in once it is `ready` (until then it waits where it comes from) and, once it is leaving, moves it out
+ *  and only then lets <Presence> unmount it. A `pop` scales from the control that had the focus when it opened.
+ *  Returns whether it is leaving. */
+export function usePopMotion(root: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null> = root,
+  kind: PopKind = 'pop', ready = true): boolean {
+  const [isPresent, safeToRemove] = usePresence()
+  const leaving = !isPresent
   // the control that opened it: the focused element while it first renders
   const [trigger] = useState(() => (typeof document !== 'undefined' ? document.activeElement : null))
+  const shown = useRef(false) // it has started to move in at least once
+  const wanted = useRef(isPresent)
+  wanted.current = isPresent
   useLayoutEffect(() => {
     const el = panel.current
-    if (!el || !(trigger instanceof HTMLElement) || trigger === document.body || el.contains(trigger)) return
+    if (!el || kind !== 'pop' || !(trigger instanceof HTMLElement) || trigger === document.body || el.contains(trigger)) return
     const t = trigger.getBoundingClientRect()
     const p = el.getBoundingClientRect()
     if (!p.width || !t.width) return
     el.style.transformOrigin = `${Math.round(t.left + t.width / 2 - p.left)}px ${Math.round(t.top + t.height / 2 - p.top)}px`
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    if (!leaving) return
-    let cancelled = false
-    const el = root.current
-    // what moves it out: its opacity and transform transitions (or a close animation, "-out")
-    const exits = el && typeof el.getAnimations === 'function'
-      ? el.getAnimations({ subtree: true }).filter((a) => String((a as CSSAnimation).animationName ?? '').endsWith('-out')
-        || ['opacity', 'transform'].includes(String((a as CSSTransition).transitionProperty ?? '')))
-      : []
-    if (!exits.length) { done(); return }
-    const finish = () => { if (!cancelled) done() }
-    // a close animation cancelled by the browser (the element hidden) also ends it; the timer is only a fallback
-    Promise.all(exits.map((a) => a.finished)).then(finish, finish)
-    const safety = window.setTimeout(finish, 2000)
-    return () => { cancelled = true; window.clearTimeout(safety) }
-  }, [leaving, done, root])
+    const el = panel.current
+    const back = root.current && root.current !== el ? root.current : null
+    if (!el) { if (!isPresent) safeToRemove?.(); return }
+    const still = prefersReducedMotion()
+    const from = still ? { opacity: 0 } : hidden(kind)
+    const to = still ? { opacity: 1 } : SHOWN[kind]
+    const first = isPresent && !shown.current
+    if (first) {
+      // first in: where it comes from, already this frame (it waits there until ready)
+      holdHidden(el, from)
+      if (back) back.style.opacity = '0'
+      if (!ready) return
+    }
+    if (isPresent && !ready) return
+    shown.current = true
+    const t = still ? reducedTween() : timing(kind, isPresent ? 'in' : 'out')
+    // the first time in from its hidden state; back in (turned round) or out: from where it is
+    const runs = [animate(el, first ? between(from, to) : isPresent ? to : from, t)]
+    if (back) runs.push(animate(back, { opacity: first ? [0, 1] : isPresent ? 1 : 0 }, t))
+    if (!isPresent) {
+      Promise.all(runs.map((r) => r.finished)).then(() => { if (!wanted.current) safeToRemove?.() }, () => {})
+    }
+  }, [isPresent, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   return leaving
 }
 
-/** A popover or menu box with the open and close animation. */
+/** A popover or menu box with the open and close motion. */
 export function PopPanel({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
   const ref = useRef<HTMLDivElement>(null)
   const leaving = usePopMotion(ref)

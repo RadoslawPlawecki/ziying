@@ -2,6 +2,7 @@
    that cycles Light → Dark → System. Collapsed, the tooltip names the mode. */
 import { usePrefersDark, useSettings } from '../settings'
 import type { Mode } from '../theme/appearance'
+import { IconSwap } from './Moving'
 
 const PATHS: Record<Mode, string> = {
   light: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
@@ -28,7 +29,7 @@ export default function ModeToggle({ collapsed = false }: { collapsed?: boolean 
   return (
     <button type="button" className="nav-item mode-toggle" title={collapsed ? NAMES[mode] : tip} aria-label={tip}
             onClick={() => { setAppearance({ mode: NEXT[mode] }).catch(() => {}) }}>
-      <ModeIcon mode={mode} />
+      <IconSwap id={mode}><ModeIcon mode={mode} /></IconSwap>
       <span className="nav-text" aria-hidden="true">{NAMES[mode]}</span>
     </button>
   )

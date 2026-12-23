@@ -14,6 +14,10 @@ import { useLabels, type Labels } from '../settings'
 import { Presence } from '../components/Presence'
 import { openReview } from '../components/NothingToReview'
 import { PeekFrame, PeekPanel, hanziColumn, useAudioToggle, usePeeked, type PeekItem } from '../components/Peek'
+import Swap from '../components/Swap'
+import { animate, cubicBezier } from 'motion/react'
+import { EASE_OUT, MOTION, firstInTab, prefersReducedMotion, tween } from '../motion'
+import { contentWidth, useSettledWidth } from '../layoutMove'
 import Tip from '../components/Tip'
 
 export function startReview(scope: SessionScope | Record<string, string | number | null | undefined>) {
@@ -127,20 +131,6 @@ export function useForecastRange(): [number, (n: number) => void] {
 export const BAR_MIN = 6
 export const BAR_GAP = 2
 
-/** The width of an element, followed as it changes (null until measured, and where nothing can measure). */
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number | null] {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w]
-}
-
 interface Bar { key: string; date: string; count: number; title: string }
 
 /** Bars of one day each, or of one week each (the first day of the week names it). Today's bar is the cards due
@@ -182,7 +172,7 @@ export function monthTicks(dates: string[], every: number): (string | null)[] {
 
 export function Heatmap({ days }: { days: HeatDay[] }) {
   const [picked, setPicked] = useState<HeatDay | null>(null)
-  const [wrap, width] = useWidth<HTMLDivElement>()
+  const [wrap, width] = useSettledWidth<HTMLDivElement>()
   const [weeks, setWeeks] = useState(HEAT_WEEKS)
   // as many of the last HEAT_WEEKS weeks as the tile has room for (at least HEAT_WEEKS_MIN): what is not a week's
   // column (the weekday names, the room for a month name) stays the same, so it is measured once
@@ -237,7 +227,7 @@ export function Heatmap({ days }: { days: HeatDay[] }) {
  *  tile, is shown per week. */
 export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; range: number; onDay?: (offset: number, date: string) => void }) {
   const [days, setDays] = useState<ForecastDay[]>(initial.slice(0, range))
-  const [ref, width] = useWidth<HTMLDivElement>()
+  const [ref, width] = useSettledWidth<HTMLDivElement>()
   const [tip, setTip] = useState<{ i: number; el: HTMLElement } | null>(null)
   useEffect(() => {
     if (range <= initial.length) { setDays(initial.slice(0, range)); return }
@@ -469,7 +459,7 @@ function useMagnifier(): [MagItem | null, (m: MagItem | null) => void] {
 export function Mosaic({ wall, onOpen, page = 0, onPage }: {
   wall: Dashboard['wall']; onOpen: (c: WallChar) => void; page?: number; onPage?: (page: number, focus: 'first' | 'last') => void
 }) {
-  const [scroller, width] = useWidth<HTMLDivElement>()
+  const [scroller, width] = useSettledWidth<HTMLDivElement>()
   const [size, setSize] = useState(MOSAIC_CELL)
   const [active, setActive] = useState(0)
   const [mag, setMag] = useMagnifier()
@@ -903,6 +893,68 @@ export function StreakLine({ current, longest }: { current: number; longest: num
   )
 }
 
+/** The first view of the Dashboard in a browser tab: the tiles come in one after another (240 ms, rising 8 px,
+ *  40 ms apart, the 8th and later together), then what fills inside each (400 ms, after its tile): the Progress bars
+ *  from the left, 30 ms apart, and Today's ring. Later views show everything at once. */
+const ENTERED_KEY = 'ziying-dashboard-entered'
+function enterTiles(page: HTMLElement): number {
+  const tiles = [...page.querySelectorAll<HTMLElement>('.dtile')]
+  const delayOf = (i: number) => Math.min(i, MOTION.tileMax - 1) * MOTION.tileStagger
+  const span = MOTION.tile + delayOf(tiles.length - 1)
+  const ease = cubicBezier(...EASE_OUT)
+  // one clock for all of them: each tile from its own start, held hidden until then
+  const show = (ms: number) => tiles.forEach((tile, i) => {
+    const p = ease(Math.min(1, Math.max(0, (ms - delayOf(i)) / MOTION.tile)))
+    tile.style.opacity = String(p)
+    tile.style.transform = p < 1 ? `translateY(${(1 - p) * MOTION.tileRise}px)` : ''
+  })
+  show(0) // hidden already this frame
+  animate(0, span, { duration: span / 1000, ease: 'linear', onUpdate: show })
+    .finished.then(() => tiles.forEach((tile) => { tile.style.opacity = ''; tile.style.transform = '' }), () => {})
+  let last = 0
+  tiles.forEach((tile, i) => {
+    const fill = delayOf(i) + MOTION.tile
+    tile.querySelectorAll<HTMLElement>('.progress-row .state-bar').forEach((bar, r) => fillBar(bar, fill + r * MOTION.fillStagger))
+    const ring = tile.querySelector<SVGCircleElement>('.ring-value')
+    if (ring) fillRing(ring, fill)
+    last = Math.max(last, fill + MOTION.fill)
+  })
+  return last
+}
+/** A bar's segments revealed from the left by one front that moves over the filled part. */
+function fillBar(bar: HTMLElement, delay: number) {
+  const width = bar.clientWidth || 1
+  const segs = [...bar.querySelectorAll<HTMLElement>(':scope > span')].map((el) => ({ el, a: el.offsetLeft / width, w: Math.max(el.offsetWidth / width, 0.0001) }))
+  const end = segs.reduce((m, x) => Math.max(m, x.a + x.w), 0)
+  const show = (front: number) => segs.forEach(({ el, a, w }) => { el.style.transform = `scaleX(${Math.min(1, Math.max(0, (front - a) / w))})` })
+  segs.forEach(({ el }) => { el.style.transformOrigin = 'left center' })
+  show(0)
+  animate(0, end, { ...tween(MOTION.fill, EASE_OUT, delay), onUpdate: show })
+    .finished.then(() => segs.forEach(({ el }) => { el.style.transform = ''; el.style.transformOrigin = '' }), () => {})
+}
+/** Today's ring drawn from nothing to its value (an SVG stroke length). */
+function fillRing(ring: SVGCircleElement, delay: number) {
+  const circ = Number(ring.getAttribute('stroke-dasharray')) || 0
+  const to = Number(ring.getAttribute('stroke-dashoffset')) || 0
+  ring.style.transition = 'none' // its own transition (a later change of value) would ease every step again
+  ring.style.strokeDashoffset = String(circ)
+  animate(circ, to, { ...tween(MOTION.fill, EASE_OUT, delay), onUpdate: (v) => { ring.style.strokeDashoffset = String(v) } })
+    .finished.then(() => { ring.style.strokeDashoffset = ''; ring.style.transition = '' }, () => {})
+}
+/** Today's ring pulses once (300 ms, 1 → 1.03 → 1 with a tint) the first time a day's goal is seen reached. */
+const PULSED_KEY = 'ziying-goal-pulsed'
+function pulseOncePerDay(ring: HTMLElement | null | undefined, delay: number) {
+  const today = isoDay(new Date())
+  try {
+    if (localStorage.getItem(PULSED_KEY) === today) return
+    localStorage.setItem(PULSED_KEY, today)
+  } catch { return }
+  if (!ring || prefersReducedMotion()) return
+  ring.style.animationDelay = `${delay}ms`
+  ring.classList.add('is-pulsing')
+  ring.addEventListener('animationend', () => { ring.classList.remove('is-pulsing'); ring.style.animationDelay = '' }, { once: true })
+}
+
 /** A row of tiles; nothing when every tile in it is hidden. */
 function Row({ children, className }: { children: ReactNode[]; className?: string }) {
   const shown = children.filter(Boolean)
@@ -920,6 +972,19 @@ export default function DashboardPage() {
   const [day, setDay] = useState<{ offset: number; date: string } | null>(null)
   const audio = useAudioToggle()
   const opener = useRef<HTMLElement | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const entered = useRef(false)
+  const fillsEnd = useRef(0)
+  useLayoutEffect(() => {
+    const page = root.current
+    if (entered.current || !d || !sessions || !page) return
+    entered.current = true
+    if (firstInTab(ENTERED_KEY) && !prefersReducedMotion()) fillsEnd.current = enterTiles(page)
+  }, [d, sessions])
+  const goalMet = !!d && d.goal.left === 0 && d.goal.done > 0
+  useEffect(() => {
+    if (goalMet) pulseOncePerDay(root.current?.querySelector<HTMLElement>('.t-today .progress-ring'), fillsEnd.current)
+  }, [goalMet])
 
   const load = () => api.get<Dashboard>('/api/dashboard').then(setD).catch((e) => setErr(String(e.message)))
   useEffect(() => {
@@ -928,7 +993,7 @@ export default function DashboardPage() {
   }, [])
 
   if (err) return <div className="page"><p className="error">{err}</p></div>
-  if (!d || !sessions) return <PageSkeleton /> // both, so no tile comes in after the others
+  if (!d || !sessions) return <PageSkeleton title="Dashboard" /> // both, so no tile comes in after the others
   const shows = (t: DashTile) => d.tiles.includes(t)
 
   const openPeek = (item: PeekItem) => {
@@ -970,7 +1035,7 @@ export default function DashboardPage() {
   )
   if (shows('start')) {
     return (
-      <div className="page dash">
+      <div className="page dash" ref={root}>
         {header}
         <Tile title="Get started" className="t-start" pattern>
           <div className="start-actions">
@@ -983,7 +1048,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="page dash">
+    <div className="page dash" ref={root}>
       {header}
       {d.needs_attention > 0 && (
         <div className="callout">
@@ -1012,15 +1077,15 @@ export default function DashboardPage() {
             {/* the ring: the reviews done today, filling by done over done and left; the figures beside it, top-aligned */}
             <div className="today-body">
               <ProgressRing done={d.goal.done} total={d.goal.done + d.goal.left}>
-                <span className="big-number">{formatNumber(d.goal.done)}</span>
+                <Swap className="big-number" value={formatNumber(d.goal.done)} />
                 <span className="tiny muted">done</span>
               </ProgressRing>
               <div className="today-main">
                 <div className="today-figures">
                   <div>
-                    <span className="big-number">{formatNumber(d.due_now)}</span><span className="muted">due now</span>
+                    <Swap className="big-number" value={formatNumber(d.due_now)} /><span className="muted">due now</span>
                   </div>
-                  <div><span className="big-number">{formatNumber(d.new_today + d.new_words_today)}</span><span className="muted">new today</span></div>
+                  <div><Swap className="big-number" value={formatNumber(d.new_today + d.new_words_today)} /><span className="muted">new today</span></div>
                 </div>
                 <ReviewAllButton />
                 {d.estimate_minutes != null && <p className="muted tile-line today-line">About {formatNumber(d.estimate_minutes)} min</p>}

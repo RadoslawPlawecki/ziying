@@ -103,7 +103,7 @@ describe('the characters list', () => {
     fireEvent.keyDown(value, { key: 'ArrowDown' }) // → 4
     fireEvent.keyDown(value, { key: 'Enter' })
     expect([...document.querySelectorAll('.filter-chip-main')].map((c) => c.textContent)).toEqual(['Tone 4'])
-    expect(screen.queryByRole('dialog', { name: /Filter/ })).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Filter/ })).toBeNull()) // after its way out
   })
 
   it('no match: one line and Clear filters', async () => {
@@ -209,7 +209,7 @@ describe('global search', () => {
       expect(document.activeElement).toBe(box)
     }
     fireEvent.keyDown(box, { key: 'Escape' })
-    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(document.activeElement).toBe(opener)
   })
 

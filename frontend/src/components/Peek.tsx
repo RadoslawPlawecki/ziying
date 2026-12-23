@@ -1,12 +1,18 @@
 /* The peek panel (Characters, Words and the dashboard's mosaic): a click or Enter on a row opens the item on the
    right, 420 px wide, while the list keeps focus; J/K move the selection and the panel follows; Esc closes it and
-   focus goes back to the row; E (or Edit) opens the editor. The page beside it narrows (index.css,
-   html.peek-open). A character and a word have the same structure: a card block of fixed height (the stroke box
-   or the word), then sections (Memory, Characters, Status, Words). The panel stays mounted while the selection
-   changes: only its content changes, crossfading over 120 ms, scrolled back to the top; the rows before and
+   focus goes back to the row; E (or Edit) opens the editor. At 1280 px and wider the page makes room for it as it
+   slides in (peekRoom.ts: the Dashboard's tiles move to their new boxes); narrower, it lies over the page behind a
+   light scrim (a click on it closes the panel), and the page does not move.
+   It slides in once its content is there (the cache, or the answer: it waits for it off screen), so its first
+   frame already shows the item; rows and mosaic squares load their item ahead on hover and focus. A character
+   and a word have the same structure: a card block of fixed height (the stroke box or the word), then sections
+   (Memory, Characters, Status, Words). The panel stays mounted while the selection changes: only its content
+   changes, the old and the new overlapping in a 120 ms crossfade, scrolled back to the top; the rows before and
    after the selected one are loaded ahead, so J/K never shows a loading state.
    Also the play button of a row: the character's recording, stopped by a second click. */
 import { matches } from '../shortcuts'
+import { AnimatePresence, motion } from 'motion/react'
+import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, peek, type Character, type Word } from '../api'
 import { formatDateShort, formatNumber, plural } from '../format'
@@ -18,9 +24,11 @@ import { MemoryGrid } from './Details'
 import type { GifHandle } from './GifPlayer'
 import { usePopMotion } from './Presence'
 import { PHONE, useMedia } from './media'
-import { useSwipeDismiss } from './useSwipeDismiss'
+import { PUSH, usePeekRoom } from '../peekRoom'
+import { MOTION, prefersReducedMotion, tween, EASE_IN_OUT } from '../motion'
 import { StatusChip } from './GroupedList'
 import Icon from './Icon'
+import { IconSwap } from './Moving'
 
 export const PEEK_WIDTH = 420
 
@@ -60,7 +68,7 @@ export function AudioButton({ playing, has, label, onToggle }: { playing: boolea
     <button type="button" className={`row-audio${playing ? ' playing' : ''}`} tabIndex={-1} aria-pressed={playing}
             aria-label={playing ? `Stop the audio of ${label}` : `Play the audio of ${label} (P)`} title={playing ? 'Stop (P)' : 'Play audio (P)'}
             onClick={(e) => { e.stopPropagation(); onToggle() }} onKeyDown={(e) => e.stopPropagation()}>
-      <Icon name={playing ? 'stop' : 'audio'} size={14} />
+      <IconSwap id={playing ? 'stop' : 'audio'}><Icon name={playing ? 'stop' : 'audio'} size={14} /></IconSwap>
     </button>
   )
 }
@@ -214,26 +222,54 @@ export function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', childr
     return () => window.removeEventListener('keydown', on)
   }, [onClose, editHref])
   const root = useRef<HTMLElement>(null)
-  const leaving = usePopMotion(root)
+  const scrim = useRef<HTMLDivElement>(null)
+  // what had the focus when the panel opened; on closing it gets it back if the focus is in the panel or lost
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    const panel = root.current
+    return () => {
+      const at = document.activeElement
+      const lost = !at || at === document.body || (panel?.contains(at) ?? false)
+      if (lost && opener && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true })
+    }
+  }, [])
   const phone = useMedia(PHONE)
-  useSwipeDismiss(root, '.sheet-grab', onClose, phone) // a bottom sheet on phones
-  return (
+  const push = useMedia(PUSH)
+  // from the right, once ready; the scrim (760 to 1280 px) fades with it
+  const leaving = usePopMotion(scrim, root, 'slide-x', ready)
+  // 1280 px and wider: the page makes room for it, in the same move (peekRoom.ts)
+  usePeekRoom(push && ready && !leaving)
+  usePanelEntry(phone, onClose)
+  // on <body>: the page's own motion (a transform while it enters) must not carry a fixed panel with it
+  return createPortal(
+    <>
+    {!push && !phone && <div ref={scrim} className={`peek-scrim${leaving ? ' is-leaving' : ''}`} aria-hidden="true" onClick={onClose} />}
     <aside ref={root} className={`peek${leaving ? ' is-leaving' : ''}`} aria-label={title} style={phone ? undefined : { width: PEEK_WIDTH }} inert={leaving || undefined}>
-      {phone && <div className="sheet-handle sheet-grab" aria-hidden="true" />}
-      <div className="peek-bar sheet-grab">
-        {editHref
-          ? <a className="btn peek-edit" href={`#${editHref}`} aria-keyshortcuts="E"><Icon name="edit" size={14} />{editLabel}<kbd>E</kbd></a>
-          : heading}
-        <span className="spacer" />
-        <button type="button" className="btn ghost icon-btn peek-close" aria-label="Close the preview (Esc)" title="Close (Esc)" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
+      {phone ? (
+        <div className="peek-bar">
+          <button type="button" className="btn ghost icon-btn peek-back" aria-label="Back" onClick={onClose}><BackIcon /></button>
+          {!editHref && heading}
+          <span className="spacer" />
+          {editHref && <a className="btn peek-edit" href={`#${editHref}`}><Icon name="edit" size={14} />{editLabel}</a>}
+        </div>
+      ) : (
+        <div className="peek-bar">
+          {editHref
+            ? <a className="btn peek-edit" href={`#${editHref}`} aria-keyshortcuts="E"><Icon name="edit" size={14} />{editLabel}<kbd>E</kbd></a>
+            : heading}
+          <span className="spacer" />
+          <button type="button" className="btn ghost icon-btn peek-close" aria-label="Close the preview" title={CLOSE_TITLE} aria-keyshortcuts="Escape" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
       <div className="peek-body" ref={bodyRef}>
         {level != null && <p className="peek-level-label">Level {formatNumber(level)}</p>}
         {children}
       </div>
     </aside>
+    </>,
+    document.body,
   )
 }
 
@@ -285,7 +321,7 @@ function CharacterContent({ ch, onOpen, sound }: { ch: Character; onOpen: (it: P
           <div className="peek-actions">
             <button type="button" className={`btn small${playing ? ' on' : ''}`} disabled={!url} aria-pressed={playing}
                     title={url ? 'Play audio (P)' : 'No audio'} onClick={() => sound.toggle(`c${ch.id}`, url)}>
-              <Icon name={playing ? 'stop' : 'audio'} size={14} />{playing ? 'Stop' : 'Audio'}
+              <IconSwap id={playing ? 'stop' : 'audio'}><Icon name={playing ? 'stop' : 'audio'} size={14} /></IconSwap>{playing ? 'Stop' : 'Audio'}
             </button>
             <button type="button" className="btn small" onClick={() => strokes.current?.restart()} title="Replay the stroke order">
               <Icon name="replay" size={14} />Replay

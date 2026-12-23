@@ -112,7 +112,10 @@ def test_perfect_freehand_is_gone():
 def test_sidebar_hover_and_current_item_are_tints_not_fills():
     css = (SRC / "index.css").read_text(encoding="utf-8")
     hover = re.search(r"\.nav-item:hover\s*\{([^}]*)\}", css).group(1)
+    # the current page's tint switches at once: no sliding mark (that is for segmented controls only)
     active = re.search(r"\.nav-item\.active[^{]*\{([^}]*)\}", css).group(1)
+    assert "SlideMark" not in (SRC / "components" / "Sidebar.tsx").read_text(encoding="utf-8")
+    assert "SlideMark" not in (SRC / "components" / "BottomBar.tsx").read_text(encoding="utf-8")
     assert "color-mix(in srgb, var(--text) 6%, transparent)" in hover
     assert "color-mix(in srgb, var(--text) 10%, transparent)" in active
     assert "surface-2" not in hover and "surface-2" not in active
@@ -160,20 +163,52 @@ def test_the_seal_is_gone():
     assert bad == []
 
 
+def _motion_tokens() -> dict[str, float]:
+    text = (SRC / "motion.ts").read_text(encoding="utf-8")
+    block = re.search(r"export const MOTION = \{(.*?)\}", text, re.S).group(1)
+    return {k: float(v) for k, v in re.findall(r"(\w+):\s*(-?\d*\.?\d+)", block)}
+
+
+def test_the_motion_tokens():
+    """One set of timings for the whole app (frontend/src/motion.ts); exits 20-25 % shorter than their entries."""
+    t = _motion_tokens()
+    assert (t["popIn"], t["popOut"], t["popScale"]) == (160, 120, 0.95)
+    assert (t["dialogIn"], t["dialogOut"], t["dialogScale"]) == (200, 160, 0.97)
+    assert (t["move"], t["page"], t["pageRise"], t["tile"], t["tileRise"], t["tileStagger"], t["tileMax"]) == (200, 120, 4, 240, 8, 40, 8)
+    assert (t["fill"], t["fillStagger"], t["row"], t["rowStagger"], t["rowMax"]) == (400, 30, 160, 30, 12)
+    assert (t["press"], t["pressScale"], t["pulse"], t["pulseScale"], t["icon"], t["iconBlur"]) == (100, 0.97, 300, 1.03, 150, 2)
+    assert (t["swap"], t["tooltip"], t["reduced"]) == (120, 100, 80)
+    for into, out in (("popIn", "popOut"), ("dialogIn", "dialogOut"), ("move", "moveOut")):
+        assert 0.75 <= t[out] / t[into] <= 0.8, (into, out)
+
+
 def test_popovers_menus_and_dialogs_animate_transform_and_opacity_only():
-    """Transitions (so a close while opening goes back from where it is): in over 140 ms from @starting-style, out
-    over 100 ms; only opacity and transform move."""
+    """Motion, not CSS (components/Presence.tsx): from where they are when reversed midway, on the tokens; only
+    opacity, scale and a slide move. The stylesheet keeps no transition or keyframes of their own."""
+    presence = without_comments((SRC / "components" / "Presence.tsx").read_text(encoding="utf-8"))
+    for token in ("popIn", "popOut", "popScale", "dialogIn", "dialogOut", "dialogScale", "move", "moveOut"):
+        assert f"MOTION.{token}" in presence, token
+    assert "reducedTween()" in presence
+    for values in re.findall(r"\{\s*((?:opacity|scale|x|y)\s*:[^{}]*)\}", presence):
+        assert set(re.findall(r"(?:^|,)\s*([A-Za-z]\w*)\s*:", values)) <= {"opacity", "scale", "x", "y"}, values
+    assert "prefersReducedMotion()" in presence
     css = without_comments((SRC / "index.css").read_text(encoding="utf-8"))
-    assert re.search(r"\.pop-anim \{ transition: opacity 140ms ease-out, transform 140ms ease-out; \}", css)
-    assert re.search(r"\.backdrop-anim \{ transition: opacity 140ms ease-out; \}", css)
     for sel in (r"\.pop-anim", r"\.backdrop-anim"):
-        start = re.search(r"@starting-style \{ " + sel + r" \{ ([^}]*)\} \}", css).group(1)
-        assert set(re.findall(r"([a-z-]+)\s*:", start)) <= {"opacity", "transform"}
-        leave = re.search(sel + r"\.is-leaving \{ ([^}]*)\}", css).group(1)
-        props = set(re.findall(r"([a-z-]+)\s*:", leave))
-        assert props - {"transition-duration", "transition-timing-function", "pointer-events"} <= {"opacity", "transform"}, props
-        assert "transition-duration: 100ms" in leave
+        for m in re.finditer(r"(?m)^[^{}]*" + sel + r"[^{]*\{([^}]*)\}", css):
+            assert "transition" not in m.group(1) and "animation" not in m.group(1), m.group(0)
     assert "@keyframes pop-in" not in css and "@keyframes pop-out" not in css
+
+
+def test_blur_only_on_the_outgoing_icon():
+    """The one blur besides shadows: 2 px on an icon on its way out (components/Moving.tsx, the 字 and » of the
+    collapse button through --icon-blur)."""
+    allowed = {"components/Moving.tsx", "motion.ts", "index.css"}
+    found = {str(p.relative_to(SRC)).replace("\\", "/") for p in sources()
+             if re.search(r"(?<![.\w])blur\(|--icon-blur", without_comments(p.read_text(encoding="utf-8")))}
+    assert found <= allowed and "components/Moving.tsx" in found, found
+    css = without_comments((SRC / "index.css").read_text(encoding="utf-8"))
+    assert re.findall(r"filter:\s*blur\((var\([^)]*\)|[^)]*)\)", css) == ["var(--icon-blur)"]
+    assert _motion_tokens()["iconBlur"] == 2
 
 
 def _rules(css: str) -> list[tuple[bool, str, str]]:
@@ -195,11 +230,13 @@ def test_every_animation_and_transition_honours_reduced_motion():
     rules = _rules(without_comments((SRC / "index.css").read_text(encoding="utf-8")))
     reduced = {s.strip() for inside, head, body in rules if inside and "animation" in body for s in head.split(",")}
     moving = {s.strip() for inside, head, body in rules if not inside and re.search(r"animation:(?!\s*none)", body) for s in head.split(",")}
-    assert len(moving) >= 8 and moving - reduced == set()
+    assert len(moving) >= 6 and moving - reduced == set()
     assert any(inside and head.split(",")[0].strip() == "*" and "transition: none !important" in body for inside, head, body in rules)
     # script animations go through prefersReducedMotion()
-    for name in ("CardLayout.tsx", "GifPlayer.tsx", "WritingQuiz.tsx", "ProgressRing.tsx", "GroupedList.tsx"):
-        assert "prefersReducedMotion()" in (SRC / "components" / name).read_text(encoding="utf-8"), name
+    for name in ("components/CardLayout.tsx", "components/GifPlayer.tsx", "components/WritingQuiz.tsx",
+                 "components/GroupedList.tsx", "components/Presence.tsx", "components/Moving.tsx", "components/Swap.tsx",
+                 "components/Peek.tsx", "components/useSwipeDismiss.ts", "App.tsx", "pages/Dashboard.tsx", "motion.ts"):
+        assert "prefersReducedMotion()" in (SRC / name).read_text(encoding="utf-8"), name
 
 
 def test_no_middle_dot_in_ui_strings():

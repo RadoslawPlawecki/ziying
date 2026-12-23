@@ -22,7 +22,7 @@ export default function NeedsAttentionPage() {
     })
   }, [])
   useEffect(load, [load])
-  if (!d) return <PageSkeleton />
+  if (!d) return <PageSkeleton title="Needs attention" />
   const done = () => { setFixed((n) => n + 1); load() }
 
   if (d.total === 0)

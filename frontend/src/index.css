@@ -59,7 +59,6 @@ input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1
 /* reduced motion: no transition anywhere; every animation has its own rule beside it (tests/test_design_rules.py) */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
-  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
 }
 input:focus, textarea:focus, .select-btn:focus-visible, .select-btn[aria-expanded='true'] { outline: 2px solid var(--focus-ring); outline-offset: 0; border-color: transparent; }
 textarea { resize: vertical; }
@@ -444,31 +443,23 @@ details[open] > summary::before { transform: none; }
 .empty-state .empty-text { margin: var(--space-2) auto 0; max-width: 56ch; color: var(--text-secondary); }
 
 /* ------------------------------------------------------------------ sidebar (Linear-like: 30 px rows, 16 px icons)
-   The sidebar is fixed at the left; folding it gives <main> the freed width. While the sidebar's width and
-   <main>'s left edge move (200 ms, together), the page's layout keeps the width it had (App.tsx pins it), so
-   nothing inside reflows mid-animation; at the end it takes the new width under a 120 ms crossfade. Every row has the same left
+   The sidebar is fixed at the left; folding it gives <main> the freed width. Every row has the same left
    padding in both states, so the icons do not move sideways; labels fade out first and fade in last.
    Hover and current-item backgrounds are tints of the text colour, so the background pattern shows through. */
-/* One animated length, --side-cur, is the sidebar's width and <main>'s left edge, so both move together,
-   continuously, over 200 ms (ease-out). Folding: the labels fade out over the first 80 ms, then the width
-   moves; unfolding: the width moves first and the labels fade in over its last 80 ms. */
-@property --side-cur { syntax: '<length>'; inherits: true; initial-value: 236px; }
-.app {
-  --side-w: 236px; --side-w-collapsed: 56px; --side-t: 200ms; --side-cur: var(--side-w); min-height: 100vh;
-  transition: --side-cur var(--side-t) ease-out 0ms;
-}
-.app.side-collapsed { --side-cur: var(--side-w-collapsed); transition: --side-cur var(--side-t) ease-out 80ms; }
-.app > main { margin-left: var(--side-cur); min-width: 0; }
-/* while the sidebar moves, the pinned page may stick out on the right: clipped, never a scroll bar */
-.app > main.is-folding { overflow-x: clip; }
+/* One length, --side-cur, is the sidebar's width and <main>'s left edge, so both move together, continuously,
+   over 200 ms (the move curve): App.tsx moves it through Motion, inline on .app, and takes it off at the end.
+   Folding: the labels fade out over the first 80 ms, then the width moves; unfolding: the width moves first and
+   the labels fade in over its last 80 ms. The page follows the width as it moves (layoutMove.ts for the parts
+   laid out in code). */
+.app { --side-w: 236px; --side-w-collapsed: 56px; --side-cur: var(--side-w); min-height: 100vh; }
+.app.side-collapsed { --side-cur: var(--side-w-collapsed); }
+.app > main { position: relative; margin-left: var(--side-cur); min-width: 0; }
 /* below 1100 px the sidebar starts folded; opened there, it lies over the page instead of pushing it */
 @media (max-width: 1099px) {
   .app > main, .app.side-collapsed > main { margin-left: var(--side-w-collapsed); }
   .app:not(.side-collapsed) .sidebar { box-shadow: 1px 0 0 var(--border), 0 2px 8px var(--shadow); }
 }
 .app.app-review > main { margin-left: 0; }
-/* after a fold, the page's new layout crossfades in over 120 ms (App.tsx: useFoldReflow) */
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; animation-timing-function: ease-out; }
 .app.app-review .sidebar { display: none; }
 .sidebar {
   position: fixed; top: 0; left: 0; bottom: 0; z-index: 20; width: var(--side-cur); background: var(--surface); border-right: 1px solid var(--border);
@@ -488,11 +479,19 @@ details[open] > summary::before { transform: none; }
 .sidebar.collapsed .brand { opacity: 0; visibility: hidden; transition: opacity 80ms linear 0ms, visibility 0s linear 80ms; }
 .brand-mark { font-family: var(--font-hanzi); font-weight: 700; font-size: 20px; line-height: 1; color: var(--accent); letter-spacing: 0.02em; }
 .brand-name { font-family: var(--font-display); font-weight: 600; font-size: 1.05rem; letter-spacing: 0.01em; }
-.sidebar-head .collapse-toggle { position: absolute; top: 0; right: 0; transition: right var(--side-t) ease-out, background-color 120ms ease-out, color 120ms ease-out; }
+.sidebar-head .collapse-toggle { position: absolute; top: 0; right: 0; transition: right var(--t-move) var(--ease-move), background-color 120ms ease-out, color 120ms ease-out; }
 /* the bar is 56 wide: 12 px padding and a 1 px border leave 31 px, so 1 px past the inner edge puts the 32 px
    button at x 12 to 44, its centre on the icons' centre line (x 28: 12 + the rows' 8 px padding + half of 16) */
 .sidebar.collapsed .sidebar-head .collapse-toggle { right: -1px; }
-.collapse-toggle > span { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity 120ms ease-out; }
+.collapse-toggle > span { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity var(--t-icon) var(--ease-out), filter 0s; }
+/* 字 and » swap as icons do (motion.ts): a 150 ms crossfade, the one going blurring by 2 px, the one coming sharp */
+.sidebar .collapse-toggle > span.tog-mark, .sidebar.collapsed .collapse-toggle > span.tog-chev,
+.sidebar.collapsed .collapse-toggle:is(:hover, :focus-visible) > span.tog-mark {
+  filter: blur(var(--icon-blur)); transition: opacity var(--t-icon) var(--ease-in), filter var(--t-icon) var(--ease-in);
+}
+.sidebar.collapsed .collapse-toggle > span.tog-mark, .sidebar.collapsed .collapse-toggle:is(:hover, :focus-visible) > span.tog-chev {
+  filter: none; transition: opacity var(--t-icon) var(--ease-out), filter 0s;
+}
 .tog-mark { opacity: 0; font-family: var(--font-hanzi); font-weight: 700; font-size: 20px; line-height: 1; color: var(--accent); }
 .sidebar.collapsed .tog-mark { opacity: 1; }
 .sidebar.collapsed .tog-chev { opacity: 0; }
@@ -521,6 +520,7 @@ details[open] > summary::before { transform: none; }
 .nav-count { font-size: 0.8rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 /* the current page: a 10 % tint, label 600, the icon in the accent colour */
 .nav-item.active, .nav-item.active:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--ink-strong); font-weight: 600; }
+.slide-mark { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
 .nav-item.active .icon { color: var(--accent); }
 .side-section { margin-top: var(--space-3); display: flex; flex-direction: column; gap: 1px; }
 .side-section-head {
@@ -528,9 +528,9 @@ details[open] > summary::before { transform: none; }
   color: var(--text-muted); background: none; border: none; cursor: pointer; border-radius: var(--r-control); text-align: left;
 }
 .side-section-head:hover { color: var(--text); }
-.side-section-head .chev { transition: opacity 80ms linear 120ms, transform 180ms ease-out; }
+.side-section-head .chev { transition: opacity 80ms linear 120ms, transform var(--t-icon) var(--ease-out); }
 .sidebar.collapsed .side-section-head { pointer-events: none; }
-.sidebar.collapsed .side-section-head .chev { opacity: 0; transition: opacity 80ms linear 0ms, transform 180ms ease-out; }
+.sidebar.collapsed .side-section-head .chev { opacity: 0; transition: opacity 80ms linear 0ms, transform var(--t-icon) var(--ease-out); }
 .side-section-items { display: flex; flex-direction: column; gap: 1px; }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 1px; }
 /* the collapse button: icon only, the same tints as the rows */
@@ -544,10 +544,7 @@ details[open] > summary::before { transform: none; }
 /* the mode and Source code are rows like Import and Settings (icon, label); collapsed, only the labels fade */
 .mode-toggle .mode-icon { width: 16px; height: 16px; flex: none; }
 
-/* the page inside <main> fades in, rising 4 px, when the route changes */
-.page-frame { animation: page-in 120ms ease-out; }
-@keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .page-frame { animation: none; } }
+/* the page inside <main>: the old and the new one crossfade when the address changes (App.tsx, PageFrame) */
 
 /* ------------------------------------------------------------------ shared */
 /* separate pieces of one line: a 12 px gap instead of a separator character */
@@ -820,7 +817,8 @@ button.heat:focus { outline: none; }
   cursor: pointer; padding: var(--space-1) var(--space-1); border-radius: var(--r-tile);
 }
 .disclosure:hover { background: var(--surface); }
-.chev { display: inline-flex; transition: transform 180ms ease-out; color: var(--text-secondary); }
+/* an expand chevron turns as its group opens or closes: 150 ms, as an icon swap */
+.chev { display: inline-flex; transition: transform var(--t-icon) var(--ease-out); color: var(--text-secondary); }
 .chev.open { transform: rotate(90deg); }
 
 /* ------------------------------------------------------------------ ⋯ menu */
@@ -1173,7 +1171,10 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   font-weight: 500; color: var(--text-secondary); border: 1px solid transparent;
 }
 .segment:hover { color: var(--text); }
-.segment.on { background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600; }
+.segment.on { color: var(--text); font-weight: 600; }
+/* the chosen option's look is a mark that slides between the options (Moving.tsx, SlideMark) */
+.segment { position: relative; isolation: isolate; }
+.segment > .slide-mark { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); }
 .segment:has(input:focus-visible), .theme-card:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mode-now { min-width: 12em; }
 .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-3); margin-top: var(--space-2); }
@@ -1266,9 +1267,12 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 
 /* add rows: an error under the field that caused it; the new row highlighted, fading out */
 .field-error { color: var(--danger); font-size: 0.85rem; }
-@keyframes row-new { from { background-color: var(--accent-soft); } to { background-color: transparent; } }
-.is-new, .is-new > td { animation: row-new 1.5s ease-out; }
-@media (prefers-reduced-motion: reduce) { .is-new, .is-new > td { animation: row-new 1.5s step-end; } } /* no fade: on, then off */
+/* success: a row asked for (a new item) pulses once, 1 → 1.03 → 1 with a tint, over 300 ms; `scale`, not
+   `transform`, so a virtual row keeps its place. Reduced motion: the tint alone, on and then off */
+@keyframes row-new { 50% { scale: 1.03; background-color: var(--accent-soft); } }
+.is-new, .is-new > td { animation: row-new var(--t-pulse) var(--ease-move); }
+@media (prefers-reduced-motion: reduce) { .is-new, .is-new > td { animation: row-new-still 600ms step-end; } }
+@keyframes row-new-still { from { background-color: var(--accent-soft); } }
 
 /* sortable Level column header */
 .th-sort { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: var(--space-1); align-items: center; }
@@ -1288,7 +1292,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .seg-opt { height: 36px; padding: 0 var(--space-4); cursor: pointer; display: inline-flex; align-items: center; gap: var(--space-2); }
 .seg-opt + .seg-opt { border-left: 1px solid var(--border); }
 .seg-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.seg-opt.on { background: var(--accent-soft); color: var(--text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.seg-opt.on { color: var(--text); font-weight: 600; }
+.seg-opt { position: relative; isolation: isolate; }
+.seg-opt > .slide-mark { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
 .seg-opt:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .volume-control { display: inline-flex; align-items: center; gap: var(--space-3); }
 .volume-control input[type='range'] { width: 220px; accent-color: var(--accent); }
@@ -1370,15 +1376,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .pick-option[aria-selected='true'] { background: var(--surface-2); }
 .pick-empty { display: flex; align-items: center; height: 32px; padding: 0 var(--space-2); font-size: 0.9rem; }
 
-/* opening and closing popovers, menus and dialogs (components/Presence.tsx): transform and opacity only, as
-   transitions, so closing one that is still opening goes back from where it is (no jump); @starting-style is where
-   an opening starts. Reduced motion: no transition (the rule at the top), they appear and go at once */
-.pop-anim { transition: opacity 140ms ease-out, transform 140ms ease-out; }
-@starting-style { .pop-anim { opacity: 0; transform: scale(0.97); } }
-.pop-anim.is-leaving { opacity: 0; transform: scale(0.97); transition-duration: 100ms; transition-timing-function: ease-in; pointer-events: none; }
-.backdrop-anim { transition: opacity 140ms ease-out; }
-@starting-style { .backdrop-anim { opacity: 0; } }
-.backdrop-anim.is-leaving { opacity: 0; transition-duration: 100ms; transition-timing-function: ease-in; pointer-events: none; }
+/* popovers, menus, Select lists and dialogs open and close through Motion (components/Presence.tsx): transform and
+   opacity only, from where they are. One that is leaving takes no more clicks */
+.pop-anim.is-leaving, .backdrop-anim.is-leaving { pointer-events: none; }
 .chip-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
 .filter-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--border); border-radius: var(--r-chip); background: var(--surface); font-size: 0.875rem; }
 .filter-chip-main { border-radius: var(--r-chip) 0 0 var(--r-chip); }
@@ -1447,21 +1447,16 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .glist.virtual .glist-row, .glist.virtual .glist-head { box-sizing: border-box; }
 .glist-sticky { position: sticky; top: 0; z-index: 3; height: 0; }
 /* a group's rows slide open and shut; over 100 rows they fade in instead (FoldBody) */
-.fold-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 180ms ease-out; }
-.fold-body.open { grid-template-rows: 1fr; }
-.fold-inner { min-height: 0; overflow: hidden; }
-.fold-body.big { transition: none; }
-.fold-body.big.open > .fold-inner { animation: rows-in 180ms ease-out; }
-@keyframes rows-in { from { opacity: 0; } to { opacity: 1; } }
+/* a group's rows: their height and opacity move through Motion (GroupedList.tsx, FoldBody); closed, no height */
+.fold-body { display: block; }
 .disclosure-toggle {
   display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; font: inherit; font-weight: 600; color: var(--text);
   background: none; border: none; cursor: pointer;
 }
 .disclosure-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-control); }
+/* a disclosure (GroupedList.tsx): the toggle on its own line, the body under it opening in height (FoldBody) */
+.disclosure-box { display: block; width: 100%; }
 .disclosure-body { padding: var(--space-2) 0 var(--space-1) var(--space-5); }
-@media (prefers-reduced-motion: reduce) {
-  .fold-body.big.open > .fold-inner { animation: none; }
-}
 .cell-hanzi { font-family: var(--font-hanzi); font-size: 20px; font-weight: 700; line-height: 1; color: var(--ink-strong); white-space: nowrap; }
 .cell-key { font-weight: 600; white-space: nowrap; }
 .cell-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1649,7 +1644,12 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .progress-ring { position: relative; flex: none; }
 .progress-ring svg { display: block; }
 .progress-ring .ring-track { fill: none; stroke: var(--border); stroke-width: 7; }
-.progress-ring .ring-value { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset 400ms ease-out; }
+.progress-ring .ring-value { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; transition: stroke-dashoffset var(--t-fill) var(--ease-out); }
+/* success: the day's goal reached, once a day (Dashboard.tsx): one soft pulse with a tint, 300 ms */
+.progress-ring { border-radius: 50%; }
+.progress-ring.is-pulsing { animation: ring-pulse var(--t-pulse) var(--ease-move) both; }
+@keyframes ring-pulse { 50% { scale: 1.03; background-color: var(--accent-soft); } }
+@media (prefers-reduced-motion: reduce) { .progress-ring.is-pulsing { animation: none; } }
 .progress-ring-inside { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .progress-ring-inside .big-number { font-size: 2.1rem; }
 .today-main { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; flex: 1; }
@@ -1837,7 +1837,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0;
   font-family: var(--font-hanzi); font-size: 22px; font-weight: 700; line-height: 1; color: var(--text);
   border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer;
-  transition: box-shadow 120ms ease-out;
+  transition: box-shadow 120ms ease-out, scale var(--t-press) var(--ease-out);
 }
 .wall-cell:hover { box-shadow: 0 0 0 1px var(--text-secondary); }
 .wall-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -1890,6 +1890,10 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   border: 1px solid var(--border); box-shadow: 0 1px 3px var(--shadow); font-variant-numeric: tabular-nums;
 }
 .float-tip .tip-sub { color: var(--text-secondary); }
+/* a tooltip fades in over 100 ms, and that is all the motion it has; under reduced motion it is just there */
+.float-tip { animation: tip-in var(--t-tooltip) var(--ease-out); }
+@keyframes tip-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .float-tip { animation: none; } }
 
 /* nothing to review: a small message beside the control that was used */
 .nothing-pop {
@@ -1902,26 +1906,28 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .nothing-detail { color: var(--text-secondary); }
 
 /* ------------------------------------------------------------------ v0.6.1: peek panel and row audio */
-/* the page narrows by the panel's width (the panel is fixed at the right) */
-html.peek-open .app > main, html.peek-open .app.side-collapsed > main { padding-right: var(--peek-w); }
-@media (max-width: 760px) { html.peek-open .app > main, html.peek-open .app.side-collapsed > main { padding-right: 0; } }
+/* the panel at the right slides in and out through Motion (Presence.tsx, `slide-x`). At 1280 px and wider the
+   page's column makes room for it (peekRoom.ts sets .peek-room and moves the tiles); narrower, it lies over the
+   page behind a light scrim */
+@media (min-width: 1280px) { .app.peek-room > main { margin-right: var(--peek-w); } }
+.peek-scrim { position: fixed; inset: 0; z-index: 14; background: color-mix(in srgb, var(--overlay) 45%, transparent); }
+.peek-scrim.is-leaving { pointer-events: none; }
 .peek {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 15; max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border);
-  display: flex; flex-direction: column; transition: transform 180ms ease-out;
+  display: flex; flex-direction: column; box-shadow: 0 2px 8px var(--shadow);
 }
-/* slides in from the right and out the same way (a transition: closed while opening, it goes back from there) */
-@starting-style { .peek { transform: translateX(100%); } }
-.peek.is-leaving { transform: translateX(100%); transition-duration: 140ms; transition-timing-function: ease-in; pointer-events: none; }
+.peek.is-leaving { pointer-events: none; }
 .peek-bar { display: flex; align-items: center; gap: var(--space-2); height: 48px; padding: 0 var(--space-3) 0 var(--space-4); border-bottom: 1px solid var(--border); flex: none; }
 .peek-bar .spacer { flex: 1; }
 .peek-title { margin: 0; font-size: 1rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .peek-bar .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; border-color: transparent; }
 .peek-bar .peek-edit { height: 32px; box-sizing: border-box; gap: var(--space-2); padding: 0 var(--space-3); }
 .peek-body { flex: 1; overflow-y: auto; padding: var(--space-4); }
-/* the content changes in place: a 120 ms fade, the panel itself stays */
-.peek-content { display: flex; flex-direction: column; gap: var(--space-4); animation: peek-swap 120ms ease-out; }
-@keyframes peek-swap { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .peek-content { animation: none; } }
+/* the content changes in place, the panel itself stays: the old and the new content share one grid cell while
+   they crossfade (120 ms, Peek.tsx) */
+.peek-swap { display: grid; }
+.peek-swap > .peek-content { grid-area: 1 / 1; min-width: 0; }
+.peek-content { display: flex; flex-direction: column; gap: var(--space-4); }
 /* the card block: a fixed height (the 128 px stroke box or the word), so nothing below moves while it loads */
 /* the card: the stroke box (160) on the left; on the right, from its top, keyword (22/600, two lines at most),
    pinyin (17, muted) 4 px below, and the buttons at the bottom, level with the box's bottom edge (16 px at
@@ -2006,6 +2012,7 @@ button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transpare
 /* a page whose data takes longer than 300 ms: placeholders instead of "Loading…" */
 .page-skeleton { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); }
 .page-skeleton .skeleton-line.title { width: 220px; height: 28px; }
+.skeleton-heading { margin: 0; }
 .page-skeleton .skeleton-line.short { width: 40%; }
 /* review: the key that moves between the two answer fields, inside the focused one */
 .hint-input { position: relative; }
@@ -2108,3 +2115,13 @@ button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transpare
 h1, h2, h3, .tile-title, .modal-head h2, .sheet-head h2, .peek-title { text-wrap: balance; }
 p, .lib-line, .field-help, .tile-line, .toast-detail, .command-empty, .empty-state p { text-wrap: pretty; }
 
+/* Press: a control held down shrinks to 97 % over 100 ms and comes back on release (motion.ts, --press-scale);
+   `scale` adds to any transform the control already has. Reduced motion: it does not move */
+.btn, .rate, .mq, .theme-card, .bar-review { transition: scale var(--t-press) var(--ease-out); }
+:is(.btn, .rate, .mq, .wall-cell, .theme-card, .bar-review):active:not(:disabled, [aria-disabled='true']) { scale: var(--press-scale); }
+/* a value replaced by another (components/Swap.tsx): both in one grid cell while they crossfade */
+.swap { display: inline-grid; }
+.swap > * { grid-area: 1 / 1; }
+/* an icon replaced by another (Moving.tsx, IconSwap): both in one cell while they crossfade */
+.icon-swap { display: inline-grid; flex: none; }
+.icon-swap > * { grid-area: 1 / 1; display: inline-flex; }

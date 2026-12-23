@@ -1,4 +1,4 @@
-/* What every dialog shares: the backdrop (a click on it closes), the open and close animation, the focus (moved
+/* What every dialog shares: the backdrop (a click on it closes), the open and close motion (Presence.tsx), the focus (moved
    in, kept inside with Tab, given back to the control that opened it) and the keys. Modal (Pickers.tsx) puts a
    header, a body and a footer in it; the global search (CommandSearch.tsx) its field and results. Show either
    inside <Presence>. */
@@ -22,7 +22,8 @@ export function DialogFrame({ label, onClose, className, backdrop, children, swi
 }) {
   const root = useRef<HTMLDivElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  const leaving = usePopMotion(root, panel)
+  // a sheet slides up from the bottom; a dialog grows from the centre
+  const leaving = usePopMotion(root, panel, swipe ? 'slide-y' : 'dialog')
   useSwipeDismiss(panel, swipe ?? '', onClose, !!swipe)
   // the control that opened it, for the focus to go back to
   const [trigger] = useState(() => (typeof document !== 'undefined' ? document.activeElement as HTMLElement | null : null))

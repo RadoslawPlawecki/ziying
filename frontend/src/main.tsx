@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { SettingsProvider } from './settings'
+import { installMotionVars } from './motion'
+
+installMotionVars()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

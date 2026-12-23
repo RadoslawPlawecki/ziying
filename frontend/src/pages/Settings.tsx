@@ -25,6 +25,7 @@ const BOOLS: [keyof AppSettings, string][] = [
   ['loop_gif', 'Loop the GIF (otherwise it plays once and holds the last frame)'],
   ['free_drawing', 'Free drawing in writing reviews: draw without stroke checks, then compare with the numbered strokes'],
 ]
+import { SlideMark } from '../components/Moving'
 
 const generalOf = (d: SettingsResponse) =>
   Object.fromEntries([...NUMBERS, ...BOOLS, ['word_unlock'] as const].map(([k]) => [k, d.settings[k]]))
@@ -336,9 +337,11 @@ export function SoundSettings({ on, volume, apply }: { on: boolean; volume: numb
           <span>Rating sounds</span>
           <div className="seg">
             <label className={on ? 'seg-opt on' : 'seg-opt'}>
+              {on && <SlideMark group="seg-sounds" />}
               <input type="radio" name="rating-sounds" checked={on} onChange={() => apply({ rating_sounds: true })} /> On
             </label>
             <label className={!on ? 'seg-opt on' : 'seg-opt'}>
+              {!on && <SlideMark group="seg-sounds" />}
               <input type="radio" name="rating-sounds" checked={!on} onChange={() => apply({ rating_sounds: false })} /> Off
             </label>
           </div>

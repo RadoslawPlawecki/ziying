@@ -136,7 +136,7 @@ export default function LevelsPage({ params }: { params?: URLSearchParams }) {
   }, [chars, words, guests, places, objects])
 
   if (err) return <div className="page"><p className="error">{err}</p></div>
-  if (!rows || !chars || !words) return <PageSkeleton />
+  if (!rows || !chars || !words) return <PageSkeleton title="Levels" />
   const due = rows.reduce((s, r) => s + r.due_now, 0)
   return (
     <div className="page">

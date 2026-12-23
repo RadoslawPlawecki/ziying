@@ -1,4 +1,6 @@
-import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, animate, usePresence } from 'motion/react'
 import { api, isFresh, type SidebarCounts } from './api'
 import CommandSearch from './components/CommandSearch'
 import Sidebar, { isNarrow, NARROW } from './components/Sidebar'
@@ -25,6 +27,8 @@ import SettingsPage from './pages/Settings'
 import LicencesPage from './pages/Licences'
 import LevelsPage from './pages/Levels'
 import { Presence } from './components/Presence'
+import { EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, tween } from './motion'
+import { startLayoutMove } from './layoutMove'
 
 export interface Route { path: string; params: URLSearchParams; key: string; entry: Entry }
 
@@ -62,55 +66,78 @@ export function setLeaveGuard(g: (() => boolean) | null) { leaveGuard = g }
 /** May the current page be left? Asks the guard, if there is one. */
 export function canLeave(): boolean { return !leaveGuard || leaveGuard() }
 
-/** When the sidebar folds or unfolds, its width and <main>'s left edge move together over 200 ms (one animated
- *  length on .app, --side-cur; folding waits 80 ms for the labels to fade). The page's layout keeps the width it
- *  had until that ends (it only shifts; what sticks out is clipped), so nothing reflows mid-animation; then it
- *  takes the new width once, under a 120 ms crossfade (a view transition where the browser has them). */
-function useFoldReflow(collapsed: boolean, main: React.RefObject<HTMLElement | null>) {
+/** When the sidebar folds or unfolds, its width and <main>'s left edge move together, continuously, over 200 ms
+ *  (the move curve): one length, --side-cur on .app, which Motion moves from wherever it is (a fold reversed
+ *  midway turns round there). Folding waits 80 ms for the labels to fade out. The page follows the width as it
+ *  moves, with nothing pinned, clipped or crossfaded; parts laid out in code from their width lay themselves out
+ *  once (layoutMove.ts). Under reduced motion the width changes at once. */
+function useSidebarMove(collapsed: boolean, appRef: React.RefObject<HTMLDivElement | null>) {
   const first = useRef(true)
+  const run = useRef<{ stop: () => void; value: () => number; end: () => void } | null>(null)
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return }
-    const el = main.current
-    const app = el?.parentElement
-    const frame = el?.querySelector<HTMLElement>(':scope > .page-frame')
-    if (!el || !app || !frame || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    // the width has not started to move yet: this is still the old one
-    frame.style.width = `${frame.getBoundingClientRect().width}px`
-    el.classList.add('is-folding')
-    // once only: a late end of the previous fold must not undo this one
-    let done = false
-    const settle = () => {
-      frame.style.width = ''
-      el.classList.remove('is-folding')
+    const app = appRef.current
+    if (!app) return
+    const cs = getComputedStyle(app)
+    const px = (name: string) => parseFloat(cs.getPropertyValue(name)) || 0
+    const to = collapsed ? px('--side-w-collapsed') : px('--side-w')
+    const fromState = collapsed ? px('--side-w') : px('--side-w-collapsed')
+    const from = run.current ? run.current.value() : fromState
+    run.current?.stop()
+    run.current?.end()
+    run.current = null
+    const set = (v: number) => app.style.setProperty('--side-cur', `${v}px`)
+    if (prefersReducedMotion() || !to || from === to) { app.style.removeProperty('--side-cur'); return }
+    set(from)
+    const end = startLayoutMove(() => set(to), () => set(from))
+    let now = from
+    const controls = animate(from, to, {
+      ...tween(MOTION.move, EASE_IN_OUT, collapsed && from === fromState ? 80 : 0),
+      onUpdate: (v) => { now = v; set(v) },
+    })
+    const mine = { stop: () => controls.stop(), value: () => now, end }
+    run.current = mine
+    controls.finished.then(() => {
+      if (run.current !== mine) return
+      run.current = null
+      app.style.removeProperty('--side-cur')
+      end()
+    }, () => {})
+  }, [collapsed, appRef])
+}
+
+/** The page inside <main>, one per address. A new page fades in over 120 ms, rising 4 px, while the old one fades
+ *  out over it, held where it was on screen (fixed, out of the flow): they overlap, so no frame is ever empty.
+ *  App waits (up to DATA_WAIT_MS) for the new page's data before it changes the address shown, so the old page
+ *  stays until then. Reduced motion: an 80 ms crossfade, no rise. */
+function PageFrame({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [isPresent, safeToRemove] = usePresence()
+  const entered = useRef(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const still = prefersReducedMotion()
+    const t = tween(still ? MOTION.reduced : MOTION.page, isPresent ? EASE_OUT : EASE_IN_OUT)
+    if (isPresent) {
+      // in (or back, when the address returns while it was leaving)
+      for (const k of ['position', 'top', 'left', 'width', 'pointerEvents'] as const) el.style[k] = ''
+      el.removeAttribute('inert')
+      const first = !entered.current
+      entered.current = true
+      if (still) animate(el, { opacity: first ? [0, 1] : 1 }, t)
+      else animate(el, first ? { opacity: [0, 1], y: [MOTION.pageRise, 0] } : { opacity: 1, y: 0 }, t)
+      return
     }
-    const onEnd = (e: TransitionEvent) => { if (e.target === app && e.propertyName === '--side-cur') release() }
-    const release = () => {
-      if (done) return
-      done = true
-      window.clearTimeout(timer)
-      app.removeEventListener('transitionend', onEnd)
-      app.removeEventListener('transitioncancel', onEnd)
-      const doc = document as Document & { startViewTransition?: (f: () => void) => unknown }
-      if (doc.startViewTransition && frame.isConnected) doc.startViewTransition(settle)
-      else settle()
-    }
-    // the transition of --side-cur (getAnimations starts it now, delay included): release when it has run,
-    // also when it is cancelled
-    const move = app.getAnimations?.()?.find((a) => (a as CSSTransition).transitionProperty === '--side-cur')
-    move?.finished.then(release, release)
-    app.addEventListener('transitionend', onEnd)
-    app.addEventListener('transitioncancel', onEnd)
-    // no transition (narrow window, review): release at once; else a safety net if no end ever comes
-    const timer = window.setTimeout(release, move ? 5000 : 0)
-    return () => {
-      if (done) return
-      done = true
-      window.clearTimeout(timer)
-      app.removeEventListener('transitionend', onEnd)
-      app.removeEventListener('transitioncancel', onEnd)
-      settle()
-    }
-  }, [collapsed, main])
+    // out: pinned where it is on screen (measured before the new page scrolls to its top), under the new one
+    const r = el.getBoundingClientRect()
+    Object.assign(el.style, { position: 'fixed', top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, pointerEvents: 'none' })
+    el.setAttribute('inert', '')
+    animate(el, { opacity: 0 }, t).finished.then(() => safeToRemove?.(), () => {})
+  }, [isPresent]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the first frame of a new page: where it comes from
+  const start = useRef(prefersReducedMotion() ? { opacity: 0 } : { opacity: 0, transform: `translateY(${MOTION.pageRise}px)` })
+  return <div ref={ref} className="page-frame" style={start.current}>{children}</div>
 }
 
 export default function App() {
@@ -126,6 +153,7 @@ export default function App() {
   const [collapsed, setCollapsed] = useState(isNarrow)
   const phone = useMedia(PHONE) // the bottom bar instead of the sidebar
   const mainRef = useRef<HTMLElement>(null)
+  const appRef = useRef<HTMLDivElement>(null)
   const [searching, setSearching] = useState(false)
   const [showingKeys, setShowingKeys] = useState(false)
   useEffect(() => {
@@ -142,7 +170,7 @@ export default function App() {
       at = next.entry
       enter(at)
       scrollOf.set(shownKey.current, window.scrollY)
-      setNavPath(next.path)
+      flushSync(() => setNavPath(next.path)) // the highlight in this very frame, before any data is asked for
       const token = ++pending.current
       const show = () => {
         if (token !== pending.current) return // a later click won
@@ -221,15 +249,19 @@ export default function App() {
   else if (p === '/levels') page = <LevelsPage params={route.params} />
   else page = <DashboardPage />
 
-  // one shell for every page (never mounted again); only the page inside <main> changes, fading in
+  // one shell for every page (never mounted again); only the page inside <main> changes, crossfading
   const review = p === '/review'
-  useFoldReflow(collapsed, mainRef)
+  useSidebarMove(collapsed, appRef)
   return (
-    <div className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}${phone ? ' app-phone' : ''}`}>
+    <div ref={appRef} className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}${phone ? ' app-phone' : ''}`}>
       {!phone && <Sidebar path={navPath} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />}
       {phone && !review && <BottomBar path={navPath} counts={counts} onSearch={() => setSearching(true)} />}
       <main ref={mainRef}>
-        <div className="page-frame" key={p}>{page}</div>
+        <AnimatePresence>
+          <PageFrame key={p}>
+            {page}
+          </PageFrame>
+        </AnimatePresence>
       </main>
       <Presence>{searching && <CommandSearch onClose={() => setSearching(false)} onShortcuts={() => setShowingKeys(true)} />}</Presence>
       <Presence>{showingKeys && <ShortcutsDialog onClose={() => setShowingKeys(false)} />}</Presence>

@@ -11,6 +11,7 @@ const TITLES: [string, string][] = [
   ['gifenc-mit', 'gifenc, the GIF encoder (MIT)'],
   ['gifuct-js-mit', 'gifuct-js, the GIF decoder (MIT)'],
   ['tanstack-virtual-mit', 'TanStack Virtual, for long lists (MIT)'],
+  ['motion-mit', 'Motion, for the animations (MIT)'],
   ['octicons-mit', 'Octicons, the GitHub mark (MIT)'],
   // the bundled fonts (theme/fonts.ts); their texts also sit next to the font files
   ...BUNDLED_FONTS.map((f): [string, string] => [`font-${f.dir}-ofl`, `${f.name} font (${f.licence})`]),

@@ -8,6 +8,7 @@ import { MODES, PATTERNS, resolve, type Appearance, type Mode, type Patterns } f
 import { SCENE_FONTS, UI_FONTS } from '../theme/fonts'
 import { THEMES, type ResolvedMode } from '../theme/themes'
 import { ModeIcon } from './ModeToggle'
+import { SlideMark } from './Moving'
 
 const MODE_NAMES: Record<Mode, string> = { light: 'Light', dark: 'Dark', system: 'System' }
 const RATINGS = [1, 2, 3, 4] as const
@@ -20,6 +21,7 @@ function PatternControl({ value, onChange }: { value: Patterns; onChange: (p: Pa
       <div className="segmented" role="radiogroup" aria-label="Background patterns">
         {PATTERNS.map((p) => (
           <label key={p} className={`segment${value === p ? ' on' : ''}`}>
+            {value === p && <SlideMark group="seg-patterns" />}
             <input type="radio" className="sr-only" name="background-patterns" value={p} checked={value === p} onChange={() => onChange(p)} />
             {PATTERN_NAMES[p]}
           </label>
@@ -35,6 +37,7 @@ function ModeControl({ mode, now, onChange }: { mode: Mode; now: ResolvedMode; o
       <div className="segmented" role="radiogroup" aria-label="Mode">
         {MODES.map((m) => (
           <label key={m} className={`segment${mode === m ? ' on' : ''}`}>
+            {mode === m && <SlideMark group="seg-mode" />}
             <input type="radio" className="sr-only" name="appearance-mode" value={m} checked={mode === m} onChange={() => onChange(m)} />
             <ModeIcon mode={m} />{MODE_NAMES[m]}
           </label>

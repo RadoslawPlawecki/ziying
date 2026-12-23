@@ -286,9 +286,10 @@ describe('Levels', () => {
     const btn = screen.getByRole('button', { name: 'Review a range of levels' })
     expect(btn.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('inside')).toBeNull()
+    expect(document.querySelector('.fold-body')!.hasAttribute('inert')).toBe(true)
     fireEvent.click(btn)
     expect(screen.getByText('inside')).toBeTruthy()
-    await waitFor(() => expect(document.querySelector('.fold-body')!.className).toContain('open'))
+    expect(document.querySelector('.fold-body')!.hasAttribute('inert')).toBe(false)
   })
 })
 
@@ -351,9 +352,10 @@ describe('characters: audio and the peek panel', () => {
     const row = (id: number) => document.querySelector(`.glist-row[data-key="r:${id}"]`) as HTMLElement
     row(1).focus()
     fireEvent.keyDown(row(1), { key: 'Enter' })
-    expect(document.documentElement.classList.contains('peek-open')).toBe(true)
     await screen.findByText('A scene.')
     const panel = document.querySelector('aside.peek') as HTMLElement
+    expect(panel.parentElement).toBe(document.body) // over the page: nothing on it moves (portal)
+    expect(document.documentElement.classList.contains('peek-open')).toBe(false) // no room is made for it
     expect(panel.style.width).toBe('420px')
     expect(panel.textContent).toContain('一二')
     // Status: a table, the due date with a short month and always the year
@@ -370,8 +372,7 @@ describe('characters: audio and the peek panel', () => {
     await waitFor(() => expect(document.querySelector('aside.peek')!.getAttribute('aria-label')).toBe('二 kw2'))
     expect(row(2).getAttribute('aria-selected')).toBe('true')
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(document.querySelector('aside.peek')).toBeNull()
-    expect(document.documentElement.classList.contains('peek-open')).toBe(false)
+    await waitFor(() => expect(document.querySelector('aside.peek')).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(row(2)))
     fireEvent.keyDown(row(2), { key: 'Enter' })
     fireEvent.keyDown(window, { key: 'e' })

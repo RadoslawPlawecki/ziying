@@ -1,12 +1,17 @@
 /* The list behind every library page and Levels: sticky group headers (chevron, label, count, an optional
    progress bar and buttons), 40 px rows, instant hover, J/K or ↑/↓ to move, Enter to open, a 2 px focus
-   ring. Opening or closing a group slides its rows (FoldBody); over 300 rows only the rows on screen are
-   rendered (@tanstack/react-virtual), without the slide. */
+   ring. Opening or closing a group moves its height over 200 ms (the move curve) while its rows fade, and the
+   groups below move with it (FoldBody); over 300 rows only the rows on screen are rendered
+   (@tanstack/react-virtual), and a folding group is a spacer of that moving height, its rows on screen fading in
+   it. The first 12 rows fade in, 30 ms apart, the first time the list shows rows; a row asked for (a new item)
+   pulses once. */
 import { matches } from '../shortcuts'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { typing } from '../keyboard'
-import { prefersReducedMotion } from '../motion'
+import { animate, stagger } from 'motion/react'
+import { EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, tween } from '../motion'
+import { useSettledWidth } from '../layoutMove'
 import type { FoldState } from '../listState'
 import Icon from './Icon'
 import { PHONE, useMedia } from './media'
@@ -57,27 +62,16 @@ function useStatusWidth(labels: string[] | undefined) {
   return [node, w] as const
 }
 
-/** The list's own width, followed (null where it cannot be measured: all columns show). */
-function useBoxWidth(box: React.RefObject<HTMLElement | null>) {
-  const [w, setW] = useState<number | null>(null)
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [box])
-  return w
-}
-
 type Item<T> = { type: 'header'; g: ListGroup<T> } | { type: 'summary'; g: ListGroup<T> } | { type: 'row'; row: T; g: ListGroup<T> }
+  | { type: 'spacer'; g: ListGroup<T>; h: number; full: number }
+
+/** A group of a virtual list folding: the spacer in place of its rows, `h` of `full` px high. */
+interface Fold { key: string; opening: boolean; h: number; full: number }
 
 export const VIRTUAL_FROM = 300
-/** Groups with more rows than this fade their rows in instead of sliding open, so long lists stay quick. */
-export const SLIDE_UP_TO = 100
-export const FOLD_MS = 180
 const HEADER_H = 38
 const ROW_H = 40
+const SUMMARY_H = 48
 
 export default function GroupedList<T>({
   groups, grouped, fold, rowKey, renderRow, href, onOpen, rowClass, label, columns, focusKey, onFocusDone, statusLabels, onActive, selected,
@@ -106,21 +100,25 @@ export default function GroupedList<T>({
   focusKey?: string | null
   onFocusDone?: () => void
 }) {
+  const allRows = groups.reduce((n, g) => n + g.rows.length, 0)
+  // a folding group of a virtual list (in a non-virtual one FoldBody moves it)
+  const [folding, setFolding] = useState<Fold | null>(null)
   const items = useMemo<Item<T>[]>(() => {
     const out: Item<T>[] = []
     for (const g of groups) {
       if (grouped) out.push({ type: 'header', g })
+      if (grouped && folding?.key === g.key) { out.push({ type: 'spacer', g, h: folding.h, full: folding.full }); continue }
       if (!grouped || fold.isOpen(g.key)) {
         if (grouped && g.summary) out.push({ type: 'summary', g })
         for (const row of g.rows) out.push({ type: 'row', row, g })
       }
     }
     return out
-  }, [groups, grouped, fold])
+  }, [groups, grouped, fold, folding])
   const rowCount = items.filter((i) => i.type === 'row').length
-  const virtual = rowCount > VIRTUAL_FROM
+  const virtual = rowCount > VIRTUAL_FROM || (!!folding && allRows > VIRTUAL_FROM)
   const box = useRef<HTMLDivElement>(null)
-  const width = useBoxWidth(box)
+  const [, width] = useSettledWidth(box)
   const [ruler, statusW] = useStatusWidth(statusLabels)
   // a phone (under 760 px) keeps the item itself (the first two columns) and its Status; the rest is in the peek
   // panel or the item's page. The list's own width cannot decide this there: too wide a list widens the page
@@ -138,7 +136,42 @@ export default function GroupedList<T>({
     </div>
   ) : null
   const [active, setActive] = useState(-1)
-  const keyOf = (it: Item<T>) => (it.type === 'row' ? `r:${rowKey(it.row)}` : it.type === 'header' ? `g:${it.g.key}` : `s:${it.g.key}`)
+  const keyOf = (it: Item<T>) => (it.type === 'row' ? `r:${rowKey(it.row)}` : it.type === 'header' ? `g:${it.g.key}`
+    : it.type === 'spacer' ? `f:${it.g.key}` : `s:${it.g.key}`)
+
+  // a virtual list: one group opened or closed moves as a spacer of its rows' height (200 ms, the move curve), so
+  // the groups below move with it; then its rows are there, or gone. Several at once (all folded): no motion
+  const closedBefore = useRef(fold.closed)
+  const foldRun = useRef<{ stop: () => void } | null>(null)
+  useLayoutEffect(() => {
+    const before = closedBefore.current
+    closedBefore.current = fold.closed
+    if (before === fold.closed || !grouped || allRows <= VIRTUAL_FROM || prefersReducedMotion()) return
+    const changed = groups.filter((g) => before.has(g.key) !== fold.closed.has(g.key))
+    if (changed.length !== 1) { foldRun.current?.stop(); setFolding(null); return }
+    const g = changed[0]
+    const opening = !fold.closed.has(g.key)
+    const full = (g.summary ? SUMMARY_H : 0) + g.rows.length * ROW_H
+    const from = folding?.key === g.key ? folding.h : opening ? 0 : full
+    const to = opening ? full : 0
+    foldRun.current?.stop()
+    setFolding({ key: g.key, opening, h: from, full })
+    const run = animate(from, to, { ...tween(MOTION.move, EASE_IN_OUT), onUpdate: (h) => setFolding((f) => (f && f.key === g.key ? { ...f, h } : f)) })
+    foldRun.current = run
+    run.finished.then(() => { if (foldRun.current === run) { foldRun.current = null; setFolding(null) } }, () => {})
+  }, [fold.closed]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => foldRun.current?.stop(), [])
+
+  // the first time the list shows rows: the first 12 fade in, 30 ms apart (opacity only: virtual rows are placed
+  // with a transform)
+  const entered = useRef(false)
+  useLayoutEffect(() => {
+    if (entered.current || rowCount === 0) return
+    entered.current = true
+    if (prefersReducedMotion()) return
+    const rows = [...(box.current?.querySelectorAll<HTMLElement>('.glist-row') ?? [])].slice(0, MOTION.rowMax)
+    if (rows.length) animate(rows, { opacity: [0, 1] }, { ...tween(MOTION.row, EASE_OUT), delay: stagger(MOTION.rowStagger / 1000) })
+  }, [rowCount])
 
   // the virtualiser lives in VirtualRows (only mounted over VIRTUAL_FROM rows); it hands itself over here
   const virt = useRef<{ scrollToIndex: (i: number, o: { align: 'auto' | 'start' | 'center' }) => void } | null>(null)
@@ -203,7 +236,7 @@ export default function GroupedList<T>({
     return () => window.clearTimeout(t)
   }, [flash])
 
-  const render = (it: Item<T>, i: number, style?: CSSProperties, measure?: (el: Element | null) => void) => {
+  const render = (it: Item<T>, i: number, style?: CSSProperties, measure?: (el: Element | null) => void, pageTop?: number) => {
     const tab = i === active || (active < 0 && i === 0) ? 0 : -1
     if (it.type === 'header') {
       const g = it.g
@@ -229,27 +262,44 @@ export default function GroupedList<T>({
     if (it.type === 'summary') {
       return <div key={keyOf(it)} className="glist-summary" role="row" style={style} ref={measure} data-index={i}>{it.g.summary}</div>
     }
+    if (it.type === 'spacer') {
+      // the folding group's rows that are on screen, fading with the share of the height still there; not measured
+      // (its height is the motion's), not focusable
+      const top = pageTop ?? 0
+      const first = Math.max(0, Math.floor((pageScrollTop() - top - (it.g.summary ? SUMMARY_H : 0)) / ROW_H))
+      const shown = it.g.rows.slice(first, first + Math.ceil(pageViewHeight() / ROW_H) + 1)
+      return (
+        <div key={keyOf(it)} className="glist-spacer" aria-hidden="true" inert data-index={i}
+             style={{ ...style, height: it.h, opacity: it.full ? it.h / it.full : 0 }}>
+          <div style={{ transform: `translateY(${first * ROW_H + (it.g.summary ? SUMMARY_H : 0)}px)` }}>
+            {shown.map((row) => render({ type: 'row', row, g: it.g }, -1))}
+          </div>
+        </div>
+      )
+    }
     const r = it.row
     const cls = ['glist-row', rowClass?.(r), flash === keyOf(it) ? 'is-new' : '', selected != null && selected === rowKey(r) ? 'is-selected' : ''].filter(Boolean).join(' ')
     const common = {
       'data-key': keyOf(it), 'aria-selected': selected != null ? selected === rowKey(r) : undefined,
-      'data-idx': i >= 0 ? i : undefined, tabIndex: i >= 0 ? tab : -1, className: cls, role: 'row', onFocus: () => setActive(i),
+      'data-idx': i >= 0 ? i : undefined, tabIndex: i >= 0 ? tab : -1, className: cls, role: 'row',
+      onFocus: () => { setActive(i); onHover?.(r) }, onPointerEnter: onHover ? () => onHover(r) : undefined,
       style: { ...style, gridTemplateColumns: template }, ref: measure as never, 'data-index': i,
     }
+    const cells = phone ? phoneRow(renderRow(r, show)) : renderRow(r, show)
     return href
-      ? <a key={keyOf(it)} href={`#${href(r)}`} {...common}>{renderRow(r, show)}</a>
+      ? <a key={keyOf(it)} href={`#${href(r)}`} {...common}>{cells}</a>
       : <div key={keyOf(it)} {...common} onClick={() => onOpen?.(r)}
-             onKeyDown={(e) => { if (matches(e, 'listOpen') || e.key === ' ') { e.preventDefault(); onOpen?.(r) } }}>{renderRow(r, show)}</div>
+             onKeyDown={(e) => { if (matches(e, 'listOpen') || e.key === ' ') { e.preventDefault(); onOpen?.(r) } }}>{cells}</div>
   }
 
   if (!virtual && !grouped) {
-    return <div className="glist" role="grid" aria-label={label} ref={box} style={boxStyle}>{ruler}{colHead}{items.map((it, i) => render(it, i))}</div>
+    return <div className={cls} role="grid" aria-label={label} ref={box} style={boxStyle}>{ruler}{colHead}{items.map((it, i) => render(it, i))}</div>
   }
   if (!virtual) {
     const index = new Map(items.map((it, i) => [keyOf(it), i]))
     const at = (it: Item<T>) => index.get(keyOf(it)) ?? -1
     return (
-      <div className="glist" role="grid" aria-label={label} ref={box} style={boxStyle}>
+      <div className={cls} role="grid" aria-label={label} ref={box} style={boxStyle}>
         {ruler}{colHead}
         {groups.map((g) => {
           const head: Item<T> = { type: 'header', g }
@@ -257,7 +307,7 @@ export default function GroupedList<T>({
           return (
             <div key={g.key} className="glist-group" role="rowgroup">
               {render(head, at(head))}
-              <FoldBody open={open} big={g.rows.length > SLIDE_UP_TO}>
+              <FoldBody open={open}>
                 {() => <>
                   {g.summary && render({ type: 'summary', g }, at({ type: 'summary', g }))}
                   {g.rows.map((row) => { const it: Item<T> = { type: 'row', row, g }; return render(it, open ? at(it) : -1) })}
@@ -303,36 +353,60 @@ function VirtualRows<T>({ items, grouped, box, render, handle }: {
       <div style={{ height: v.getTotalSize(), position: 'relative' }}>
         {vis.map((x) => render(items[x.index], x.index, {
           position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${x.start - margin}px)`,
-        }, v.measureElement))}
+        }, items[x.index]?.type === 'spacer' ? undefined : v.measureElement, x.start))}
       </div>
     </>
   )
 }
 
-/** The rows of a group: they slide open and shut (grid-template-rows 0fr → 1fr, 180 ms, ease-out); a long group
- *  (`big`) fades its rows in instead. Closed, the rows are not rendered (kept only while they slide shut).
- *  At once when reduced motion is asked for. */
-export function FoldBody({ open, big = false, children }: { open: boolean; big?: boolean; children: () => ReactNode }) {
+/** The rows of a group: opening or closing, its height moves over 200 ms (the move curve) while the rows fade,
+ *  so what is below moves with it; from wherever it is, when it turns round midway. Closed, the rows are not
+ *  rendered (kept only while they fold away). Reduced motion: no height motion, the rows fade over 80 ms. */
+export function FoldBody({ open, children }: { open: boolean; children: () => ReactNode }) {
   const [mounted, setMounted] = useState(open)
-  const [shown, setShown] = useState(open)
+  const outer = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
   const first = useRef(true)
+  const want = useRef(open)
+  want.current = open
   useLayoutEffect(() => {
-    if (first.current) { first.current = false; return }
-    const still = prefersReducedMotion()
-    if (open) {
-      setMounted(true)
-      if (still || big) { setShown(true); return }
-      const f = window.requestAnimationFrame(() => window.requestAnimationFrame(() => setShown(true)))
-      return () => window.cancelAnimationFrame(f)
+    if (first.current) {
+      // its first frame: closed is no height at all (set here, never by React, which would undo the motion's)
+      first.current = false
+      if (!open && outer.current) Object.assign(outer.current.style, { height: '0px', overflow: 'clip' })
+      return
     }
-    setShown(false)
-    if (still || big) { setMounted(false); return }
-    const t = window.setTimeout(() => setMounted(false), FOLD_MS)
-    return () => window.clearTimeout(t)
-  }, [open, big])
+    if (open && !mounted) { setMounted(true); return } // the rows first, then this runs again
+    const box = outer.current
+    const rows = inner.current
+    if (!box || !rows) return
+    const still = prefersReducedMotion()
+    const from = box.getBoundingClientRect().height
+    // from closed the rows were just mounted (fully shown): they start hidden, already this frame
+    if (open && from < 0.5) rows.style.opacity = '0'
+    const fade = Number(getComputedStyle(rows).opacity)
+    box.style.overflow = 'clip'
+    const end = () => {
+      if (want.current !== open) return
+      box.style.height = open ? '' : '0px'
+      box.style.overflow = open ? '' : 'clip'
+      if (!open) setMounted(false)
+    }
+    if (still) {
+      box.style.height = open ? '' : '0px'
+      const run = animate(rows, { opacity: open ? [fade, 1] : 0 }, tween(MOTION.reduced, EASE_IN_OUT))
+      if (open) end()
+      else run.finished.then(end, () => {})
+      return
+    }
+    const to = open ? rows.offsetHeight : 0
+    const t = tween(MOTION.move, EASE_IN_OUT)
+    const runs = [animate(box, { height: [from, to] }, t), animate(rows, { opacity: open ? [fade, 1] : [fade, 0] }, t)]
+    Promise.all(runs.map((r) => r.finished)).then(end, () => {})
+  }, [open, mounted])
   return (
-    <div className={`fold-body${shown ? ' open' : ''}${big ? ' big' : ''}`} inert={!open || undefined}>
-      <div className="fold-inner">{mounted && children()}</div>
+    <div ref={outer} className="fold-body" inert={!open || undefined}>
+      <div ref={inner} className="fold-inner">{mounted && children()}</div>
     </div>
   )
 }
@@ -341,7 +415,8 @@ export function FoldBody({ open, big = false, children }: { open: boolean; big?:
 export function Disclosure({ title, children, className, initial = false }: { title: ReactNode; children: ReactNode; className?: string; initial?: boolean }) {
   const [open, setOpen] = useState(initial)
   return (
-    <div className={`disclosure ${className ?? ''}`}>
+    // not `.disclosure` (an inline button style): the box is a full-width block in both states, the title never moves
+    <div className={`disclosure-box${className ? ` ${className}` : ''}`}>
       <button type="button" className="disclosure-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron-right" size={14} /></span>{title}
       </button>
