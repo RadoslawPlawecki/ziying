@@ -41,8 +41,7 @@ paths:
   - an entry in `THEMES`, light and dark variants defining every token in `TOKENS` (`extend()` fills in v0.6 ones)
   - its motif in `THEME_PATTERNS` (`patterns.ts`), its id in `THEMES` of `settings.py` and in `registry.test.ts`, `patterns.test.tsx`
   - `contrast.test.ts` must pass: 7:1 for text, 4.5:1 for secondary text, accent, category, rating and status
-- The default theme is Sky after rain 雨过天青 (`sky`), light or dark by the mode (default System)
-- Sky after rain roles: `bg` is pale celadon (a deep green-black at night), `surface` the cards, `surface-raised` and
+- The default is Sky after rain 雨过天青 (`sky`), by the mode (System): `bg` pale celadon (at night a deep green-black), `surface` cards,
   `surface-2` header rows and raised fills, `border` hairlines, `text` a green-black ink, `accent` celadon (`accent-soft` its tint)
 - The other families are optional: Xuan, Focus, Ink and seal, Dunhuang, Blue and white, Classic. Xuan gives the same
   roles rice paper, ink and vermilion, names its dark variant Ink night, and sets its own rating colours
@@ -117,10 +116,11 @@ paths:
 
 ## Phones (under 760 px, `PHONE` in `media.ts`) and touch
 
-- Bottom bar (`BottomBar.tsx`): Dashboard, Levels, Review (raised, due badge; the only accent circle), Library (last
-  list), More (Needs attention with a dot on More, Import, Settings, mode, Source code); none in a review; safe area kept
+- Bottom bar (`BottomBar.tsx`): Dashboard, Levels, Review (raised, due badge; the only accent circle), Library (last list), More
+  (`More.tsx`, `#/more`, the root of the settings: grouped rows, each opening its own page with "‹ More", sliding in; the mode in
+  its Theme row; a dot while something needs attention; unsaved settings ask); none in a review; safe area kept
 - Search: an icon at the top right of each page header, a full-screen sheet; it finds settings too (`settingsIndex.ts`)
-- Tabs (the five lists with counts, Settings' sections; `TabStrip`) stick and change with a sideways swipe (`useTabSwipe`).
+- Tabs (the five lists with counts; `TabStrip`) stick and change with a sideways swipe (`useTabSwipe`).
   Lists: a sticky toolbar (search; Filter, Display as icons opening sheets), New and ⋯ plain icons by the title. Rows: the
   item column 48–96 px, line 1 text and Status, line 2 details (wrap, never cut), a chevron; tables over 2 columns stack
 - Peek panel and edit dialogs fill the screen (dialogs over the keyboard: `viewport.ts`); back a 44 px chevron; the

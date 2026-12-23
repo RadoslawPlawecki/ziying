@@ -6,6 +6,7 @@ import { api, peek, type AttentionRow, type Category, type Match, type NeedsAtte
 import { toneName } from '../components/Details'
 import { CategorySelect, useCustomLabel, EntityPicker, ObjectTokens } from '../components/Pickers'
 import { useLabels } from '../settings'
+import MoreBack from '../components/MoreBack'
 
 type Entity = 'guests' | 'places' | 'objects' | 'characters'
 
@@ -28,6 +29,7 @@ export default function NeedsAttentionPage() {
   if (d.total === 0)
     return (
       <div className="page narrow">
+        <MoreBack />
         <h1>Needs attention</h1>
         <p>{fixed ? 'All done: everything is complete and back in review.' : 'Everything is complete.'} <a href="#/">Back to the dashboard</a>.</p>
       </div>
@@ -42,6 +44,7 @@ export default function NeedsAttentionPage() {
 
   return (
     <div className="page narrow">
+      <MoreBack />
       <h1>Needs attention</h1>
       <p className="muted measure">
         These items are missing something they need. Fill it in right here: their cards are paused (the review history is

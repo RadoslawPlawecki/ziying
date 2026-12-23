@@ -1,6 +1,5 @@
-/* Phones: a strip of tabs across the top of a page, each with an optional count: the five library lists (App.tsx shows
-   it above the page, so it stays put while one list gives way to another) and the sections of Settings. It stays at
-   the top while the page scrolls (sticky), scrolls sideways when the labels do not fit, and brings the current tab
+/* Phones: a strip of tabs across the top of the five library lists, each with its count (App.tsx shows it above the
+   page, so it stays put while one list gives way to another). It stays at the top while the page scrolls (sticky), scrolls sideways when the labels do not fit, and brings the current tab
    into view. A swipe on the content moves to the next or previous tab (useTabSwipe.ts). */
 import { useLayoutEffect, useRef } from 'react'
 import type { SidebarCounts } from '../api'
@@ -8,10 +7,10 @@ import { formatNumber } from '../format'
 import { navItems } from '../nav'
 import { useLabels } from '../settings'
 
-export interface Tab { id: string; label: string; href?: string; count?: number }
+export interface Tab { id: string; label: string; href: string; count?: number }
 
-/** The strip: links (`href`, the current one `aria-current="page"`) or buttons (`onSelect`, the current one pressed). */
-export function TabStrip({ label, tabs, active, onSelect }: { label: string; tabs: Tab[]; active: string; onSelect?: (id: string) => void }) {
+/** The strip: links, the current one `aria-current="page"`. */
+export function TabStrip({ label, tabs, active }: { label: string; tabs: Tab[]; active: string }) {
   const strip = useRef<HTMLElement>(null)
   // the current tab in view, by the strip's own scroll (scrollIntoView would move the page too)
   useLayoutEffect(() => {
@@ -26,9 +25,7 @@ export function TabStrip({ label, tabs, active, onSelect }: { label: string; tab
       {tabs.map((t) => {
         const on = t.id === active
         const inner = <>{t.label}{t.count != null && <span className="count-chip lib-tab-count">{formatNumber(t.count)}</span>}</>
-        return t.href
-          ? <a key={t.id} href={t.href} className={`lib-tab${on ? ' active' : ''}`} aria-current={on ? 'page' : undefined}>{inner}</a>
-          : <button key={t.id} type="button" className={`lib-tab${on ? ' active' : ''}`} aria-pressed={on} onClick={() => onSelect?.(t.id)}>{inner}</button>
+        return <a key={t.id} href={t.href} className={`lib-tab${on ? ' active' : ''}`} aria-current={on ? 'page' : undefined}>{inner}</a>
       })}
     </nav>
   )

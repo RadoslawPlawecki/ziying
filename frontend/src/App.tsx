@@ -10,7 +10,7 @@ import ShortcutsDialog, { touchOnly } from './components/ShortcutsDialog'
 import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
 import { enter, hashOf, readEntry, type Entry } from './entry'
-import { documentTitle, navItems, prefetchRoute, redirectOf, routeData } from './nav'
+import { documentTitle, moreDepth, MORE, navItems, prefetchRoute, redirectOf, routeData } from './nav'
 import { useLabels } from './settings'
 import DashboardPage from './pages/Dashboard'
 import ReviewPage from './pages/Review'
@@ -24,6 +24,7 @@ import ObjectsPage from './pages/Objects'
 import NeedsAttentionPage from './pages/NeedsAttention'
 import ImportPage from './pages/ImportExport'
 import SettingsPage from './pages/Settings'
+import MorePage from './pages/More'
 import LicencesPage from './pages/Licences'
 import LevelsPage from './pages/Levels'
 import { Presence } from './components/Presence'
@@ -66,10 +67,10 @@ export function navigate(to: string) {
 
 /** A page with unsaved changes sets a guard: leaving it (any link, Back, closing the tab) asks first.
  *  The guard returns true when leaving is fine. */
-let leaveGuard: (() => boolean) | null = null
-export function setLeaveGuard(g: (() => boolean) | null) { leaveGuard = g }
-/** May the current page be left? Asks the guard, if there is one. */
-export function canLeave(): boolean { return !leaveGuard || leaveGuard() }
+let leaveGuard: ((to?: string) => boolean) | null = null
+export function setLeaveGuard(g: ((to?: string) => boolean) | null) { leaveGuard = g }
+/** May the current page be left (for the address `to`)? Asks the guard, if there is one. */
+export function canLeave(to?: string): boolean { return !leaveGuard || leaveGuard(to) }
 
 /** When the sidebar folds or unfolds, its width and <main>'s left edge move together, continuously, over 200 ms
  *  (the move curve): one length, --side-cur on .app, which Motion moves from wherever it is (a fold reversed
@@ -115,6 +116,15 @@ function useSidebarMove(collapsed: boolean, appRef: React.RefObject<HTMLDivEleme
  *  out over it, held where it was on screen (fixed, out of the flow): they overlap, so no frame is ever empty.
  *  App waits (up to DATA_WAIT_MS) for the new page's data before it changes the address shown, so the old page
  *  stays until then. Reduced motion: an 80 ms crossfade, no rise. */
+let slide: -1 | 0 | 1 = 0
+/** On a phone, between More and the pages under it, the two pages slide side by side: 1 deeper (the new one comes
+ *  from the right), -1 back; 0 everywhere else, the usual crossfade. */
+function slideOf(from: Route, to: Route): -1 | 0 | 1 {
+  const [a, b] = [moreDepth(from.path, from.params), moreDepth(to.path, to.params)]
+  if (a === null || b === null || !window.matchMedia?.(PHONE).matches) return 0
+  return Math.sign(b - a) as -1 | 0 | 1
+}
+
 function PageFrame({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [isPresent, safeToRemove] = usePresence()
@@ -123,7 +133,8 @@ function PageFrame({ children }: { children: ReactNode }) {
     const el = ref.current
     if (!el) return
     const still = prefersReducedMotion()
-    const t = tween(still ? MOTION.reduced : MOTION.page, isPresent ? EASE_OUT : EASE_IN_OUT)
+    const dir = still ? 0 : slide
+    const t = dir ? tween(MOTION.move, EASE_IN_OUT) : tween(still ? MOTION.reduced : MOTION.page, isPresent ? EASE_OUT : EASE_IN_OUT)
     if (isPresent) {
       // in (or back, when the address returns while it was leaving)
       for (const k of ['position', 'top', 'left', 'width', 'pointerEvents'] as const) el.style[k] = ''
@@ -131,17 +142,19 @@ function PageFrame({ children }: { children: ReactNode }) {
       const first = !entered.current
       entered.current = true
       if (still) animate(el, { opacity: first ? [0, 1] : 1 }, t)
-      else animate(el, first ? { opacity: [0, 1], y: [MOTION.pageRise, 0] } : { opacity: 1, y: 0 }, t)
+      else if (dir && first) animate(el, { x: [`${dir * 100}%`, '0%'] }, t)
+      else animate(el, first ? { opacity: [0, 1], y: [MOTION.pageRise, 0] } : { opacity: 1, x: '0%', y: 0 }, t)
       return
     }
     // out: pinned where it is on screen (measured before the new page scrolls to its top), under the new one
     const r = el.getBoundingClientRect()
     Object.assign(el.style, { position: 'fixed', top: `${r.top}px`, left: `${r.left}px`, width: `${r.width}px`, pointerEvents: 'none' })
     el.setAttribute('inert', '')
-    animate(el, { opacity: 0 }, t).finished.then(() => safeToRemove?.(), () => {})
+    animate(el, dir ? { x: ['0%', `${dir * -100}%`] } : { opacity: 0 }, t).finished.then(() => safeToRemove?.(), () => {})
   }, [isPresent]) // eslint-disable-line react-hooks/exhaustive-deps
   // the first frame of a new page: where it comes from
-  const start = useRef(prefersReducedMotion() ? { opacity: 0 } : { opacity: 0, transform: `translateY(${MOTION.pageRise}px)` })
+  const start = useRef(prefersReducedMotion() ? { opacity: 0 }
+    : slide ? { transform: `translateX(${slide * 100}%)` } : { opacity: 0, transform: `translateY(${MOTION.pageRise}px)` })
   return <div ref={ref} className="page-frame" style={start.current}>{children}</div>
 }
 
@@ -152,6 +165,7 @@ export default function App() {
   const [navPath, setNavPath] = useState(route.path)
   const pending = useRef(0)
   const shownKey = useRef(route.key)
+  const shownRoute = useRef(route)
   const restoring = useRef(false)
   useEffect(() => { if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual' }, [])
   const [counts, setCounts] = useState<SidebarCounts | null>(null)
@@ -166,7 +180,7 @@ export default function App() {
     const on = (e: HashChangeEvent) => {
       const next = parseHash(hashOf(e.oldURL))
       if (next.key === at.key) return // back after a refusal, below
-      if (!canLeave()) {
+      if (!canLeave(hashOf(e.newURL))) {
         window.history.go(at.n - next.entry.n || -1) // stay: return to the entry of the page on screen
         return
       }
@@ -179,6 +193,8 @@ export default function App() {
       const show = () => {
         if (token !== pending.current) return // a later click won
         restoring.current = scrollOf.has(next.key)
+        slide = slideOf(shownRoute.current, next)
+        shownRoute.current = next
         startTransition(() => setRoute(next))
       }
       // its data in the cache and untouched by any change since: the page opens at once and refreshes itself;
@@ -248,6 +264,7 @@ export default function App() {
   }), [L])
 
   const p = route.path
+  const more = phone && moreDepth(p, route.params) === 0 // More, also at Settings' own address
   const seg = p.split('/')
   let page
   if (p === '/review') page = <ReviewPage params={route.params} />
@@ -265,7 +282,8 @@ export default function App() {
   else if (p === '/attention') page = <NeedsAttentionPage />
   else if (p === '/import') page = <ImportPage />
   else if (p === '/settings/licences') page = <LicencesPage />
-  else if (p === '/settings') page = <SettingsPage params={route.params} />
+  else if (more) page = <MorePage params={route.params} counts={counts} />
+  else if (p === '/settings' || p === MORE) page = <SettingsPage params={route.params} />
   else if (p === '/levels') page = <LevelsPage params={route.params} />
   else page = <DashboardPage />
 
@@ -286,7 +304,7 @@ export default function App() {
       <main ref={mainRef}>
         {phone && libraryList && <LibraryTabs active={libraryList} counts={counts} />}
         <AnimatePresence>
-          <PageFrame key={p}>
+          <PageFrame key={more ? MORE : p}>
             {/* a phone: the global search at the top right of every page's header (not in a review) */}
             {phone && !review && (
               <button type="button" className="btn ghost icon-btn page-search" aria-label="Search" onClick={() => setSearching(true)}>

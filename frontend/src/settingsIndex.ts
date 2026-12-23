@@ -1,5 +1,5 @@
 /* Every setting by its name, for the global search ("lapse" opens Settings at Lapse multiplier) and for Settings'
-   sections (a phone shows one section a tab). The Settings page marks each field with `data-setting` = its id;
+   sections (a phone shows one section a page, opened from pages/More.tsx). The Settings page marks each field with `data-setting` = its id;
    `#/settings?field=<id>` opens its section, scrolls it into view and focuses it. */
 import type { AppSettings } from './api'
 import type { Labels } from './settings'

@@ -13,7 +13,8 @@ paths:
   blurred 2 px: the only blur), `SlideMark` (segmented controls only), `FoldBody` (height with clipping, rows fade)
 - Layout moves over 200 ms: the sidebar width, the peek panel's room at 1280 px and wider (`peekRoom.ts`: the tiles
   move to their new boxes; narrower, a light scrim). Parts laid out in code settle once (`layoutMove.ts`): narrower
-  at the start, wider at the end. Page change: the old page until the new one is ready, then a 120 ms overlap, 4 px rise
+  at the start, wider at the end. Page change: the old page until the new one is ready, then a 120 ms overlap, 4 px rise;
+  on a phone, between More and the pages under it, both slide sideways over 200 ms (`slideOf()` in `App.tsx`)
 - Dashboard, first view of a tab: tiles rise 8 px, 40 ms apart, then bars and the ring fill; values crossfade, never
   count up. Press 100 ms to 0.97; a success pulse 300 ms, once; a field failing a Create or Save shakes ±4 px over
   300 ms, once (`invalidFields.ts`); tooltips fade 100 ms; new list rows fade in (12)

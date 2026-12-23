@@ -4,6 +4,7 @@ import { api, peek, type LinkCandidate } from '../api'
 import { formatBytes, formatDateTime, plural, withArticle } from '../format'
 import { showToast } from '../components/Toast'
 import { useLabels } from '../settings'
+import MoreBack from '../components/MoreBack'
 import Checkbox from '../components/Checkbox'
 
 interface Report {
@@ -53,6 +54,7 @@ export default function ImportPage() {
 
   return (
     <div className="page narrow">
+      <MoreBack />
       <h1>Import and backup</h1>
       <h2>Import content</h2>
       <p className="muted">

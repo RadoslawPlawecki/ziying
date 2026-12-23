@@ -1,7 +1,7 @@
 // Phones: the bottom bar instead of the sidebar (BottomBar.tsx): five tabs, Review raised with the due count, Library
-// a link to the list last open (its tab strip switches lists), the More sheet, the current page marked, Needs attention
-// in More with a dot on the tab.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+// a link to the list last open (its tab strip switches lists), More a link to its page, the current page marked, a dot on
+// More while something needs attention.
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SidebarCounts } from './api'
 import BottomBar from './components/BottomBar'
@@ -38,7 +38,7 @@ describe('the bottom bar', () => {
     expect(screen.getByRole('link', { name: 'Library' }).classList.contains('active')).toBe(true)
     cleanup()
     await show('/settings')
-    expect(screen.getByRole('button', { name: 'More' }).classList.contains('active')).toBe(true)
+    expect(screen.getByRole('link', { name: 'More' }).classList.contains('active')).toBe(true)
   })
 
   it('Library leads to Characters at first, then to the list last open', async () => {
@@ -52,16 +52,17 @@ describe('the bottom bar', () => {
     expect(screen.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/library/places')
   })
 
-  it('More: Import and backup, Settings, the mode, Source code (no Search: it is in every page header); Needs attention first, with a dot on the tab, while something does', async () => {
+  it('More leads to its page, marked on every page under it, with a dot while something needs attention', async () => {
     await show('/', { ...COUNTS, attention: 3 })
-    const more = screen.getByRole('button', { name: 'More, 3 need attention' })
+    const more = screen.getByRole('link', { name: 'More, 3 need attention' })
+    expect(more.getAttribute('href')).toBe('#/more')
     expect(more.querySelector('.bar-dot')).not.toBeNull()
-    fireEvent.click(more)
-    const sheet = screen.getByRole('dialog', { name: 'More' })
-    const rows = [...sheet.querySelectorAll('.sheet-rows > *')].map((r) => r.querySelector('.nav-text')?.textContent)
-    expect(rows).toEqual(['Needs attention', 'Import and backup', 'Settings', 'Dark', 'Source code'])
-    cleanup()
-    await show('/')
-    expect(screen.getByRole('button', { name: 'More' }).querySelector('.bar-dot')).toBeNull()
+    for (const path of ['/more', '/settings', '/settings/licences', '/import', '/attention']) {
+      cleanup()
+      await show(path)
+      const tab = screen.getByRole('link', { name: 'More' })
+      expect(tab.getAttribute('aria-current')).toBe('page')
+      expect(tab.querySelector('.bar-dot')).toBeNull()
+    }
   })
 })

@@ -15,6 +15,7 @@ import { itemStatus, statusLabel as itemStatusLabel, ITEM_STATUS } from '../comp
 import { STATUS, statusLabel } from './Characters'
 import { ScopePicker, startReview } from './Dashboard'
 import { ClampLine } from '../components/LibraryHeader'
+import { PHONE, useMedia } from '../components/media'
 
 type Part = { kind: 'guest'; g: Guest } | { kind: 'place'; p: Place } | { kind: 'object'; o: Obj }
 type Item = Part | { kind: 'character'; c: CharacterRow } | { kind: 'word'; w: Word }
@@ -108,6 +109,7 @@ function LevelList({ levels, items, L, goTo }: { levels: LevelRow[]; items: Map<
 export default function LevelsPage({ params }: { params?: URLSearchParams }) {
   const goTo = Number(params?.get('level')) || null
   const L = useLabels()
+  const phone = useMedia(PHONE)
   const [rows, setRows] = useState<LevelRow[] | null>(() => peek('/api/levels'))
   const [chars, setChars] = useState<CharacterRow[] | null>(() => peek('/api/content/characters'))
   const [words, setWords] = useState<Word[] | null>(() => peek('/api/content/words'))
@@ -145,8 +147,8 @@ export default function LevelsPage({ params }: { params?: URLSearchParams }) {
         <div className="lib-title">
           <h1>Levels</h1>
           <ClampLine>
-            {plural(rows.length, 'level')}, {plural(due, 'card')} due. Levels are your own numbering; new cards are introduced level by level
-            unless that is switched off in Settings.
+            {plural(rows.length, 'level')}, {plural(due, 'card')} due
+            {!phone && '. Levels are your own numbering; new cards are introduced level by level unless that is switched off in Settings.'}
           </ClampLine>
         </div>
       </header>

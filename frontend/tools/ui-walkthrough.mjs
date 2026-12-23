@@ -35,7 +35,7 @@
 //   - UX round (v0.7): the sidebar and a level group toggled twice within 100 ms, sampled every frame (no jump,
 //     back where they started); Ctrl+K "new ch" lists New character with its keys; ? opens Keyboard shortcuts;
 //     Suspend shows an Undo toast and Undo restores the card; Enter twice on a rating records one answer; at
-//     390 px on a touch screen with a 34 px home indicator, the bar clears it, and Library, More and the peek panel
+//     390 px on a touch screen with a 34 px home indicator, the bar clears it, and Filter and the peek panel
 //     close with a swipe (a short drag springs back, a drag in the body leaves the sheet).
 //   - layers: with a ⋯ menu, Filter, Display, a Select or a picker's list open, the element at each choice's centre is the
 //     choice itself (1440, 1024, 390 px); Today's menu grid; following on scroll and resize, flipping, the focus.
@@ -3219,15 +3219,18 @@ async function uxRound(browser) {
 
     const grab = (sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
     const swipe = {}
-    const more = () => page.locator('.bottom-bar').getByRole('button', { name: /^More/ }).click()
-    await more()
-    await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}1` })
-    await pause(300)
+    const filter = async (n) => {
+      await page.getByRole('button', { name: 'Filter', exact: true }).click()
+      await page.waitForSelector('.sheet.tool-sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}${n}` })
+      await pause(300)
+    }
+    await go(page, '#/library/words')
+    await filter(1)
     let p = await grab('.sheet-head h2')
     await touchDrag(page, cdp, p.x, p.y, 24, 8, 40)
     await pause(400)
     swipe.shortStays = await page.locator('.sheet').count() === 1 && await page.locator('.sheet').evaluate((e) => getComputedStyle(e).transform === 'none' || getComputedStyle(e).transform === 'matrix(1, 0, 0, 1, 0, 0)')
-    p = await grab('.sheet .sheet-row')
+    p = await grab('.sheet .pick-option')
     await touchDrag(page, cdp, p.x, p.y, 120, 6, 30)
     await pause(400)
     swipe.bodyLeft = await page.locator('.sheet').count() === 1
@@ -3235,22 +3238,19 @@ async function uxRound(browser) {
     p = await grab('.sheet-handle')
     await touchDrag(page, cdp, p.x, p.y, sh * 0.45, 12, 40)
     await pause(500)
-    swipe.moreGone = await page.locator('.sheet').count() === 0
+    swipe.dragged = await page.locator('.sheet').count() === 0
     await go(page, '#/library/words')
-    await page.getByRole('button', { name: 'Filter', exact: true }).click()
-    await page.waitForSelector('.sheet.tool-sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}2` })
-    await pause(300)
+    await filter(2)
     p = await grab('.sheet-head h2')
     await touchDrag(page, cdp, p.x, p.y, 50, 2, 10)
     await pause(500)
-    swipe.filterFlicked = await page.locator('.sheet').count() === 0
-    // the sheets open with a click: Chrome may take a tap soon after a flick as stopping the fling (no click)
-    await more()
-    await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}3` })
+    swipe.flicked = await page.locator('.sheet').count() === 0
+    // it opens with a click: Chrome may take a tap soon after a flick as stopping the fling (no click)
+    await filter(3)
     await page.keyboard.press('Escape')
     await pause(400)
     swipe.escStill = await page.locator('.sheet').count() === 0
-    step('390 px: the More and Filter sheets close with a swipe down (drag or flick); a short drag springs back; a drag in the body leaves the sheet; Esc still closes',
+    step('390 px: the Filter sheet closes with a swipe down (drag or flick); a short drag springs back; a drag in the body leaves the sheet; Esc still closes',
       Object.values(swipe).every((v) => v === true), JSON.stringify(swipe))
 
     // the panel: a screen of its own, from the right, with a back arrow; the browser's Back closes it too, and the
@@ -3357,12 +3357,12 @@ async function mobileRound(browser) {
       const caps = [...document.querySelectorAll('.app-review kbd, .rating-panel kbd')].filter((k) => k.getClientRects().length > 0 && getComputedStyle(k).display !== 'none').length
       return { n: b.length, grid: b.length === 4 && Math.round(b[0].top) === Math.round(b[1].top) && b[2].top > b[0].bottom && Math.round(b[2].left) === Math.round(b[0].left), minH: Math.round(Math.min(...b.map((x) => x.height))), caps }
     })
-    for (const where of ['#/levels', '#/settings', '#/library/words', '#/import']) {
+    for (const where of ['#/levels', '#/more', '#/settings?section=appearance', '#/settings?section=scheduler', '#/library/words', '#/import']) {
       await go(page, where)
       await pause(500)
       over[where] = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     }
-    step(`${width} px: nothing is wider than the screen (Dashboard, Levels, Settings, lists, Import and backup, a review)`, Object.values(over).every((v) => v === 0), JSON.stringify(over))
+    step(`${width} px: nothing is wider than the screen (Dashboard, Levels, More, Appearance, Scheduler, lists, Import and backup, a review)`, Object.values(over).every((v) => v === 0), JSON.stringify(over))
     step(`${width} px: Library's tab strip, toolbar and group headers stick one under another; New a 44 px plus; no hover`,
       r.sticky.tabs === 0 && Math.abs(r.sticky.bar) <= 1 && r.sticky.head != null && Math.abs(r.sticky.head) <= 1 && r.newBtn.join() === '44,44' && r.noHover, JSON.stringify(r.sticky) + JSON.stringify({ newBtn: r.newBtn, noHover: r.noHover }))
     step(`${width} px: an edit dialog fills the screen, Cancel and Save share the last row at its bottom`,
@@ -3628,7 +3628,7 @@ async function batchRound(browser) {
       JSON.stringify(Object.fromEntries(Object.entries(res).map(([w, r]) => [w, { combos: r.combos, fold: r.moves.fold.filter((f) => !okBox(f)).slice(0, 3), unfold: r.moves.unfold.filter((f) => !okBox(f)).slice(0, 3), frames: r.moves.fold.length }]))))
   }
 
-  // 4. a phone: search in the header, the Settings tabs and the swipes, rows, tables, the panel's Status
+  // 4. a phone: search in the header, the More page and its sub-pages, the lists' swipe, rows, tables, the panel's Status
   {
     const width = 390, height = 800
     const { context, page } = await newPage(browser, { width, height }, { hasTouch: true, isMobile: true })
@@ -3636,13 +3636,14 @@ async function batchRound(browser) {
     const r = {}
     const chevron = (sel) => page.evaluate((s) => { const e = document.querySelector(s); const b = e?.getBoundingClientRect(); return e ? { chev: !!e.querySelector('path[d="M15 5l-7 7 7 7"]'), w: Math.round(b.width), h: Math.round(b.height) } : null }, sel)
     r.search = {}
-    for (const where of ['#/', '#/library/characters', '#/settings', '#/levels']) {
+    for (const where of ['#/', '#/library/characters', '#/more', '#/settings?section=review', '#/import', '#/levels']) {
       await go(page, where)
       await page.waitForFunction(() => !document.querySelector('.page-frame:not([inert]) [class*="skeleton"]'), null, { timeout: 20000 }).catch(() => {})
       await pause(500)
       r.search[where] = await page.evaluate(() => {
         const b = document.querySelector('.page-frame:not([inert]) .page-search')?.getBoundingClientRect()
-        const h1 = document.querySelector('.page-frame:not([inert]) h1')
+        // the line it stands on: the title's, or on a page under More its back link's
+        const h1 = document.querySelector('.page-frame:not([inert]) .page > .back .back-link') ?? document.querySelector('.page-frame:not([inert]) h1')
         const range = document.createRange()
         if (h1) range.selectNodeContents(h1)
         const h = h1 ? range.getBoundingClientRect() : null // the title's text, not its box
@@ -3652,12 +3653,95 @@ async function batchRound(browser) {
         return b && h ? { right: Math.round(edge - b.right), size: Math.round(b.width), dy, line: Math.abs(dy) <= 12, apart: b.left >= h.right - 1 } : null
       })
     }
+    // the More tab opens a page: the settings by group, Import and backup among them, Theme in its own row, About last
+    const shownHash = () => page.url().replace(/.*#/, '')
+    const barActive = () => page.evaluate(() => document.querySelector('.bottom-bar .active .bar-label')?.textContent)
     await go(page, '#/')
-    await page.locator('.bar-item', { hasText: 'More' }).or(page.getByRole('button', { name: /^More/ })).first().tap()
+    await page.locator('.bottom-bar .bar-tab', { hasText: 'More' }).tap()
+    await page.waitForSelector('.more-row')
+    await pause(500)
+    r.more = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.more-group > .more-row')]
+      const rect = (e) => e.getBoundingClientRect()
+      const theme = document.querySelector('.more-theme')
+      return {
+        groups: [...document.querySelectorAll('.more-group')].map((g) => [g.previousElementSibling.textContent, ...[...g.children].map((x) => x.querySelector('.more-label').textContent)].join(', ')),
+        links: rows.filter((x) => x.tagName === 'A').every((x) => x.querySelector('svg') && x.lastElementChild.matches('.icon')),
+        low: Math.min(...rows.map((x) => rect(x).height)), over: document.documentElement.scrollWidth - innerWidth,
+        icons: Math.max(...rows.map((x) => rect(x.querySelector('svg')).left)) - Math.min(...rows.map((x) => rect(x.querySelector('svg')).left)),
+        theme: [...theme.querySelectorAll('.segment')].map((x) => x.textContent).join(), oneLine: rect(theme).height < 64 && rect(theme.querySelector('.segmented')).right <= rect(theme).right,
+        version: document.querySelector('.more-version').textContent,
+      }
+    })
+    r.more.about = (await get('/api/about')).version
+    await page.screenshot({ path: join(out, 'more-390.png') })
+    const themeNow = () => page.evaluate(() => document.documentElement.dataset.mode)
+    const before = await themeNow()
+    await page.locator('.more-theme .segment', { hasText: before === 'dark' ? 'Light' : 'Dark' }).tap()
     await pause(400)
-    r.moreRows = await page.evaluate(() => [...document.querySelectorAll('.sheet-rows .nav-text')].map((t) => t.textContent))
-    await page.keyboard.press('Escape')
+    r.theme = [before, await themeNow(), shownHash()]
+    await page.locator('.more-theme .segment', { hasText: before === 'dark' ? 'Dark' : 'Light' }).tap()
+    await pause(300)
+    // every row opens its own page: a back chevron, no tabs, More still marked; back leads to More
+    r.subs = []
+    for (const name of ['Appearance', 'Vocabulary', 'Review and playback', 'Sound', 'Scheduler', 'Import and backup', 'Resources', 'Reset progress']) {
+      await page.locator('.more-row', { hasText: name }).tap()
+      await page.waitForFunction((n) => document.querySelector('.page-frame:not([inert]) h1')?.textContent === n, name, { timeout: 5000 }).catch(() => {})
+      await page.waitForSelector('.page-frame:not([inert]) .back-link', { timeout: 3000 }).catch(() => {})
+      await pause(350)
+      const sub = await page.evaluate(() => ({ h1: document.querySelector('h1').textContent, tabs: document.querySelectorAll('.lib-tabs').length, sections: document.querySelectorAll('.settings-sections > section').length, over: document.documentElement.scrollWidth - innerWidth }))
+      const back = await chevron('.back-link')
+      const marked = await barActive()
+      await page.locator('.back-link').tap()
+      await page.waitForSelector('.more-row', { timeout: 3000 }).catch(() => {})
+      await pause(350)
+      if (sub.h1 !== name || sub.tabs || sub.sections > 1 || sub.over !== 0 || !back?.chev || back.h < 44 || marked !== 'More' || shownHash() !== '/more') r.subs.push({ name, ...sub, back, marked, at: shownHash() })
+    }
+    // going in slides the sub-page in from the right, the old one out to the left; back the other way
+    const slide = async (act) => {
+      await page.evaluate(() => {
+        window.__x = []
+        const until = performance.now() + 700
+        const tick = () => {
+          const f = [...document.querySelectorAll('.page-frame')]
+          const now = f.find((e) => !e.inert), old = f.find((e) => e.inert)
+          if (now && old) window.__x.push([Math.round(now.getBoundingClientRect().left), Math.round(old.getBoundingClientRect().left), document.documentElement.scrollWidth])
+          if (performance.now() < until) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+      await act()
+      await pause(800)
+      return page.evaluate(() => window.__x)
+    }
+    const oneWay = (xs, sign) => xs.length > 2 && xs.some(([x]) => x * sign > 20) && xs.every(([x, o, w], i) => x * sign >= 0 && o * sign <= 0 && w === innerW && (i === 0 || (x - xs[i - 1][0]) * sign <= 0))
+    const innerW = width
+    r.push = await slide(() => page.locator('.more-row', { hasText: 'Sound' }).tap())
+    r.pop = await slide(() => page.locator('.back-link').tap())
+    // an unsaved number asks before it is lost
+    await page.locator('.more-row', { hasText: 'Review and playback' }).tap()
+    await page.waitForSelector('[data-setting="new_per_day"] input')
     await pause(400)
+    await page.locator('[data-setting="new_per_day"] input').fill('77')
+    await page.locator('.back-link').tap()
+    await page.waitForSelector('.modal', { timeout: 3000 }).catch(() => {})
+    await pause(300)
+    r.leave = { asks: await page.locator('.modal h2').textContent().catch(() => null) }
+    await page.getByRole('button', { name: 'Keep editing' }).click()
+    await pause(300)
+    r.leave.kept = await page.locator('[data-setting="new_per_day"] input').inputValue()
+    await page.goBack()
+    await page.waitForSelector('.modal', { timeout: 3000 }).catch(() => {})
+    await pause(300)
+    r.leave.browserBack = shownHash() === '/settings?section=review' && await page.locator('.modal').count() === 1
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+    await page.waitForSelector('.more-row', { timeout: 3000 }).catch(() => {})
+    await pause(400)
+    r.leave.at = shownHash()
+    r.leave.saved = (await get('/api/settings')).settings.new_per_day
+    await go(page, '#/settings')
+    r.settings = await page.evaluate(() => document.querySelector('h1').textContent)
+    await go(page, '#/')
     await page.locator('.page-search').tap()
     await page.waitForSelector('.command input')
     await pause(400)
@@ -3671,29 +3755,22 @@ async function batchRound(browser) {
     r.opened = await page.evaluate(() => {
       const f = document.querySelector('[data-setting="param-lapse_multiplier"]')
       const b = f?.getBoundingClientRect()
-      return { tab: document.querySelector('.lib-tab.active')?.textContent, inView: !!b && b.top >= 0 && b.bottom <= innerHeight, focused: !!f && f.contains(document.activeElement), sections: document.querySelectorAll('.settings-sections > .card-block, .settings-sections > section').length }
+      return { tab: document.querySelector('.page-frame:not([inert]) h1')?.textContent, inView: !!b && b.top >= 0 && b.bottom <= innerHeight, focused: !!f && f.contains(document.activeElement), sections: document.querySelectorAll('.settings-sections > .card-block, .settings-sections > section').length }
     })
-    // the tabs: a swipe to the left goes to the next section, to the right back; from the edge, nothing
-    await go(page, '#/settings?section=appearance')
-    await pause(500)
-    const tabName = () => page.evaluate(() => document.querySelector('.lib-tab.active')?.textContent)
-    r.tabs = [await tabName()]
+    // "Mode" is the Theme row of More; a swipe on a sub-page goes nowhere
+    await page.locator('.page-search').tap()
+    await page.waitForSelector('.command input')
+    await page.locator('.command input').pressSequentially('system')
+    await page.locator('.command-option').filter({ has: page.locator('.command-main', { hasText: /^Mode$/ }) }).tap()
+    await page.waitForSelector('.more-theme', { timeout: 5000 }).catch(() => {})
+    await pause(600)
+    r.mode = await page.evaluate(() => !!document.querySelector('.more-theme')?.contains(document.activeElement))
+    await go(page, '#/settings?section=vocabulary')
+    await pause(400)
     await sideDrag(cdp, 300, 400, -200)
     await pause(600)
     await spendTap(page)
-    r.tabs.push(await tabName())
-    await sideDrag(cdp, 100, 400, 200)
-    await pause(600)
-    await spendTap(page)
-    r.tabs.push(await tabName())
-    await sideDrag(cdp, 10, 400, 250)
-    await pause(600)
-    await spendTap(page)
-    r.tabs.push(await tabName())
-    await sideDrag(cdp, 100, 400, 200) // before the first: it gives a little and comes back
-    await pause(600)
-    await spendTap(page)
-    r.tabs.push(await tabName())
+    r.noSwipe = await page.evaluate(() => document.querySelector('h1').textContent)
     // the lists: a swipe to the left goes to the next list
     await go(page, '#/library/characters')
     await page.waitForSelector('.glist-row')
@@ -3740,13 +3817,20 @@ async function batchRound(browser) {
     await pause(500)
     r.formBack = await chevron('.back-link')
     const allSearch = Object.values(r.search).every((v) => v && Math.abs(v.right) <= 1 && v.size === 44 && v.line && v.apart)
-    step('390 px: a search button at the top right of every page header (on the content\'s right edge), 44 px, on the title\'s line; More has no Search',
-      allSearch && !r.moreRows.includes('Search'), JSON.stringify({ search: r.search, more: r.moreRows }))
-    step('390 px: the search opens over the whole screen; "lapse" finds Lapse multiplier, which opens Settings at its section, in view and focused',
-      r.sheet === `0,0,${width},${height}` && r.found.includes('Lapse multiplier') && r.opened.tab === 'Scheduler' && r.opened.inView && r.opened.focused,
-      JSON.stringify({ sheet: r.sheet, found: r.found, opened: r.opened }))
-    step('390 px: Settings, one section a tab; a swipe moves to the next and back, none from the screen edge, none before the first',
-      r.tabs.join() === 'Appearance,Vocabulary,Appearance,Appearance,Appearance' && r.opened.sections === 1, JSON.stringify(r.tabs))
+    step('390 px: a search button at the top right of every page header (on the content\'s right edge), 44 px, on the title\'s line, or the back link\'s on a page under More',
+      allSearch, JSON.stringify(r.search))
+    step('390 px: More is a page: three groups and About, an icon and a chevron a row (44 px or taller), Light, Dark, System in the Theme row, the version last',
+      r.more.groups.map((g) => g.split(', ')[0]).join() === 'Look and names,Study,Data,About' && /^Data, Import and backup, Resources, Reset progress$/.test(r.more.groups[2]) && r.more.groups[3] === 'About, Source code'
+        && r.more.links && r.more.low >= 44 && r.more.over === 0 && r.more.icons <= 1 && r.more.theme === 'Light,Dark,System' && r.more.oneLine && r.more.version === `Ziying ${r.more.about}`
+        && r.theme[0] !== r.theme[1] && r.theme[2] === '/more' && r.settings === 'More', JSON.stringify({ more: r.more, theme: r.theme, settings: r.settings }))
+    step('390 px: each row opens its own page with a back chevron to More, no tab strip, one section, More still marked; a swipe there goes nowhere',
+      r.subs.length === 0 && r.noSwipe === 'Vocabulary', JSON.stringify({ wrong: r.subs, noSwipe: r.noSwipe }))
+    step('390 px: a sub-page slides in from the right and back out to it, the page never wider than the screen', oneWay(r.push, 1) && oneWay(r.pop, -1), JSON.stringify({ push: r.push, pop: r.pop }))
+    step('390 px: unsaved settings ask "Discard changes?" from the back chevron and the browser\'s Back; Keep editing keeps them, Discard saves nothing',
+      r.leave.asks === 'Discard changes?' && r.leave.kept === '77' && r.leave.browserBack && r.leave.at === '/more' && r.leave.saved !== 77, JSON.stringify(r.leave))
+    step('390 px: the search opens over the whole screen; "lapse" finds Lapse multiplier, which opens Scheduler at it, in view and focused; Mode opens More\'s Theme row',
+      r.sheet === `0,0,${width},${height}` && r.found.includes('Lapse multiplier') && r.opened.tab === 'Scheduler' && r.opened.sections === 1 && r.opened.inView && r.opened.focused && r.mode,
+      JSON.stringify({ sheet: r.sheet, found: r.found, opened: r.opened, mode: r.mode }))
     step('390 px: a swipe on Characters goes to Words', r.list === '/library/words', r.list)
     step('390 px: list rows: the item column 48 to 96 px, the details whole, a chevron; Recent sessions not underlined, a chevron, tabular figures',
       r.rows.lead >= 48 && r.rows.lead <= 96 && r.rows.cut === 0 && r.rows.chev && r.sessions && !r.sessions.under && r.sessions.chev && r.sessions.tab,

@@ -1,4 +1,4 @@
-/* Phones: a sideways swipe on a page's content moves to the previous or next tab (Library's lists, Settings' sections).
+/* Phones: a sideways swipe on a page's content moves to the previous or next tab (Library's lists).
    The content follows the finger; let go past a quarter of the width (or with a flick) it slides out on the move curve
    and the next tab comes, else it settles back. Past the first or the last tab it resists (a rubber band). It starts
    only after a clearly sideways movement (the page's vertical scroll is never taken: `touch-action: pan-y`), never

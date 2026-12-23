@@ -28,6 +28,17 @@ export function navItems(t: (k: string) => string): NavItem[] {
   ]
 }
 
+/** The More page of phones, the root of the settings (pages/More.tsx). */
+export const MORE = '/more'
+/** How deep a page lies under More on a phone: 0 is More itself (Settings with no section asked for is More too, and
+ *  so is its Mode, a row there), 1 a page it opens; null for a page elsewhere. Going deeper slides one way, back the other. */
+export function moreDepth(path: string, params: URLSearchParams): number | null {
+  if (path === MORE) return 0
+  if (path === '/settings') return params.get('section') || (params.get('field') ?? 'mode') !== 'mode' ? 1 : 0
+  if (path === '/settings/licences') return 2
+  return path === '/import' || path === '/attention' ? 1 : null
+}
+
 /** Old addresses (the Cards tabs) → the library. The query is kept, so filtered links still work. */
 export function redirectOf(path: string): string | null {
   if (path === '/cards') return '/library/characters'
@@ -44,7 +55,7 @@ export function activeItem(path: string): string {
   const lib = /^\/(?:library\/)?(characters|words|guests|places|objects)\b/.exec(path)
   if (lib) return lib[1]
   if (path.startsWith('/import')) return 'import'
-  if (path.startsWith('/settings')) return 'settings'
+  if (path.startsWith('/settings') || path === MORE) return 'settings'
   return ''
 }
 
@@ -52,6 +63,7 @@ export function activeItem(path: string): string {
 export function pageName(address: string, t: (k: string) => string): string {
   const path = address.split('?')[0]
   if (path.startsWith('/summary')) return 'Session summary'
+  if (path === MORE) return 'More'
   const id = activeItem(path)
   return id === 'attention' ? 'Needs attention' : navItems(t).find((n) => n.id === id)?.label ?? 'Dashboard'
 }
@@ -64,6 +76,7 @@ export function documentTitle(path: string, t: (k: string) => string): string {
     review: 'Review', attention: 'Needs attention', dashboard: 'Session summary',
     ...Object.fromEntries(navItems(t).map((n) => [n.id, n.label])),
   }
+  if (path === MORE) return 'More – Zìyǐng'
   if (path === '/settings/licences') return 'Sources and licences – Zìyǐng'
   return named[id] ? `${named[id]} – Zìyǐng` : 'Zìyǐng 字影'
 }
@@ -81,7 +94,7 @@ export function routeData(path: string): string[] {
   if (p === '/library/objects') return [lists.objects]
   if (p === '/attention') return ['/api/needs-attention']
   if (p === '/import') return ['/api/backups']
-  if (p === '/settings') return ['/api/settings', '/api/resources', '/api/progress']
+  if (p === '/settings' || p === MORE) return ['/api/settings', '/api/resources', '/api/progress']
   return []
 }
 

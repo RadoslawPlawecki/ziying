@@ -1,6 +1,6 @@
 /* A sheet: a dialog standing at the bottom of a phone's screen on the bottom bar, with a handle and a header to swipe
-   it down by (DialogFrame: Esc closes, Tab stays inside, the focus goes back to what opened it). The bottom bar's
-   More, and a library list's Filter and Display. */
+   it down by (DialogFrame: Esc closes, Tab stays inside, the focus goes back to what opened it). A library
+   list's Filter and Display. */
 import type { ReactNode } from 'react'
 import { DialogFrame } from './DialogFrame'
 import Icon from './Icon'

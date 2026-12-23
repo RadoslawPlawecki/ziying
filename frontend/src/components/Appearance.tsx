@@ -32,7 +32,8 @@ function PatternControl({ value, onChange }: { value: Patterns; onChange: (p: Pa
   )
 }
 
-function ModeControl({ mode, now, onChange }: { mode: Mode; now: ResolvedMode; onChange: (m: Mode) => void }) {
+/** Light, Dark or System. `plain`: names alone, for a row of a list (the phones' More page). */
+export function ModeControl({ mode, now, onChange, plain = false }: { mode: Mode; now?: ResolvedMode; onChange: (m: Mode) => void; plain?: boolean }) {
   return (
     <div className="appearance-row">
       <div className="segmented" role="radiogroup" aria-label="Mode">
@@ -40,11 +41,11 @@ function ModeControl({ mode, now, onChange }: { mode: Mode; now: ResolvedMode; o
           <label key={m} className={`segment${mode === m ? ' on' : ''}`}>
             {mode === m && <SlideMark group="seg-mode" />}
             <input type="radio" className="sr-only" name="appearance-mode" value={m} checked={mode === m} onChange={() => onChange(m)} />
-            <ModeIcon mode={m} />{MODE_NAMES[m]}
+            {!plain && <ModeIcon mode={m} />}{MODE_NAMES[m]}
           </label>
         ))}
       </div>
-      <span className="tiny muted mode-now" aria-live="polite">{mode === 'system' ? `Your system is ${now} now` : ' '}</span>
+      {!plain && <span className="tiny muted mode-now" aria-live="polite">{mode === 'system' ? `Your system is ${now} now` : ' '}</span>}
     </div>
   )
 }
@@ -142,7 +143,8 @@ export function AppearancePreview({ appearance, now }: { appearance: Appearance;
   )
 }
 
-export default function AppearanceSettings() {
+/** `withMode`: false on a phone, where the mode has its row on the More page. */
+export default function AppearanceSettings({ withMode = true }: { withMode?: boolean }) {
   const { appearance, resolvedMode, setAppearance } = useSettings()
   const dark = usePrefersDark()
   const [err, setErr] = useState('')
@@ -150,8 +152,8 @@ export default function AppearanceSettings() {
   return (
     <section className="card-block appearance">
       <h2>Appearance</h2>
-      <h3 data-setting="mode">Mode</h3>
-      <ModeControl mode={appearance.mode} now={resolve('system', dark)} onChange={(mode) => set({ mode })} />
+      {withMode && <h3 data-setting="mode">Mode</h3>}
+      {withMode && <ModeControl mode={appearance.mode} now={resolve('system', dark)} onChange={(mode) => set({ mode })} />}
       <h3 data-setting="light-theme">Light theme</h3>
       <p className="tiny muted">Used whenever the app is light.</p>
       <ThemeGrid variant="light" value={appearance.lightTheme} onChange={(lightTheme) => set({ lightTheme })} />

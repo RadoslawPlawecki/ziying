@@ -43,6 +43,8 @@ const PATHS = {
   stop: 'M7 7h10v10H7z',
   edit: 'M4 20h4L18.5 9.5l-4-4L4 16zM13.5 6.5l4 4',
   replay: 'M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4',
+  appearance: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 4v16M12 8h6.5M12 12h8M12 16h6.5',
+  external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   sidebar: 'M4 5h16v14H4zM9.5 5v14',
 } as const
 

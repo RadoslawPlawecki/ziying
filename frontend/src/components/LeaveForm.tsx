@@ -17,9 +17,12 @@ import { selectOpen } from './Select'
 /** Something over the page is open, and Esc closes that instead. */
 const coveredBy = () => selectOpen() || dialogOpen() || !!document.querySelector('.peek')
 
-export function useLeaveForm({ list, dirty, unsaved, busy = false, save, stop }: {
+export function useLeaveForm({ list, always = false, dirty, unsaved, busy = false, save, stop }: {
   /** the list the form belongs to: where leaving goes when nothing in the app led here */
   list: string
+  /** leaving goes to `list` wherever the page was opened from, and any other way out (a link, the browser's Back) asks
+   *  about unsaved changes too (a settings page of a phone) */
+  always?: boolean
   dirty: boolean
   /** what would be lost, as a sentence */
   unsaved: string
@@ -31,7 +34,8 @@ export function useLeaveForm({ list, dirty, unsaved, busy = false, save, stop }:
   stop?: () => void
 }): { leave: () => void; back: ReactNode; dialog: ReactNode } {
   const L = useLabels()
-  const [from] = useState(() => readEntry().from)
+  const [entry] = useState(() => readEntry().from)
+  const from = always && entry !== list ? null : entry
   const [asking, setAsking] = useState<{ then: () => void } | null>(null)
 
   const leave = () => {
@@ -40,6 +44,16 @@ export function useLeaveForm({ list, dirty, unsaved, busy = false, save, stop }:
     else navigate(list)
   }
   const ask = (then: () => void) => { if (dirty) setAsking({ then }); else then() }
+
+  // a way out the page does not see: refused, asked about, and taken once the changes are given up
+  useEffect(() => {
+    if (!always || !dirty) return
+    setLeaveGuard((to) => {
+      setAsking({ then: () => { if (to === undefined || to === list) leave(); else { setLeaveGuard(null); navigate(to) } } })
+      return false
+    })
+    return () => setLeaveGuard(null)
+  }, [always, dirty]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {

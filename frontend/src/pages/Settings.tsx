@@ -12,45 +12,27 @@ import { Presence } from '../components/Presence'
 import { SlideMark } from '../components/Moving'
 import Checkbox from '../components/Checkbox'
 import { showToast } from '../components/Toast'
-import { TabStrip } from '../components/LibraryTabs'
-import { useTabSwipe } from '../components/useTabSwipe'
+import { useLeaveForm } from '../components/LeaveForm'
+import { focusSetting } from '../focusSetting'
+import { MORE } from '../nav'
 import { PHONE, useMedia } from '../components/media'
-import { pageScrollTo } from '../scroll'
 import { BOOLS, NUMBERS, paramLabel, sectionOf, settingsSections, type SettingsSection } from '../settingsIndex'
 
 const generalOf = (d: SettingsResponse) =>
   Object.fromEntries([...NUMBERS, ...BOOLS, ['word_unlock'] as const].map(([k]) => [k, d.settings[k]]))
 const paramsOf = (d: SettingsResponse) => Object.fromEntries(Object.entries(d.settings.scheduler.params).map(([k, v]) => [k, fmt(v)]))
 
-const MAIN = { get current() { return document.querySelector<HTMLElement>('.app > main') } }
-
-/** The first focusable control of a setting (its own element, inside it, or after its heading). */
-const FOCUSABLE = 'input, button, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
-function focusSetting(el: HTMLElement) {
-  const target = el.matches(FOCUSABLE) ? el : el.querySelector<HTMLElement>(FOCUSABLE)
-    ?? (el.nextElementSibling?.matches(FOCUSABLE) ? el.nextElementSibling as HTMLElement : el.nextElementSibling?.querySelector<HTMLElement>(FOCUSABLE))
-  el.scrollIntoView({ block: 'center' })
-  target?.focus({ preventScroll: true })
-}
-
-/** Settings: every section on one page; on a phone one section a tab (a strip at the top, sticky; a swipe moves to
- *  the next or previous one). `?field=<id>` (the global search, settingsIndex.ts) opens a setting: its section, in
- *  view, focused; `?section=<id>` a section. */
+/** Settings: every section on one page; on a phone one section a page (`?section=<id>`), opened from More
+ *  (pages/More.tsx), with a way back there. `?field=<id>` (the global search, settingsIndex.ts) opens a setting: its
+ *  section, in view, focused. */
 export default function SettingsPage({ params: query }: { params?: URLSearchParams }) {
   const L = useLabels()
   const phone = useMedia(PHONE)
   const field = query?.get('field') ?? null
   const sections = settingsSections(L)
-  const [tab, setTab] = useState<SettingsSection>(() => (field && sectionOf(field, L))
-    || (sections.find((x) => x.id === query?.get('section'))?.id ?? 'appearance'))
+  const tab: SettingsSection = (field && sectionOf(field, L)) || (sections.find((x) => x.id === query?.get('section'))?.id ?? 'appearance')
+  const title = phone ? sections.find((x) => x.id === tab)!.label : 'Settings'
   const show = (id: SettingsSection) => !phone || tab === id
-  const at = sections.findIndex((x) => x.id === tab)
-  const pick = (id: string) => {
-    setTab(id as SettingsSection)
-    window.history.replaceState(window.history.state, '', `#/settings?section=${id}`) // the address, no new page
-    pageScrollTo(0)
-  }
-  const swipeBox = useRef<HTMLDivElement>(null)
   const { save: saveSettings, reload } = useSettings()
   // opened from the cache when the data is there (api.ts), so the page appears whole at once
   const first = useState(() => peek<SettingsResponse>('/api/settings'))[0]
@@ -61,11 +43,6 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
   const [labels, setLabels] = useState<Record<string, string>>(() => ({ ...first?.labels.labels }))
   const [res, setRes] = useState<ResourceStatus | null>(() => peek('/api/resources'))
   const [err, setErr] = useState('')
-  // anywhere on the page (<main>, under a short section too); the sections follow the finger
-  useTabSwipe(MAIN, phone && !!data, // once the sections are there (not the skeleton)
-    (dir) => { const next = sections[at + dir]; if (next) pick(next.id); return true },
-    (dir) => !!sections[at + dir], () => swipeBox.current)
-
   const load = () =>
     api.get<SettingsResponse>('/api/settings').then((d) => {
       setData(d)
@@ -76,15 +53,10 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
     })
   const loadRes = () => api.get<ResourceStatus>('/api/resources').then(setRes).catch(() => {})
   useEffect(() => { load(); loadRes() }, [])
-  // another section asked for while the page is open (an address of the same page)
-  const asked = query?.get('section')
-  useEffect(() => { const x = sections.find((y) => y.id === asked); if (x) setTab(x.id) }, [asked]) // eslint-disable-line react-hooks/exhaustive-deps
   // a setting asked for: its section, then the field in view and focused, once the page is there
   const shown = useRef<string | null>(null)
   useEffect(() => {
     if (!field || !data || shown.current === field) return
-    const sec = sectionOf(field, L)
-    if (phone && sec && sec !== tab) { setTab(sec); return }
     const el = document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(field)}"]`)
     if (!el) return
     shown.current = field
@@ -96,10 +68,15 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
     return () => window.clearTimeout(t)
   }, [res])
 
-  if (!data) return <PageSkeleton title="Settings" />
+  if (!data) return <PageSkeleton title={title} />
   const name = data.settings.scheduler.name
   const docs = data.param_docs?.[name] ?? {}
   const defaults = data.default_params?.[name] ?? {}
+
+  // what is typed and not saved yet
+  const differs = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(b).some((k) => String(a[k] ?? '') !== String(b[k] ?? ''))
+  const dirty = differs(general, generalOf(data)) || differs(params, paramsOf(data)) || differs(labels, data.labels.labels)
+    || customLabel !== data.settings.guest_custom_category_label
 
   const apply = async (patch: Partial<AppSettings>) => {
     setErr('')
@@ -144,11 +121,11 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
 
   return (
     <div className="page narrow">
-      {phone && <TabStrip label="Settings sections" tabs={sections} active={tab} onSelect={pick} />}
-      <h1>Settings</h1>
+      {phone && <SectionBack dirty={dirty} />}
+      <h1>{title}</h1>
 
-      <div ref={swipeBox} className="settings-sections">
-      {show('appearance') && <AppearanceSettings />}
+      <div className="settings-sections">
+      {show('appearance') && <AppearanceSettings withMode={!phone} />}
 
       {show('vocabulary') && <section className="card-block">
         <h2>Vocabulary</h2>
@@ -269,9 +246,15 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
       </section>}
       {show('reset') && <ResetProgress />}
       </div>
-      <p className="tiny muted">Ziying {data.version}</p>
+      {!phone && <p className="tiny muted">Ziying {data.version}</p>}
     </div>
   )
+}
+
+/** A phone's section: "‹ More" above its title; leaving with something unsaved asks first. */
+function SectionBack({ dirty }: { dirty: boolean }) {
+  const { back, dialog } = useLeaveForm({ list: MORE, always: true, dirty, unsaved: 'What you changed here is not saved.' })
+  return <>{back}{dialog}</>
 }
 
 function fmt(v: unknown): string {

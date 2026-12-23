@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { BackLink } from '../components/Icon'
+import { PHONE, useMedia } from '../components/media'
 import { BUNDLED_FONTS } from '../theme/fonts'
 
 const TITLES: [string, string][] = [
@@ -19,11 +20,12 @@ const TITLES: [string, string][] = [
 ]
 
 export default function LicencesPage() {
+  const phone = useMedia(PHONE)
   const [texts, setTexts] = useState<Record<string, string> | null>(null)
   useEffect(() => { api.get<{ texts: Record<string, string> }>('/api/licenses').then((r) => setTexts(r.texts)) }, [])
   return (
     <div className="page narrow">
-      <BackLink href="#/settings">Settings</BackLink>
+      {phone ? <BackLink href="#/settings?section=resources">Resources</BackLink> : <BackLink href="#/settings">Settings</BackLink>}
       <h1>Sources and licences</h1>
       <p className="muted measure">
         Ziying is an independent app. Everything it ships or downloads is listed here with its licence. Your own content
