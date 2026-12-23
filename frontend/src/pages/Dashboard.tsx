@@ -19,6 +19,8 @@ import { animate, cubicBezier } from 'motion/react'
 import { EASE_OUT, MOTION, firstInTab, prefersReducedMotion, tween } from '../motion'
 import { contentWidth, useSettledWidth } from '../layoutMove'
 import Tip from '../components/Tip'
+import { PHONE, useMedia } from '../components/media'
+import { byTouch, useLongPress } from '../components/useLongPress'
 
 export function startReview(scope: SessionScope | Record<string, string | number | null | undefined>) {
   const q = new URLSearchParams()
@@ -430,6 +432,7 @@ function moveFocus(box: HTMLElement | null, selector: string, e: ReactKeyboardEv
  *  them stay cheap. */
 export const MOSAIC_CELL = 32
 export const MOSAIC_CELL_SMALL = 24
+export const MOSAIC_CELL_PHONE = 28
 export const MOSAIC_GAP = 4
 export const MOSAIC_ROWS = 10
 /** Levels on one page of the mosaic: levels 1–5, 6–10 and so on (counted in the order of the levels there are). */
@@ -472,6 +475,7 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
   wall: Dashboard['wall']; onOpen: (c: WallChar) => void; page?: number; onPage?: (page: number, focus: 'first' | 'last') => void
 }) {
   const [scroller, width] = useSettledWidth<HTMLDivElement>()
+  const phone = useMedia(PHONE)
   const [size, setSize] = useState(MOSAIC_CELL)
   const [active, setActive] = useState(0)
   const [mag, setMag] = useMagnifier()
@@ -485,10 +489,13 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
   const tabStop = shownLevels.some((g) => active >= g.first && active < g.first + g.chars.length) ? active : shownLevels[0]?.first ?? 0
   const longest = levels.reduce((m, g) => Math.max(m, g.chars.length), 0)
   // the width the cells have (the tile's, less the level column, which does not depend on the cell size)
+  // (the settled width: while the sidebar moves, the cells keep a size that fits where the move ends; layoutMove.ts)
   useLayoutEffect(() => {
-    const cells = scroller.current?.querySelector<HTMLElement>('.mosaic-cells')
-    if (cells) setSize(mosaicCell(cells.clientWidth, longest))
-  }, [width, longest]) // eslint-disable-line react-hooks/exhaustive-deps
+    const box = scroller.current
+    const cells = box?.querySelector<HTMLElement>('.mosaic-cells')
+    if (phone) setSize(MOSAIC_CELL_PHONE) // a phone: 28 px, a finger's target among neighbours
+    else if (cells && box) setSize(mosaicCell(cells.clientWidth + (width == null ? 0 : width - contentWidth(box)), longest))
+  }, [width, longest, phone]) // eslint-disable-line react-hooks/exhaustive-deps
   const measure = () => {
     const box = scroller.current
     if (!box || !scrolls) return
@@ -731,9 +738,14 @@ export function ProgressKinds({ rows }: { rows: ProgressRow[] }) {
   const [tip, setTip] = useState<{ el: HTMLElement; text: string } | null>(null)
   const name = (kind: ProgressRow['kind']) => (kind === 'characters' ? 'Characters' : L.t(kind))
   const shown = rows.filter((r) => r.total > 0)
+  // touch: a long press on a segment shows its tooltip
+  const press = useLongPress((t) => {
+    const el = (t as HTMLElement).closest?.<HTMLElement>('.state-bar > [data-tip]')
+    if (el) setTip({ el, text: el.dataset.tip ?? '' })
+  }, () => setTip(null))
   return (
     <>
-      <div className="progress-rows" ref={box}>
+      <div className="progress-rows" ref={box} {...press}>
         {shown.map((r) => {
           const label = name(r.kind)
           const said = [...PROGRESS_STATES.map((st) => `${formatNumber(r[st])} ${WALL_STATE[st].toLowerCase()}`), `${formatNumber(r.new)} new`]
@@ -743,7 +755,8 @@ export function ProgressKinds({ rows }: { rows: ProgressRow[] }) {
               <div className="state-bar" role="img" aria-label={`${label}: ${said.join(', ')}`}>
                 {PROGRESS_STATES.map((st: ProgressState) => r[st] > 0 && (
                   <span key={st} className={`w-${st}`} style={{ width: `${(100 * r[st]) / r.total}%` }}
-                        onMouseEnter={(e) => setTip({ el: e.currentTarget, text: `${label}: ${formatNumber(r[st])} ${WALL_STATE[st].toLowerCase()}` })}
+                        data-tip={`${label}: ${formatNumber(r[st])} ${WALL_STATE[st].toLowerCase()}`}
+                        onMouseEnter={(e) => { if (!byTouch()) setTip({ el: e.currentTarget, text: e.currentTarget.dataset.tip ?? '' }) }}
                         onMouseLeave={() => setTip(null)} />
                 ))}
               </div>

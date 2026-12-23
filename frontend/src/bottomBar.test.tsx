@@ -1,6 +1,7 @@
-// Phones: the bottom bar instead of the sidebar (BottomBar.tsx): five tabs, Review raised with the due count, the
-// Library and More sheets, the current page marked, Needs attention in More with a dot on the tab.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+// Phones: the bottom bar instead of the sidebar (BottomBar.tsx): five tabs, Review raised with the due count, Library
+// a link to the list last open (its tab strip switches lists), the More sheet, the current page marked, Needs attention
+// in More with a dot on the tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SidebarCounts } from './api'
 import BottomBar from './components/BottomBar'
@@ -17,7 +18,7 @@ async function show(path: string, counts: SidebarCounts | null = COUNTS, onSearc
   return onSearch
 }
 
-beforeEach(() => { window.history.replaceState(null, '', '#/'); resetAboutCache() })
+beforeEach(() => { window.history.replaceState(null, '', '#/'); resetAboutCache(); localStorage.clear() })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('the bottom bar', () => {
@@ -35,22 +36,21 @@ describe('the bottom bar', () => {
   it('no badge with nothing due; Library is marked on a library page, More on Settings', async () => {
     await show('/library/words', { ...COUNTS, due: 0 })
     expect(document.querySelector('.bar-badge')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Library' }).classList.contains('active')).toBe(true)
+    expect(screen.getByRole('link', { name: 'Library' }).classList.contains('active')).toBe(true)
     cleanup()
     await show('/settings')
     expect(screen.getByRole('button', { name: 'More' }).classList.contains('active')).toBe(true)
   })
 
-  it('Library opens a sheet with the five lists and their counts; Esc closes it', async () => {
+  it('Library leads to Characters at first, then to the list last open', async () => {
     await show('/')
-    const lib = screen.getByRole('button', { name: 'Library' })
-    fireEvent.click(lib)
-    const sheet = screen.getByRole('dialog', { name: 'Library' })
-    expect(lib.getAttribute('aria-expanded')).toBe('true')
-    expect([...sheet.querySelectorAll('.sheet-row')].map((r) => r.textContent)).toEqual(['Characters30', 'Words8', 'Guests5', 'Places4', 'Objects12'])
-    fireEvent.keyDown(window, { key: 'Escape' })
-    await act(async () => { await tick(200) })
+    expect(screen.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/library/characters')
     expect(screen.queryByRole('dialog')).toBeNull()
+    cleanup()
+    await show('/library/places')
+    cleanup()
+    await show('/levels')
+    expect(screen.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/library/places')
   })
 
   it('More: Search, Import and backup, Settings, the mode, Source code; Needs attention first, with a dot on the tab, while something does', async () => {

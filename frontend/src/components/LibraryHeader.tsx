@@ -1,6 +1,7 @@
-/* The head of a library page: the title in the display font and one muted line. The New button and the ⋯ menu
-   are at the right end of the toolbar (ListTools NewButton). Shared helpers for the five lists sit here too. */
-import type { ReactNode } from 'react'
+/* The head of a library page: the title in the display font and one muted line (on a phone at most two lines, with
+   More to read the rest). The New button and the ⋯ menu are at the right end of the toolbar (ListTools NewButton).
+   Shared helpers for the five lists sit here too. */
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { FilterField } from './ListToolbar'
 
 export default function LibraryHeader({ title, line }: { title: string; line: ReactNode }) {
@@ -8,9 +9,33 @@ export default function LibraryHeader({ title, line }: { title: string; line: Re
     <header className="lib-head">
       <div className="lib-title">
         <h1>{title}</h1>
-        <p className="muted lib-line">{line}</p>
+        <ClampLine>{line}</ClampLine>
       </div>
+      {/* on a phone the list's New and ⋯ come here, beside the title (ListToolbar) */}
+      <div className="lib-head-actions" />
     </header>
+  )
+}
+
+/** A muted line the stylesheet may cut at two lines (phones): then a More button shows the rest. */
+export function ClampLine({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [open, setOpen] = useState(false)
+  const [cut, setCut] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || open) return
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1)
+    measure()
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    ro?.observe(el)
+    return () => ro?.disconnect()
+  }, [open, children])
+  return (
+    <>
+      <p ref={ref} className={`muted lib-line${open ? ' open' : ''}`}>{children}</p>
+      {cut && !open && <button type="button" className="lib-more" onClick={() => setOpen(true)}>More</button>}
+    </>
   )
 }
 

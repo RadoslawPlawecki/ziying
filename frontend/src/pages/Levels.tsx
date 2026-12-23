@@ -14,6 +14,7 @@ import { useLabels, type Labels } from '../settings'
 import { itemStatus, statusLabel as itemStatusLabel, ITEM_STATUS } from '../components/ItemFilters'
 import { STATUS, statusLabel } from './Characters'
 import { ScopePicker, startReview } from './Dashboard'
+import { ClampLine } from '../components/LibraryHeader'
 
 type Part = { kind: 'guest'; g: Guest } | { kind: 'place'; p: Place } | { kind: 'object'; o: Obj }
 type Item = Part | { kind: 'character'; c: CharacterRow } | { kind: 'word'; w: Word }
@@ -143,10 +144,10 @@ export default function LevelsPage({ params }: { params?: URLSearchParams }) {
       <header className="lib-head">
         <div className="lib-title">
           <h1>Levels</h1>
-          <p className="muted lib-line">
+          <ClampLine>
             {plural(rows.length, 'level')}, {plural(due, 'card')} due. Levels are your own numbering; new cards are introduced level by level
             unless that is switched off in Settings.
-          </p>
+          </ClampLine>
         </div>
       </header>
       {rows.length === 0 ? (

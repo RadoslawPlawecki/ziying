@@ -2,25 +2,32 @@
    popover (group by, sort, visible columns, fold/unfold all), the result count while a search or filter is on,
    and the empty-result line. The Filter popover is a command list (a search field over the choices, as in
    Linear); Display is a grid of 32 px rows, labels in an 80 px column and controls in a 220 px one. Both are
-   the same width every time and open and close with the animation of components/Presence. */
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+   the same width every time and open and close with the animation of components/Presence.
+   On a phone the toolbar stays under the lists' tab strip (sticky): the search across the width, Filter and Display
+   as icon buttons opening a bottom sheet with the same choices, the active filters in one row that scrolls
+   sideways, and the page's New button and ⋯ menu beside its title (LibraryHeader's slot). */
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { ListView } from '../listState'
 import { formatNumber } from '../format'
 import Icon from './Icon'
 import { PopPanel, Presence } from './Presence'
 import Select, { selectOpen } from './Select'
 import Checkbox from './Checkbox'
+import { PHONE, useMedia } from './media'
+import Sheet from './Sheet'
 
 /** A filter: its values as [id, label]. With `chipOnly`, the chip shows the value's label alone ("2+ misses,
  *  30 days"), when the label would only repeat it. */
 export interface FilterField { key: string; label: string; values: [string, string][]; chipOnly?: boolean }
 export interface Choice { id: string; label: string }
 
-function usePopover() {
+/** A popover's state; on a phone it is a sheet, which closes itself (DialogFrame), so no outside press or Esc here. */
+function usePopover(phone: boolean) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!open) return
+    if (!open || phone) return
     // a press outside closes it. Checked in the capture phase and on the event's path: a choice inside it may
     // re-render the popover while the press is handled (the field list gives way to the values), and the
     // pressed option is then no longer in the document by the time the press bubbles up here
@@ -36,20 +43,22 @@ function usePopover() {
     document.addEventListener('mousedown', click, true)
     document.addEventListener('keydown', key, true)
     return () => { document.removeEventListener('mousedown', click, true); document.removeEventListener('keydown', key, true) }
-  }, [open])
+  }, [open, phone])
   return { open, setOpen, box }
 }
 
 /** A command list: a field that narrows the choices under it; ↑/↓ move, Enter or a click picks. In a value list
  *  a back arrow (or Backspace in the empty field) returns to the fields. */
-function PickList({ items, onPick, onBack, placeholder, label, title }: {
+function PickList({ items, onPick, onBack, placeholder, label, title, focus = true }: {
   items: [string, string][]; onPick: (v: string) => void; onBack?: () => void; placeholder: string; label: string; title?: string
+  /** the field takes the focus (not on a phone: the keyboard would cover the choices) */
+  focus?: boolean
 }) {
   const [q, setQ] = useState('')
   const [at, setAt] = useState(0)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
-  useEffect(() => { input.current?.focus() }, [])
+  useEffect(() => { if (focus) input.current?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const shown = items.filter(([, l]) => l.toLowerCase().includes(q.trim().toLowerCase()))
   useEffect(() => { setAt(0) }, [q])
   return (
@@ -87,25 +96,25 @@ function FilterButton({ fields, view, setView, editing, setEditing }: {
   fields: FilterField[]; view: ListView; setView: (p: Partial<ListView>) => void
   editing: string | null; setEditing: (k: string | null) => void
 }) {
-  const pop = usePopover()
+  const phone = useMedia(PHONE)
+  const pop = usePopover(phone)
   const [field, setField] = useState<string | null>(null)
   useEffect(() => { if (editing) { setField(editing); pop.setOpen(true); setEditing(null) } }, [editing]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!pop.open) setField(null) }, [pop.open])
   const f = fields.find((x) => x.key === field)
   return (
     <div className="pop" ref={pop.box}>
-      <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} onClick={() => pop.setOpen(!pop.open)}>
-        <Icon name="filter" />Filter
+      <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} aria-label="Filter" onClick={() => pop.setOpen(!pop.open)}>
+        <Icon name="filter" /><span className="pop-trigger-label">Filter</span>
       </button>
       <Presence>
-        {pop.open && (
-          <PopPanel className="popover filter-pop" role="dialog" aria-label={f ? `Filter by ${f.label}` : 'Filter'}>
-            {!f
-              ? <PickList key="fields" label="Filter field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} />
-              : <PickList key={f.key} label={f.label} title={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)}
-                          onPick={(v) => { setView({ filters: { ...view.filters, [f.key]: v } }); pop.setOpen(false) }} />}
-          </PopPanel>
-        )}
+        {pop.open && (() => {
+          const body = !f
+            ? <PickList key="fields" label="Filter field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} focus={!phone} />
+            : <PickList key={f.key} label={f.label} title={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)} focus={!phone}
+                        onPick={(v) => { setView({ filters: { ...view.filters, [f.key]: v } }); pop.setOpen(false) }} />
+          return <ToolPanel phone={phone} label={f ? `Filter by ${f.label}` : 'Filter'} className="filter-pop" onClose={() => pop.setOpen(false)}>{body}</ToolPanel>
+        })()}
       </Presence>
     </div>
   )
@@ -115,19 +124,20 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
   view: ListView; setView: (p: Partial<ListView>) => void; groups: Choice[]; sorts: Choice[]
   columns: Choice[]; defaultCols: string[]; onFold?: (fold: boolean) => void; allFolded?: boolean
 }) {
-  const pop = usePopover()
+  const phone = useMedia(PHONE)
+  const pop = usePopover(phone)
   const id = useId()
   const cols = view.cols ?? defaultCols
   const asc = view.dir === 'asc'
   const toggleCol = (id: string) => setView({ cols: cols.includes(id) ? cols.filter((c) => c !== id) : columns.map((c) => c.id).filter((c) => c === id || cols.includes(c)) })
   return (
     <div className="pop" ref={pop.box}>
-      <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} onClick={() => pop.setOpen(!pop.open)}>
-        <Icon name="display" />Display
+      <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} aria-label="Display" onClick={() => pop.setOpen(!pop.open)}>
+        <Icon name="display" /><span className="pop-trigger-label">Display</span>
       </button>
       <Presence>
         {pop.open && (
-          <PopPanel className="popover display-pop" role="dialog" aria-label="Display">
+          <ToolPanel phone={phone} label="Display" className="display-pop" onClose={() => pop.setOpen(false)}>
             <div className="pop-grid">
               {groups.length > 1 && (
                 <>
@@ -165,11 +175,18 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
                 </div>
               </>
             )}
-          </PopPanel>
+          </ToolPanel>
         )}
       </Presence>
     </div>
   )
+}
+
+/** Filter's or Display's box: a popover under its button, or on a phone a sheet at the bottom of the screen. */
+function ToolPanel({ phone, label, className, onClose, children }: { phone: boolean; label: string; className: string; onClose: () => void; children: ReactNode }) {
+  return phone
+    ? <Sheet label={label} className="tool-sheet" onClose={onClose}>{children}</Sheet>
+    : <PopPanel className={`popover ${className}`} role="dialog" aria-label={label}>{children}</PopPanel>
 }
 
 export default function ListToolbar({
@@ -188,8 +205,23 @@ export default function ListToolbar({
   }), [view.filters, fields])
   const search = useRef<HTMLInputElement>(null)
   const filtering = view.q.trim() !== '' || chips.length > 0
+  // on a phone: the page's New and ⋯ beside its title (LibraryHeader's slot), and the toolbar's height for the group
+  // headers that stick under it
+  const phone = useMedia(PHONE)
+  const bar = useRef<HTMLDivElement>(null)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const el = bar.current
+    setSlot(phone ? el?.closest('.page')?.querySelector<HTMLElement>('.lib-head-actions') ?? null : null)
+    const page = el?.closest<HTMLElement>('.page')
+    if (!phone || !el || !page || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => page.style.setProperty('--toolbar-h', `${el.offsetHeight}px`))
+    ro.observe(el)
+    return () => { ro.disconnect(); page.style.removeProperty('--toolbar-h') }
+  }, [phone])
+  const actionsBox = actions && <div className="toolbar-actions">{actions}</div>
   return (
-    <div className="list-toolbar">
+    <div className="list-toolbar" ref={bar}>
       <div className="toolbar-row">
         {total > 0 && <div className="toolbar-tools" role="search" aria-label={`Filter ${nouns}`}>
         <span className="toolbar-search">
@@ -214,7 +246,7 @@ export default function ListToolbar({
           {filtering && <span className="toolbar-count muted">{`${formatNumber(shown)} of ${formatNumber(total)} ${total === 1 ? noun : nouns}`}</span>}
         </span>
         </div>}
-        {actions && <div className="toolbar-actions">{actions}</div>}
+        {slot ? createPortal(actionsBox, slot) : actionsBox}
       </div>
       {chips.length > 0 && (
         <div className="chip-row" aria-label="Active filters">

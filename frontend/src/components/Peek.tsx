@@ -308,13 +308,14 @@ function CardTable({ cards }: { cards: { kind: string; state: string; suspended:
 function CharacterContent({ ch, onOpen, sound }: { ch: Character; onOpen: (it: PeekItem) => void; sound: Sound }) {
   const L = useLabels()
   const strokes = useRef<GifHandle>(null)
+  const phone = useMedia(PHONE) // a phone's panel is one column, the stroke box 240 px
   const url = ch.audio[0]?.url ?? null
   const playing = sound.playing === `c${ch.id}`
   const order = ['scene_read', 'scene_write']
   return (
     <>
       <div className="peek-card">
-        <div className="peek-visual"><GlyphSlot key={ch.id} glyph={ch.hanzi} mode="animate" gif={ch.stroke_gif_url} ref={strokes} size={160} /></div>
+        <div className="peek-visual"><GlyphSlot key={ch.id} glyph={ch.hanzi} mode="animate" gif={ch.stroke_gif_url} ref={strokes} size={phone ? 240 : 160} /></div>
         <div className="peek-text">
           <div className="peek-main" title={ch.keyword ?? undefined}>{ch.keyword ?? <span className="muted">no keyword</span>}</div>
           <div className="peek-sub">{ch.pinyin ?? ''}</div>
@@ -374,7 +375,7 @@ function WordContent({ w, onOpen }: { w: Word; onOpen: (it: PeekItem) => void })
     <>
       <div className="peek-card">
         <div className="peek-visual peek-word-box">
-          <span className="peek-word-big" lang="zh-CN" style={{ fontSize: wordSize([...w.text].length) }}>{w.text}</span>
+          <span className="peek-word-big" lang="zh-CN" style={{ '--word-size': `${wordSize([...w.text].length)}px` } as CSSProperties}>{w.text}</span>
         </div>
         <div className="peek-text">
           <div className="peek-main peek-meaning" title={w.meaning}>{w.meaning}</div>

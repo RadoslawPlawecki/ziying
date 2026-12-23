@@ -21,6 +21,7 @@ import { pinyinChange } from '../pinyinInput'
 import { suggestRating, type QuizResult } from '../quiz'
 import { useLabels, useSettings } from '../settings'
 import { playRatingSound } from '../sounds'
+import { PHONE, useMedia } from '../components/media'
 import { describeFilter, scopeFromParams } from './Dashboard'
 
 /** The screen: a card's prompt or answer, the break between the Reviews and New cards phases, or done. */
@@ -386,7 +387,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
                   <span>How well did you know it?</span>
                   {suggestion
                     ? <span className="suggestion">Suggested: {L.rating(suggestion.rating)}, {suggestion.reason}</span>
-                    : <span className="tiny muted parts">
+                    : <span className="tiny muted parts rate-keys">
                         {(card.kind.startsWith('scene') ? ['E edit', 'P audio', 'Space replay strokes'] : card.kind === 'object' ? ['E edit', 'Space replay strokes'] : ['E edit'])
                           .concat('Ctrl+Z undo', 'Ctrl+S never show again').map((k) => <span key={k}>{k}</span>)}
                       </span>}
@@ -496,7 +497,9 @@ function CardView({
   const workKey = `${card.card_id}-${step}`
   // free drawing (the free_drawing setting): a plain pad, and once the answer is shown the character with its
   // strokes numbered beside what was drawn; the user compares and rates (no suggestion)
-  const writing = (size: number) => (
+  // a phone: the pad as wide as the card leaves room for (the page's and the card's padding, 82 px), at most 320 px
+  const phone = useMedia(PHONE)
+  const writing = (wide: number, size = phone ? Math.min(320, Math.floor(window.innerWidth - 82)) : wide) => (
     <div className={readOnly ? 'writing frozen' : 'writing'}>
       {card.quiz ? <WritingQuiz key={`${workKey}-quiz`} cardId={card.card_id} size={size} onChange={onQuiz} /> : <DrawPad key={`${workKey}-pad`} ref={pad} size={size} />}
       {card.free && shown && <NumberedStrokes key={`${workKey}-strokes`} cardId={card.card_id} size={size} label="The character with its strokes numbered" />}

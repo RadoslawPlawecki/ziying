@@ -31,6 +31,7 @@ import { EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, tween } from './mo
 import { startLayoutMove } from './layoutMove'
 import { pageScrollTo, pageScrollTop, scrollKeyTarget, scroller } from './scroll'
 import { dialogOpen } from './components/DialogFrame'
+import LibraryTabs from './components/LibraryTabs'
 
 export interface Route { path: string; params: URLSearchParams; key: string; entry: Entry }
 
@@ -269,12 +270,14 @@ export default function App() {
 
   // one shell for every page (never mounted again); only the page inside <main> changes, crossfading
   const review = p === '/review'
+  const libraryList = /^\/library\/(characters|words|guests|places|objects)$/.exec(navPath)?.[1] ?? null
   useSidebarMove(collapsed, appRef)
   return (
     <div ref={appRef} className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}${phone ? ' app-phone' : ''}`}>
       {!phone && <Sidebar path={navPath} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />}
       {phone && !review && <BottomBar path={navPath} counts={counts} onSearch={() => setSearching(true)} />}
       <main ref={mainRef}>
+        {phone && libraryList && <LibraryTabs active={libraryList} counts={counts} />}
         <AnimatePresence>
           <PageFrame key={p}>
             {page}

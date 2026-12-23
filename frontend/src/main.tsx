@@ -4,8 +4,10 @@ import './index.css'
 import App from './App.tsx'
 import { SettingsProvider } from './settings'
 import { installMotionVars } from './motion'
+import { installViewportVars } from './viewport'
 
 installMotionVars()
+installViewportVars()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
