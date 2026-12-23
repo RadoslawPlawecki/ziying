@@ -1,5 +1,6 @@
 /* Small line icons drawn in a 24×24 box, so they sit in the optical centre of their button
    (text glyphs such as ‹ › ✕ ▶ sit on the text baseline and look off-centre). */
+import { PHONE, useMedia } from './media'
 
 const PATHS = {
   'chevron-left': 'M15 5l-7 7 7 7',
@@ -67,6 +68,12 @@ export default function Icon({ name, size = 16 }: { name: IconName; size?: numbe
   )
 }
 
+/** The icon of every back control: an arrow, and on a phone a chevron (‹, 20 px; its control is 44 px, index.css). */
+export function BackIcon({ size = 16 }: { size?: number }) {
+  const phone = useMedia(PHONE)
+  return <Icon name={phone ? 'chevron-left' : 'arrow-left'} size={phone ? 20 : size} />
+}
+
 /** "← Characters" above a page. `onLeave`: on a form page a click does the same as Esc (the key cap says so);
  *  opening the link in a new tab still works. */
 export function BackLink({ href, children, onLeave }: { href: string; children: React.ReactNode; onLeave?: () => void }) {
@@ -76,7 +83,7 @@ export function BackLink({ href, children, onLeave }: { href: string; children: 
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
         e.preventDefault()
         onLeave()
-      })}><Icon name="arrow-left" size={15} />{children}{onLeave && <kbd aria-hidden="true">Esc</kbd>}</a>
+      })}><BackIcon size={15} />{children}{onLeave && <kbd aria-hidden="true">Esc</kbd>}</a>
     </p>
   )
 }

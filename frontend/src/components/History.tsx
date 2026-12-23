@@ -37,7 +37,7 @@ export default function HistoryModal({ cardId, onClose }: { cardId: number; onCl
           {h.history.length === 0 ? (
             <p className="muted">Never reviewed.</p>
           ) : (
-            <table className="data-table">
+            <table className="data-table stack">
               <thead>
                 <tr><th>When</th><th>Rating</th><th>Typed</th><th>Quiz</th><th>Think</th><th>Before</th><th>After</th></tr>
               </thead>
@@ -45,12 +45,12 @@ export default function HistoryModal({ cardId, onClose }: { cardId: number; onCl
                 {h.history.map((r) => (
                   <tr key={r.id}>
                     <td>{formatDateTime(r.reviewed_at)}</td>
-                    <td>{L.rating(r.rating)}</td>
-                    <td>{r.typed_answer ?? ''}</td>
-                    <td>{r.quiz_mistakes != null ? `${r.quiz_mistakes} corrected` : ''}</td>
-                    <td>{r.think_ms != null ? `${formatNumber(r.think_ms / 1000, 1)} s` : ''}</td>
-                    <td className="muted">{r.state_before}{days(r.interval_before)}</td>
-                    <td>{r.state_after}{days(r.interval_after)}{r.ease_after ? `, ease ${formatNumber(r.ease_after, 2)}` : ''}</td>
+                    <td data-label="Rating">{L.rating(r.rating)}</td>
+                    <td data-label="Typed">{r.typed_answer ?? ''}</td>
+                    <td data-label="Quiz">{r.quiz_mistakes != null ? `${r.quiz_mistakes} corrected` : ''}</td>
+                    <td data-label="Think">{r.think_ms != null ? `${formatNumber(r.think_ms / 1000, 1)} s` : ''}</td>
+                    <td data-label="Before" className="muted">{r.state_before}{days(r.interval_before)}</td>
+                    <td data-label="After">{r.state_after}{days(r.interval_after)}{r.ease_after ? `, ease ${formatNumber(r.ease_after, 2)}` : ''}</td>
                   </tr>
                 ))}
               </tbody>

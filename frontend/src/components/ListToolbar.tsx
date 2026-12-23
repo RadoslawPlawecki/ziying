@@ -10,7 +10,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { createPortal } from 'react-dom'
 import type { ListView } from '../listState'
 import { formatNumber } from '../format'
-import Icon from './Icon'
+import Icon, { BackIcon } from './Icon'
 import { PopPanel, Presence } from './Presence'
 import Select, { selectOpen } from './Select'
 import Checkbox from './Checkbox'
@@ -66,7 +66,7 @@ function PickList({ items, onPick, onBack, placeholder, label, title, focus = tr
       {onBack && (
         <div className="cmd-head">
           <button type="button" className="cmd-back" aria-label="Back to the filter fields" title="Back (Backspace)" onClick={onBack}>
-            <Icon name="arrow-left" size={14} />
+            <BackIcon size={14} />
           </button>
           <span className="cmd-title">{title}</span>
         </div>

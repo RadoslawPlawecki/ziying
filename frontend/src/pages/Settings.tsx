@@ -243,14 +243,14 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
         </p>
         {res && (
           <>
-            <table className="data-table">
+            <table className="data-table stack">
               <tbody>
                 {res.resources.map((r) => (
                   <tr key={r.key}>
                     <td>{r.title}</td>
-                    <td>{r.installed ? 'Installed' : <span className="muted">Not installed</span>}</td>
-                    <td className="muted">{formatBytes(r.download_size)}</td>
-                    <td className="muted">{r.license}</td>
+                    <td data-label="State">{r.installed ? 'Installed' : <span className="muted">Not installed</span>}</td>
+                    <td data-label="Download" className="muted">{formatBytes(r.download_size)}</td>
+                    <td data-label="Licence" className="muted">{r.license}</td>
                   </tr>
                 ))}
               </tbody>

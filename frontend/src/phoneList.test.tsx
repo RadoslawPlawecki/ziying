@@ -1,5 +1,7 @@
-// A Library list on a phone (under 760 px): the item itself (its first two columns) and its Status, nothing else,
-// so the list is never wider than the screen (a wider list made phone browsers zoom the whole page out).
+// A Library list on a phone (under 760 px): two-line rows, the item (its first column, as wide as its content, 48 to
+// 96 px) across both, its main text and Status on the first line, its pinyin, level and due date on the second (they
+// wrap, never cut), a chevron at the end; nothing else, so the list is never wider than the screen (a wider list made
+// phone browsers zoom the whole page out). No column header.
 import { render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GroupedList, { type Column } from './components/GroupedList'
@@ -24,7 +26,7 @@ function list() {
           {show('name') && <span className="c-name">{r.name}</span>}
           {show('level') && <span className="c-level">{r.level}</span>}
           {show('due') && <span className="c-due">{r.due}</span>}
-          {show('status') && <span className="c-status">{r.status}</span>}
+          {show('status') && <span className="cell-status">{r.status}</span>}
         </>
       )} />,
   )
@@ -38,14 +40,16 @@ const phone = (matches: boolean) => vi.stubGlobal('matchMedia', (q: string) => (
 describe('a Library list on a phone', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('keeps the first two columns and Status, in the header, the template and every row', () => {
+  it('keeps the first two columns, level, due and Status in two-line rows, with no column header', () => {
     phone(true)
     const { container } = list()
-    const head = container.querySelector<HTMLElement>('.glist-colhead')!
-    expect([...head.querySelectorAll('[role=columnheader]')].map((h) => h.textContent)).toEqual(['Initial', 'Name', 'Status'])
-    expect(head.style.gridTemplateColumns).toBe('3.5rem minmax(8rem, 1fr) 7.5rem')
-    const row = container.querySelector('.glist-row')!
-    expect([...row.querySelectorAll('span')].map((s) => s.className)).toEqual(['c-initial', 'c-name', 'c-status'])
+    expect(container.querySelector('.glist')!.classList.contains('phone')).toBe(true)
+    expect(container.querySelector('.glist-colhead')).toBeNull()
+    const row = container.querySelector<HTMLElement>('.glist-row')!
+    expect([...row.children].map((s) => s.className)).toEqual(['c-initial', 'glist-line1', 'glist-line2', 'glist-chev'])
+    expect([...row.querySelector('.glist-line1')!.children].map((s) => s.className)).toEqual(['c-name', 'cell-status'])
+    expect([...row.querySelector('.glist-line2')!.children].map((s) => s.className)).toEqual(['c-level', 'c-due'])
+    expect(row.style.gridTemplateColumns).toBe('clamp(48px, 3.5rem, 96px) minmax(0, 1fr) 20px')
   })
 
   it('shows every column wider than a phone', () => {

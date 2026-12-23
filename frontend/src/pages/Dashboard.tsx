@@ -697,7 +697,28 @@ function CharList({ items, sub, onOpen, big }: { items: WallChar[]; sub?: (c: Wa
  *  A muted header row names the columns. */
 function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
   const L = useLabels()
+  const phone = useMedia(PHONE)
   const span = (s: SessionRow) => Math.max(0, (new Date(s.ended_at ?? s.last_review).getTime() - new Date(s.started_at).getTime()) / 1000)
+  // a phone: a session a row, the whole row its link (a chevron, no underline): the date and time with the reviews
+  // on the right, then the rest, wrapping
+  if (phone) return (
+    <ul className="plain-list sessions-list">
+      {sessions.map((s) => (
+        <li key={s.id}>
+          <a className="sessions-row" href={`#/summary/${s.id}`}>
+            <span className="sessions-when">{formatDate(s.started_at)}, {formatTime(s.started_at)}</span>
+            <span className="num">{plural(s.reviewed, 'review')}</span>
+            <span className="sessions-sub">
+              <span>{formatPercent((s.recalled ?? 0) / Math.max(1, s.reviewed))} recalled</span>
+              <span>{formatDuration(span(s))}</span>
+              <span>{describeFilter(s.filter_json, L)}</span>
+            </span>
+            <span className="glist-chev" aria-hidden="true"><Icon name="chevron-right" size={16} /></span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )
   return (
     <div className="table-scroll">
       <table className="sessions-table">

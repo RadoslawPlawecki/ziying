@@ -27,7 +27,7 @@ import { PHONE, useMedia } from './media'
 import { PUSH, usePeekRoom } from '../peekRoom'
 import { MOTION, prefersReducedMotion, tween, EASE_IN_OUT } from '../motion'
 import { StatusChip } from './GroupedList'
-import Icon from './Icon'
+import Icon, { BackIcon } from './Icon'
 import { IconSwap } from './Moving'
 
 export const PEEK_WIDTH = 420
@@ -283,7 +283,27 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  *  on the edit page and in the exports. */
 function CardTable({ cards }: { cards: { kind: string; state: string; suspended: number; due_at: string | null; interval_days: number | null }[] }) {
   const L = useLabels()
+  const phone = useMedia(PHONE)
   if (!cards.length) return <p className="muted tiny">No cards.</p>
+  // a phone: one block per card, its state dot and label beside its name, then its due date and interval in full
+  if (phone) return (
+    <ul className="plain-list peek-cards">
+      {cards.map((c) => {
+        const seen = c.state !== 'new' && !c.suspended
+        const st = c.suspended ? 'suspended' : c.state === 'relearning' ? 'learning' : c.state
+        return (
+          <li key={c.kind}>
+            <span className="peek-cards-head">
+              <b>{L.kind(c.kind as never)}</b>
+              <StatusChip status={st} label={c.suspended ? 'Suspended' : STATE[c.state] ?? c.state} />
+            </span>
+            {seen && c.due_at && <span>Due {formatDate(c.due_at)}</span>}
+            {seen && c.interval_days != null && <span>Interval {plural(Math.round(c.interval_days), 'day')}</span>}
+          </li>
+        )
+      })}
+    </ul>
+  )
   return (
     <table className="peek-table">
       <colgroup><col className="pc-kind" /><col className="pc-state" /><col /><col className="pc-interval" /></colgroup>

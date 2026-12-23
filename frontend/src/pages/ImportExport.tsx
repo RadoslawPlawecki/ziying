@@ -91,11 +91,11 @@ export default function ImportPage() {
       {report && (
         <section className={`card-block report ${report.applied ? 'applied' : ''}`}>
           <h2>{report.applied ? 'Imported' : report.errors.length ? 'Cannot import: fix these errors first' : 'Preview (nothing written yet)'}</h2>
-          <table className="data-table compact">
+          <table className="data-table compact stack">
             <thead><tr><th></th><th>Added</th><th>Updated</th><th>Unchanged</th></tr></thead>
             <tbody>
               {Object.entries(report.counts).map(([k, c]) => (
-                <tr key={k}><td>{k}</td><td>{c.added}</td><td>{c.updated}</td><td className="muted">{c.unchanged}</td></tr>
+                <tr key={k}><td>{k}</td><td data-label="Added">{c.added}</td><td data-label="Updated">{c.updated}</td><td data-label="Unchanged" className="muted">{c.unchanged}</td></tr>
               ))}
             </tbody>
           </table>
@@ -130,13 +130,13 @@ export default function ImportPage() {
       {backups && (
         <>
           <p className="tiny muted">Data folder: <code>{backups.data_folder}</code></p>
-          <table className="data-table compact">
+          <table className="data-table compact stack">
             <tbody>
               {backups.backups.slice(0, 20).map((b) => (
                 <tr key={b.name}>
                   <td><a href={`/api/backups/${b.name}`}>{b.name}</a></td>
-                  <td className="muted">{formatBytes(b.size)}</td>
-                  <td className="muted">{formatDateTime(b.modified)}</td>
+                  <td data-label="Size" className="muted">{formatBytes(b.size)}</td>
+                  <td data-label="Made" className="muted">{formatDateTime(b.modified)}</td>
                 </tr>
               ))}
             </tbody>

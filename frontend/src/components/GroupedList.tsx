@@ -6,8 +6,8 @@
    it. The first 12 rows fade in, 30 ms apart, the first time the list shows rows; a row asked for (a new item)
    pulses once. */
 import { matches } from '../shortcuts'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { useVirtualizer, useWindowVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
+import { Children, Fragment, isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import { typing } from '../keyboard'
 import { animate, stagger } from 'motion/react'
 import { EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, tween } from '../motion'
@@ -42,6 +42,27 @@ export interface Column {
   /** a column that only switches content on and off (no track of its own) */
   virtual?: boolean
 }
+
+/** A phone's row from the cells a page renders: the first cell, then line 1 (the next cell and the Status cell),
+ *  line 2 (the other cells that have something to show, wrapping), a chevron: the row opens something. */
+function phoneRow(node: ReactNode): ReactNode {
+  const top = isValidElement(node) && node.type === Fragment ? (node as ReactElement<{ children?: ReactNode }>).props.children : node
+  const cells = Children.toArray(top).filter((c) => !isValidElement(c) || (c as ReactElement<{ children?: ReactNode }>).props.children != null)
+  const cls = (c: ReactNode) => (isValidElement(c) ? String((c as ReactElement<{ className?: string }>).props.className ?? '') : '')
+  const status = cells.find((c) => cls(c).split(' ').includes('cell-status'))
+  const [lead, main, ...details] = cells.filter((c) => c !== status)
+  return (
+    <>
+      {lead}
+      <span className="glist-line1">{main}{status}</span>
+      {details.length > 0 && <span className="glist-line2">{details}</span>}
+      <span className="glist-chev" aria-hidden="true"><Icon name="chevron-right" size={16} /></span>
+    </>
+  )
+}
+
+/** The columns a phone's row shows on its second line, in order, when the list has them. */
+const PHONE_SUB = ['pinyin', 'level', 'due']
 
 /** Status cells are as wide as the widest status chip of the list (measured once the font is in). */
 function useStatusWidth(labels: string[] | undefined) {
@@ -121,17 +142,25 @@ export default function GroupedList<T>({
   const box = useRef<HTMLDivElement>(null)
   const [, width] = useSettledWidth(box)
   const [ruler, statusW] = useStatusWidth(statusLabels)
-  // a phone (under 760 px) keeps the item itself (the first two columns) and its Status; the rest is in the peek
-  // panel or the item's page. The list's own width cannot decide this there: too wide a list widens the page
+  // a phone (under 760 px) has two-line rows (phoneRow): the item (its first column, 48 to 96 px, one width for the
+  // list) across both lines, then its main text and the Status dot on the first line, its pinyin, level and due date
+  // on the second (PHONE_SUB, 12 px apart, wrapping, never cut short), a chevron at the end; the rest is in the panel
+  // or the item's page. The list's own width cannot decide this there: too wide a list widens the page
   const phone = useMedia(PHONE)
   const tracks = columns.filter((c) => !c.virtual)
   const visible = phone
-    ? columns.filter((c) => !c.virtual && (tracks.indexOf(c) < 2 || c.key === 'status'))
+    ? columns.filter((c) => !c.virtual && (tracks.indexOf(c) < 2 || c.key === 'status' || PHONE_SUB.includes(c.key)))
     : columns.filter((c) => !c.hideBelow || width == null || width >= c.hideBelow)
   const show = (key: string) => visible.some((c) => c.key === key)
-  const template = visible.filter((c) => !c.virtual).map((c) => (typeof c.width === 'function' ? c.width(show) : c.width)).join(' ')
+  const first = tracks[0]?.width
+  // a length only (clamp() takes no minmax() or fr track)
+  const lead = typeof first === 'string' && first && !/minmax|fr\b|auto|content/.test(first) ? first : '3rem'
+  const template = phone
+    ? `clamp(48px, ${lead}, 96px) minmax(0, 1fr) 20px`
+    : visible.filter((c) => !c.virtual).map((c) => (typeof c.width === 'function' ? c.width(show) : c.width)).join(' ')
+  const cls = `glist${phone ? ' phone' : ''}`
   const boxStyle = statusW ? ({ '--col-status': `${statusW}px` } as CSSProperties) : undefined
-  const colHead = visible.some((c) => c.label) ? (
+  const colHead = !phone && visible.some((c) => c.label) ? (
     <div className={`glist-colhead${grouped ? ' grouped' : ''}`} role="row" style={{ gridTemplateColumns: template }}>
       {visible.filter((c) => !c.virtual).map((c) => <span key={c.key} role="columnheader" className={`colhead-${c.key}`}>{c.label ?? ''}</span>)}
     </div>
@@ -321,7 +350,7 @@ export default function GroupedList<T>({
     )
   }
   return (
-    <div className="glist virtual" role="grid" aria-label={label} ref={box} aria-rowcount={items.length} style={boxStyle}>
+    <div className={`${cls} virtual`} role="grid" aria-label={label} ref={box} aria-rowcount={items.length} style={boxStyle}>
       {ruler}{colHead}
       <VirtualRows items={items} grouped={grouped} box={box} render={render} handle={virt} keyOf={keyOf} />
     </div>

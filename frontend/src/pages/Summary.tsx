@@ -47,7 +47,7 @@ function PhaseTable({ phases }: { phases: PhaseSummary[] }) {
   return (
     <section className="card-block phase-table-block" aria-label="By phase">
       <h2>By phase</h2>
-      <table className="data-table phase-table">
+      <table className="data-table phase-table stack">
         <thead>
           <tr>
             <th scope="col">Phase</th>
@@ -65,10 +65,10 @@ function PhaseTable({ phases }: { phases: PhaseSummary[] }) {
             return (
               <tr key={p.phase}>
                 <th scope="row">{PHASE_LABEL[p.phase]}</th>
-                {([1, 2, 3, 4] as Rating[]).map((r) => <td key={r} className="num">{formatNumber(p.counts[String(r)] ?? 0)}</td>)}
-                <td className="num">{formatNumber(p.unique_cards)}</td>
-                <td className="num">{formatPercent(recalled / Math.max(1, p.reviewed))}</td>
-                <td className="num">{formatDuration(p.seconds)}</td>
+                {([1, 2, 3, 4] as Rating[]).map((r) => <td key={r} className="num" data-label={L.rating(r)}>{formatNumber(p.counts[String(r)] ?? 0)}</td>)}
+                <td className="num" data-label="Cards">{formatNumber(p.unique_cards)}</td>
+                <td className="num" data-label="Recalled">{formatPercent(recalled / Math.max(1, p.reviewed))}</td>
+                <td className="num" data-label="Time">{formatDuration(p.seconds)}</td>
               </tr>
             )
           })}
