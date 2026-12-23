@@ -1784,6 +1784,23 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .progress-ring-inside { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .progress-ring-inside .big-number { font-size: 2.1rem; }
 .today-main { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); min-width: 0; flex: 1; }
+/* Today by its own width (a container: the side panel or a phone makes it narrow, not the window): wide, the ring
+   then the figures and the button; narrow, the ring and the figures side by side and the button across the tile under
+   them; very narrow, all of it under the ring. The button never outgrows its box */
+.t-today { container: today / inline-size; }
+.today-body .review-all { max-width: 100%; }
+@container today (max-width: 400px) {
+  .today-body { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4) var(--space-5); }
+  .today-main { display: contents; }
+  .today-figures { grid-column: 2; align-self: center; }
+  .today-body .review-all, .today-line { grid-column: 1 / -1; }
+  .today-body .review-all { width: 100%; justify-content: center; }
+  .today-line { margin: 0; text-align: center; }
+}
+@container today (max-width: 260px) {
+  .today-body { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .today-figures { grid-column: 1; justify-content: center; }
+}
 .today-figures { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); }
 .today-figures > div { display: flex; flex-direction: column; gap: var(--space-1); }
 /* "Review all due" never wraps: where it does not fit it says "Review" (ReviewAllButton measures it, the unused label

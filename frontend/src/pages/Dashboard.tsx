@@ -877,23 +877,27 @@ function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboar
  *  is a keyboard (index.css). */
 function ReviewAllButton() {
   const ref = useRef<HTMLButtonElement>(null)
+  const box = useRef<HTMLElement | null>(null)
+  // the tile's body: its width changes whenever the button's room does (watched once it has settled, layoutMove.ts)
+  useLayoutEffect(() => { box.current = ref.current?.closest<HTMLElement>('.today-body') ?? null }, [])
+  const [, boxW] = useSettledWidth(box)
   const [short, setShort] = useState(false)
   useLayoutEffect(() => {
     const b = ref.current
-    const box = b?.parentElement
-    if (!b || !box || typeof ResizeObserver === 'undefined') return
+    if (!b || boxW == null) return
     const check = () => {
       const on = b.querySelector<HTMLElement>('.review-all-label:not(.is-off)')
       const long = b.querySelector<HTMLElement>('.review-all-long')
-      if (!on || !long) return
-      setShort(b.offsetWidth - on.offsetWidth + long.offsetWidth > box.clientWidth + 0.5)
+      const parent = b.parentElement
+      if (!on || !long || !parent) return
+      // the room: its column, or the tile's body where the column is laid out in it (`display: contents`, narrow tiles)
+      const room = getComputedStyle(parent).display === 'contents' ? (box.current?.clientWidth ?? 0) : parent.clientWidth
+      // its whole content (scrollWidth: a button squeezed by its box would hide the Enter cap past its edge)
+      setShort(b.scrollWidth - on.offsetWidth + long.offsetWidth > room + 0.5)
     }
-    const ro = new ResizeObserver(check)
-    ro.observe(box)
-    ro.observe(b)
     check()
-    return () => ro.disconnect()
-  }, [])
+    document.fonts?.ready.then(check).catch(() => {})
+  }, [boxW])
   return (
     <button ref={ref} type="button" className="btn primary big review-all" aria-label="Review all due" aria-keyshortcuts="Enter"
             onClick={(e) => { void openReview('/review?mode=due', e.currentTarget) }}>
