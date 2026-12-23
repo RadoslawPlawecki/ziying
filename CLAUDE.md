@@ -75,7 +75,8 @@ Playwright walkthrough, against a scratch app (never the user's):
 - A word card is locked until the `scene_read` card of each of its characters qualifies; the `word_unlock`
   setting says when (`introduced`, `review` or `mastered`)
 - Mastered: every card of the character is in state `review` with an interval of at least
-  `mastered_interval_days` (21 by default), kept in the `mastery` table
+  `mastered_interval_days` (21 by default), kept in the `mastery` table; a guest, place, object or word when its card
+  is. One status per item (`CHARACTER_STATUS_SQL`, `item_status()` in `content.py`) for lists, panels and Progress
 - Level in progress: the level of the next new card that is not a word; when none is left, the highest level with a
   reviewed card (`learning_now()` in `reviews.py`). Internal: it only picks the row the Characters mosaic highlights.
   Levels group characters, they do not measure progress: never show anyone a "current level"
