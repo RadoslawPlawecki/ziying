@@ -77,6 +77,24 @@ def clean_gloss(g: str) -> str:
     return "" if REFERENCE.search(g) else g
 
 
+# a reference with its hanzi: 過來|过来[guo4 lai2], 个[ge4] or a bare [shang4 mian5]; group 1 is its pinyin
+REFERENCE_PARTS = re.compile(r"(?:[^\s|\[\],;]+\|)?[^\s|\[\],;]*\[([a-z:]+[1-5]?(?: [a-z:]+[1-5]?)*)\]", re.I)
+
+
+def readable_gloss(glosses: list[str]) -> str:
+    """Every meaning, for people: a reference to another entry as its pinyin with tone marks ("see 過來|过来[guo4
+    lai2]" -> "See guòlái"), joined with "; "; a capital when a pointer opens it. A classifier note (CL:個|个[ge4])
+    is grammar, not a meaning: it is left out."""
+    def pinyin(m: re.Match) -> str:
+        try:
+            return word_to_marked(m.group(1).replace("u:", "ü"))
+        except ValueError:
+            return m.group(0)
+    kept = [g for g in glosses if not g.lower().startswith("cl:")]
+    out = "; ".join(t for t in (REFERENCE_PARTS.sub(pinyin, g).strip() for g in kept) if t)
+    return out[:1].upper() + out[1:] if kept and POINTER.match(kept[0]) else out
+
+
 def short_gloss(glosses: list[str], limit: int = 60, fallback: bool = True) -> str:
     """A hint and a word's meaning: the first meanings that are not 'surname …' or a pointer to another entry
     ('variant of …', 'see …', 'also pr. …'), without references to other entries. When only those are left: all
@@ -169,7 +187,8 @@ def word_entries(lines: Iterable[str]) -> list[tuple[str, str, str, str, str, in
 
 def lookup_word(db_file: Path, text: str) -> dict:
     """Every dictionary entry for a word: {'available': False} when the dictionary is not installed or was
-    built before words were kept; else {'available': True, 'entries': [{numbered, marked, gloss, short_gloss}]}."""
+    built before words were kept; else {'available': True, 'entries': [{numbered, marked, gloss, short_gloss,
+    readable}]}: `readable`, every meaning with its references as pinyin (readable_gloss())."""
     if not Path(db_file).is_file():
         return {"available": False, "entries": []}
     conn = sqlite3.connect(f"file:{Path(db_file).as_posix()}?mode=ro", uri=True)
@@ -184,4 +203,5 @@ def lookup_word(db_file: Path, text: str) -> dict:
     finally:
         conn.close()
     # the short gloss again from the full one, so a dictionary built before a change of short_gloss() follows it
-    return {"available": True, "entries": [{**dict(r), "short_gloss": short_gloss(r["gloss"].split("/"), fallback=False)} for r in rows]}
+    return {"available": True, "entries": [{**dict(r), "short_gloss": short_gloss(r["gloss"].split("/"), fallback=False),
+                                            "readable": readable_gloss(r["gloss"].split("/"))} for r in rows]}

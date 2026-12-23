@@ -186,11 +186,22 @@ def test_dictionary_returns_every_entry_with_tone_marks_and_saves_nothing(client
     install_fake_resources(client.home)
     r = client.get("/api/words/dictionary", params={"text": "人口"}).json()
     assert r["available"]
-    assert [(e["marked"], e["short_gloss"]) for e in r["entries"]] == [("rénkǒu", "population")]
+    assert [(e["marked"], e["short_gloss"], e["readable"]) for e in r["entries"]] == [("rénkǒu", "population", "population")]
     many = client.get("/api/words/dictionary", params={"text": "干净"}).json()["entries"]
     assert [e["marked"] for e in many] == ["gānjìng", "gānjing"]
     assert client.get("/api/words/dictionary", params={"text": "没有"}).json() == {"available": True, "entries": []}
     assert client.get("/api/content/words").json() == []
+
+
+def test_cross_references_read_as_pinyin():
+    from ziying.cedict import readable_gloss
+
+    assert readable_gloss(["see 過來|过来[guo4 lai2]"]) == "See guòlái"
+    assert readable_gloss(["to come over", "variant of 個|个[ge4]", "also pr. [shang4 mian5]"]) == (
+        "to come over; variant of gè; also pr. shàngmian")
+    assert readable_gloss(["population"]) == "population"
+    assert readable_gloss(["thing", "stuff", "CL:個|个[ge4],件[jian4]"]) == "thing; stuff"  # a classifier note is no meaning
+    assert readable_gloss(["see also 個|个[ge4],件[jian4]"]) == "See also gè,jiàn"
 
 
 def test_an_old_dictionary_without_words_says_so(client, tmp_path):

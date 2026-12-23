@@ -522,4 +522,5 @@ export interface Word {
   card: { id: number; state: string; suspended: number; due_at: string | null; interval_days: number | null; ease?: number | null } | null
 }
 export interface WordPreview { text: string; chars: WordChip[]; locked: boolean; reason: string | null; hint: string | null; existing_id: number | null; rule: WordUnlock }
-export interface WordDictEntry { numbered: string; marked: string; gloss: string; short_gloss: string }
+/** `readable`: every meaning, references to other entries as pinyin ("See guòlái"); missing from an older app */
+export interface WordDictEntry { numbered: string; marked: string; gloss: string; short_gloss: string; readable?: string }
