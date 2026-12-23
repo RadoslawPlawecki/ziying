@@ -695,17 +695,18 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .audio-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .audio-body > p { margin: 0; }
 .audio-body .button-row { margin: 0; justify-content: flex-start; }
-/* readings (ReadingRows.tsx), in the Audio card and the New word dialog: the rows on one column grid, play 32 |
+/* readings (ReadingRows.tsx), in the Audio card and the New word dialog: the rows on one column grid, play 36 |
    pinyin | text | action (play left out in the dialog). Each row two lines, as high as its content: line 1 on one
    centre line, line 2 the meaning across the row, up to 3 lines (whole words), then cut short. The rows' padding
    hangs outside the content line (the list's negative margin), so their contents start on it and the action column
    ends on the card's right content edge. The chosen row: an accent border around the whole row. The action: a 32 px
    box of one size in every row, the Use button or "✓ Chosen" (the selected state, not a button); a recording's state
-   right-aligned in that column */
+   right-aligned in that column. A row is a subgrid: its inline padding sits inside the first and last tracks, so the
+   play track is the 36 px button plus that padding (a 36 px track let the button run 12 px into the gap) */
 .reading-list {
-  --row-pad: var(--space-3);
-  display: grid; grid-template-columns: var(--play-w) auto minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: var(--space-1);
-  margin-inline: calc(-1 * var(--row-pad)); --play-w: 36px;
+  --row-pad: var(--space-3); --play-w: 36px;
+  display: grid; grid-template-columns: calc(var(--play-w) + var(--row-pad)) auto minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: var(--space-1);
+  margin-inline: calc(-1 * var(--row-pad));
 }
 .reading-list.no-play { grid-template-columns: auto minmax(0, 1fr) auto; }
 .reading {
@@ -714,7 +715,7 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 }
 .reading.chosen { box-shadow: inset 0 0 0 1px var(--accent); }
 .reading > .play, .reading > .play-room {
-  grid-row: 1; grid-column: 1; width: var(--play-w); min-width: 0; height: var(--play-w); padding: 0; box-sizing: border-box; justify-content: center;
+  grid-row: 1; grid-column: 1; width: var(--play-w); min-width: 0; height: var(--play-w); margin: 0; padding: 0; box-sizing: border-box; justify-content: center;
 }
 /* the pinyin (600) and its text ("recording", a meaning) at one size */
 .reading-pinyin, .reading-text { font-size: 1rem; line-height: 1.4; }

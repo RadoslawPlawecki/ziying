@@ -3485,26 +3485,37 @@ async function batchRound(browser) {
     await context.close()
   }
 
-  // 3. the character form's reading rows: the play button never overlaps the pinyin or the label
+  // 3. the character form's Audio card, set to 320, 400 and 520 px: in every reading and recording row the play button
+  // is a 36 x 36 icon button without padding, 12 px (the grid's column gap) left of the pinyin; "recording" at the
+  // pinyin's size. A row is a subgrid with padding of its own, which once ate that gap (a 36 px track held the padding)
   {
-    const ch = (await get('/api/content/characters')).find((c) => c.hanzi === '桌') ?? (await get('/api/content/characters')).find((c) => c.audio?.length) ?? (await get('/api/content/characters'))[0]
-    const bad = {}
-    for (const width of [360, 768, 1024, 1440]) {
-      const { context, page } = await newPage(browser, { width, height: 900 })
-      await go(page, `#/characters/${ch.id}`)
-      await page.waitForSelector('.reading-list .reading', { timeout: 10000 }).catch(() => {})
-      bad[width] = await page.evaluate(() => {
-        const rows = [...document.querySelectorAll('.reading-list > .reading')]
-        const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-        return { rows: rows.length, overlaps: rows.filter((r) => {
-          const play = r.querySelector('.play, .play-room')?.getBoundingClientRect()
-          return play && [...r.querySelectorAll('.reading-pinyin, .reading-text')].some((t) => over(play, t.getBoundingClientRect()))
-        }).length, sizes: [...new Set(rows.flatMap((r) => [...r.querySelectorAll('.reading-pinyin, .reading-text')].map((t) => getComputedStyle(t).fontSize)))] }
-      })
-      await context.close()
+    const chars = await get('/api/content/characters')
+    const ch = chars.find((c) => c.hanzi === '好') ?? chars.find((c) => c.audio?.length) ?? chars[0]
+    const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, `#/characters/${ch.id}`)
+    await page.waitForSelector('.audio-card .reading-list .reading.recording .play', { timeout: 10000 }).catch(() => {})
+    const r = {}
+    for (const w of [320, 400, 520]) {
+      r[w] = await page.evaluate(async (w) => {
+        const card = document.querySelector('.audio-card')
+        card.style.width = `${w}px`; card.style.maxWidth = 'none'; card.style.minWidth = '0'
+        await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))
+        const rows = [...card.querySelectorAll('.reading-list > .reading')].filter((x) => x.querySelector(':scope > .play'))
+        const out = { card: Math.round(card.getBoundingClientRect().width), rows: rows.length, recording: rows.filter((x) => x.classList.contains('recording')).length,
+          gaps: rows.map((x) => { const p = x.querySelector(':scope > .play').getBoundingClientRect(); return Math.round((x.querySelector('.reading-pinyin').getBoundingClientRect().left - p.right) * 10) / 10 }),
+          plays: [...new Set(rows.map((x) => { const e = x.querySelector(':scope > .play'), b = e.getBoundingClientRect(), c = getComputedStyle(e); return `${Math.round(b.width)}x${Math.round(b.height)} ${c.paddingLeft} ${c.paddingRight} ${c.marginRight}` }))],
+          pinyinMargin: [...new Set(rows.map((x) => getComputedStyle(x.querySelector('.reading-pinyin')).marginLeft))],
+          columnGap: getComputedStyle(card.querySelector('.reading-list')).columnGap,
+          sizes: [...new Set(rows.flatMap((x) => [...x.querySelectorAll('.reading-pinyin, .reading-text')].map((t) => getComputedStyle(t).fontSize)))] }
+        card.style.width = card.style.maxWidth = card.style.minWidth = ''
+        return out
+      }, w)
     }
-    step('reading rows at 360, 768, 1024 and 1440 px: the play button never overlaps the pinyin or "recording", one font size for both',
-      Object.values(bad).every((v) => v.rows > 0 && v.overlaps === 0 && v.sizes.length === 1), JSON.stringify(bad))
+    await context.close()
+    step('the Audio card at 320, 400 and 520 px: in every reading and recording row the play button (36 x 36, no padding) ends 12 px (the column gap) left of the pinyin; "recording" at the pinyin\'s size',
+      Object.entries(r).every(([w, v]) => Math.abs(v.card - Number(w)) <= 1 && v.rows >= 2 && v.recording === 1 && v.gaps.every((g) => Math.abs(g - 12) <= 1)
+        && v.plays.length === 1 && v.plays[0] === '36x36 0px 0px 0px' && v.pinyinMargin.join() === '0px' && v.columnGap === '12px' && v.sizes.length === 1),
+      JSON.stringify(r))
   }
 
   // 4. a phone: search in the header, the Settings tabs and the swipes, rows, tables, the panel's Status
