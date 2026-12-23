@@ -1,6 +1,6 @@
 [project]
 name = "ziying"
-version = "0.7.1"
+version = "0.8.0"
 description = "Ziying 字影: a local memory-palace app for learning hanzi (guests, places, spots, objects, scenes) with spaced repetition"
 authors = [{ name = "Radosław Pławecki" }]
 license = "MIT"
