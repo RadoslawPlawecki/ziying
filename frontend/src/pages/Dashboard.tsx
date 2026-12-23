@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom'
 import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type ProgressRow, type SessionRow, type SessionScope, type WallChar, type WordStatus } from '../api'
 import { navigate } from '../App'
+import { watchShell } from '../peekRoom'
 import { PageSkeleton } from '../components/Skeleton'
 import Icon from '../components/Icon'
 import { MoreMenu } from '../components/ItemActions'
@@ -716,12 +717,38 @@ function SessionsTable({ sessions }: { sessions: SessionRow[] }) {
 const PROGRESS_STATES = ['learning', 'review', 'mastered'] as const
 type ProgressState = typeof PROGRESS_STATES[number]
 
+/** The legend goes 2 by 2 (data-grid, index.css) when its items no longer fit on one row in the rows' width. The items
+ *  keep their own widths in both layouts (no wrapping, start-aligned), so the answer never flips back and forth. Set on
+ *  the element at once, not through state: when the panel's room changes (watchShell) the page's new layout is read
+ *  right after, and the legend's height must already be the new one. React never writes the attribute. */
+function useLegendGrid(room: { current: HTMLElement | null }, legend: { current: HTMLElement | null }) {
+  useLayoutEffect(() => {
+    const el = legend.current, box = room.current
+    if (!el || !box) return
+    const check = () => {
+      const items = [...el.children] as HTMLElement[]
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0
+      const need = items.reduce((sum, i) => sum + i.getBoundingClientRect().width, 0) + gap * Math.max(0, items.length - 1)
+      el.toggleAttribute('data-grid', need > box.getBoundingClientRect().width + 0.5)
+    }
+    check()
+    let live = true
+    document.fonts?.ready.then(() => { if (live) check() }).catch(() => {})
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check)
+    watch?.observe(box)
+    const unwatch = watchShell(check)
+    return () => { live = false; watch?.disconnect(); unwatch() }
+  }, [room, legend])
+}
+
 /** Progress: one row per kind that has items (characters, words, guests, places, objects), each a label, a bar of
  *  learning, in review and mastered on the empty track of the new ones (as wide as their counts) and the total; the
  *  rows spread over the tile's height, one legend under them. A segment names its count on hover. */
 export function ProgressKinds({ rows }: { rows: ProgressRow[] }) {
   const L = useLabels()
   const box = useRef<HTMLDivElement>(null)
+  const legend = useRef<HTMLParagraphElement>(null)
+  useLegendGrid(box, legend)
   const [tip, setTip] = useState<{ el: HTMLElement; text: string } | null>(null)
   const name = (kind: ProgressRow['kind']) => (kind === 'characters' ? 'Characters' : L.t(kind))
   const shown = rows.filter((r) => r.total > 0)
@@ -752,7 +779,7 @@ export function ProgressKinds({ rows }: { rows: ProgressRow[] }) {
           )
         })}
       </div>
-      <p className="state-counts tile-line">
+      <p ref={legend} className="state-counts tile-line">
         {(['new', ...PROGRESS_STATES] as const).map((st) => (
           <span key={st}><span className={`wall-swatch w-${st}`} aria-hidden="true" />{WALL_STATE[st]}</span>
         ))}

@@ -3518,6 +3518,32 @@ async function batchRound(browser) {
       JSON.stringify(r))
   }
 
+  // 3c. the Progress legend in one row where all four fit, else 2 by 2
+  {
+    const legends = {}
+    for (const width of [360, 768, 1024, 1440]) {
+      const { context, page } = await newPage(browser, { width, height: 900 })
+      await go(page, '#/')
+      await page.waitForSelector('.t-progress .state-counts', { timeout: 10000 })
+      await pause(300)
+      legends[width] = await page.evaluate(() => {
+        const t = document.querySelector('.t-progress'), lg = t.querySelector('.state-counts'), items = [...lg.children].map((i) => i.getBoundingClientRect())
+        const rows = t.querySelector('.progress-rows').getBoundingClientRect(), label = t.querySelector('.progress-label').getBoundingClientRect()
+        const gap = parseFloat(getComputedStyle(lg).columnGap), need = items.reduce((s, i) => s + i.width, 0) + 3 * gap
+        const r = (n) => Math.round(n)
+        return { grid: lg.hasAttribute('data-grid'), need: r(need), room: r(rows.width), tops: items.map((i) => r(i.top - items[0].top)), lefts: items.map((i) => r(i.left - label.left)),
+          cols: getComputedStyle(lg).gridTemplateColumns, names: [...lg.children].map((i) => i.textContent), over: lg.scrollWidth > lg.clientWidth + 1 }
+      })
+      await context.close()
+    }
+    const okLegend = (v) => v.names.join() === 'New,Learning,In review,Mastered' && v.lefts[0] === 0 && (v.grid
+      ? v.need > v.room && v.tops[0] === v.tops[1] && v.tops[2] === v.tops[3] && v.tops[2] > v.tops[0] && v.lefts[2] === 0 && v.lefts[1] === v.lefts[3]
+        && v.cols.split(' ').length === 2 && v.cols.split(' ')[0] === v.cols.split(' ')[1]
+      : v.need <= v.room && v.tops.every((y) => y === 0) && !v.over)
+    step('Progress legend at 360, 768, 1024 and 1440 px: one row where all four fit, else 2 by 2 (New, Learning; In review, Mastered) on two equal columns from the labels\' left edge',
+      Object.values(legends).every(okLegend) && new Set(Object.values(legends).map((v) => v.grid)).size === 2, JSON.stringify(legends))
+  }
+
   // 3d. the shell is one grid, sidebar | main | panel: for every combination of the sidebar (expanded, collapsed) and
   // the panel (open, closed), at 1440 and 1920 px, <main> takes exactly the width the two leave and no tile's box meets
   // the panel's; folding or unfolding the sidebar with the panel open moves only <main>'s left edge, on every frame

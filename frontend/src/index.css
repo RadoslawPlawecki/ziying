@@ -1883,13 +1883,16 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .state-bar > .w-review { background: var(--state-in-review); }
 .state-bar > .w-mastered { background: var(--state-mastered); }
 /* Progress: a row per kind on one grid (the label column as wide as the longest label, the totals right-aligned),
-   the rows spread over the tile's height; the legend under them in one row (wrapping only in a very narrow tile) */
+   the rows spread over the tile's height; the legend under them in one row, or 2 by 2 where it does not fit */
 .progress-rows { flex: 1; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-content: space-between; align-items: center; gap: var(--space-3); }
 .progress-row { display: contents; }
 .progress-label { font-size: 0.9rem; line-height: 1.4; color: var(--text-secondary); }
 .progress-total { font-size: 0.9rem; line-height: 1.4; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .progress-rows .state-bar { margin-top: 0; }
-.t-progress .state-counts { margin-top: var(--space-2); flex-wrap: wrap; }
+/* the legend: one row when all four fit, else 2 by 2 (New, Learning; In review, Mastered) on two equal columns as wide
+   as the widest item, from the labels' left edge (Dashboard.tsx useLegendGrid measures it: data-grid) */
+.t-progress .state-counts { margin-top: var(--space-2); }
+.t-progress .state-counts[data-grid] { display: grid; grid-template-columns: repeat(2, 1fr); width: max-content; justify-items: start; }
 .state-counts { display: flex; gap: var(--space-1) var(--space-4); font-variant-numeric: tabular-nums; }
 .state-counts > span { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .state-counts b { font-weight: 600; }

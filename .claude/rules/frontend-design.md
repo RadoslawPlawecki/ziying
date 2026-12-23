@@ -107,8 +107,8 @@ paths:
 - Due: one number, `due_count()` (backend.md) for Today, the badges, a session, the forecast's today bar, Levels
 - Today: the ring, "n due now", "n new today", "Review all due" ("Review" where it does not fit; under the ring in a
   narrow tile: a container query), "About n min", centred. Progress, per kind with items (`progress_by_kind()`): label,
-  bar, total; rows spread over the height, one legend row, a segment's tooltip "Characters: 94 in review"; no headline.
-  Activity's header, right: "16-day streak" (the number 600), muted "longest 21" while longer; else "Longest streak n days"
+  bar, total; rows spread over the height; the legend one row or 2 by 2; a segment's tooltip "Characters: 94 in review";
+  no headline. Activity's header, right: "16-day streak" (600), muted "longest 21" while longer, else "Longest streak n days"
 - No teasers, no flicker: a tile shows once it has something real and then stays (`dashboard_tiles()` in `reviews.py`,
   on all data so far): no characters, only Get started; 1 character: Today, Progress, Characters with Words; the
   first review: Activity and its streak, This week (zeros on a Monday); Next N days: a due date; Milestones: 1

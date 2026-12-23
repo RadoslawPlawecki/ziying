@@ -54,7 +54,19 @@ function keeper(): () => void {
 
 const app = () => document.querySelector<HTMLElement>('.app')
 const roomOn = () => !!app()?.hasAttribute(ROOM)
-const setRoom = (on: boolean) => { app()?.toggleAttribute(ROOM, on) }
+/** Parts that lay themselves out from a measured width and must do so in the same moment as the room changes, before
+ *  anything reads the new layout (the moves' end boxes, keeper()): a ResizeObserver would answer a frame too late. */
+const shellWatch = new Set<() => void>()
+export function watchShell(fn: () => void): () => void {
+  shellWatch.add(fn)
+  return () => { shellWatch.delete(fn) }
+}
+const setRoom = (on: boolean) => {
+  const el = app()
+  if (!el || el.hasAttribute(ROOM) === on) return
+  el.toggleAttribute(ROOM, on)
+  for (const fn of shellWatch) fn()
+}
 
 /** Where it is seen (a running move included), in the same coordinates. */
 function seen(el: HTMLElement): Box {
