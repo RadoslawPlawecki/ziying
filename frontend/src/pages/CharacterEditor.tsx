@@ -8,7 +8,6 @@ import { replaceWith } from '../entry'
 import { KEY_SUBMIT, KEY_SUBMIT_ANOTHER } from '../keys'
 import { toneName } from '../components/Details'
 import GifPlayer from '../components/GifPlayer'
-import Icon from '../components/Icon'
 import { useLeaveForm } from '../components/LeaveForm'
 import { characterAdded } from '../components/Peek'
 import { showToast } from '../components/Toast'
@@ -25,6 +24,7 @@ import { strokeDataUrl } from '../strokes'
 import { Presence } from '../components/Presence'
 import Checkbox from '../components/Checkbox'
 import { invalidFields } from '../components/invalidFields'
+import { ReadingList, ReadingRow, RecordingRow } from '../components/ReadingRows'
 
 
 interface Form {
@@ -344,57 +344,38 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 
   // ------------------------------------------------------------------ the right-hand cards
   const chosenRow = (r: Reading) => reading?.numbered === r.numbered
-  // the Audio card (the readings, then what is attached, then the file buttons), every row in one grid of equal
-  // 56 px rows: play 32 | pinyin 56 | meaning (two lines at most) | action 104, where Use and Chosen are boxes of
-  // one size (Chosen: the selected state, not a button); the recording says what it is in the meaning column,
-  // its state on a second, muted line, and has no action
+  // the Audio card (ReadingRows.tsx): every block on the card's left content line, 12 px apart; the readings and
+  // the attached recording rows of one grid (play | pinyin | text | action), the action column ending on the card's
+  // right content edge. The recording: "tǐ recording" (or the user's own), its state in the action column
   const recordingState = audio.file || (audio.autoUrl && (id === null || audio.auto !== undefined)) ? 'Added when you save' : 'Attached'
-  const recordingName = audio.file ? 'Your file' : currentAudio[0]?.source === 'user' && !audio.autoUrl ? 'Your recording' : 'Recording'
-  // the attached recording is the chosen reading's syllable: the chosen row, outlined, says so (and its state); a
-  // row of its own only for the user's own file, or when no row of the list stands for it
-  const ownFile = Boolean(audio.file) || (currentAudio[0]?.source === 'user' && !audio.autoUrl)
-  const inList = !ownFile && Boolean(playing) && (dict?.readings.length ?? 0) > 1 && Boolean(dict?.readings.some(chosenRow))
+  const ownRecording = !audio.file && currentAudio[0]?.source === 'user' && !audio.autoUrl
+  const recordingPinyin = audio.file || ownRecording ? '' : audio.autoUrl ? marked(audio.auto) : marked(currentAudio[0]?.label)
+  const recordingText = audio.file ? 'Your file' : ownRecording ? 'Your recording' : 'recording'
   const audioCard = (
     <section className="panel ed-right audio-card" aria-labelledby="sec-audio">
       <h2 id="sec-audio">Audio</h2>
-      {!glyph && <p className="muted tiny">Type a hanzi to look up its readings.</p>}
-      {glyph && dict && !dict.dictionary_installed && (
-        <p className="tiny muted">The dictionary is not installed: readings are not suggested. See Settings → Resources.</p>
-      )}
-      {glyph && dict && dict.dictionary_installed && dict.readings.length === 0 && <p className="tiny muted">No dictionary entry for {glyph}.</p>}
-      {dict && dict.readings.length > 1 && (
-        <div className="readings">
-          <p className="tiny">{glyph} has several readings (多音字). Choose one:</p>
-          {dict.readings.map((r) => (
-            <div key={r.numbered} className={`reading${chosenRow(r) ? ' chosen' : ''}${chosenRow(r) && inList ? ' attached-row' : ''}`}>
-              <PlayButton url={r.audio_url} label={`Play ${r.pinyin}`} />
-              <span className="reading-pinyin">{r.pinyin}</span>
-              {chosenRow(r) && inList
-                ? <span className="reading-rec" title={r.short_gloss ?? undefined}><span className="reading-gloss one-line">{r.short_gloss}</span><span className="reading-rec-state">{recordingState}</span></span>
-                : <span className="reading-gloss" title={r.short_gloss ?? undefined}>{r.short_gloss}</span>}
-              <span className="reading-action">
-                {chosenRow(r)
-                  ? <span className="reading-box reading-chosen"><Icon name="check" size={14} /><span aria-hidden="true">Chosen</span><span className="sr-only">Chosen reading</span></span>
-                  : <button type="button" className="btn small reading-box" onClick={() => { chooseReading(r); setChosenMedia(true) }}>Use</button>}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      {dict && dict.readings.length === 1 && isNewGlyph && (
-        <p className="tiny">Dictionary: <b>{dict.readings[0].pinyin}</b>, {dict.readings[0].short_gloss}</p>
-      )}
-      <div className="attached">
-        {inList ? null : audio.file || playing ? (
-          <div className="reading recording">
-            {audio.file ? <span /> : <PlayButton url={playing} label="Play the attached audio" />}
-            <span className="reading-pinyin">{audio.file ? '' : audio.autoUrl ? marked(audio.auto) : currentAudio[0]?.source === 'user' ? '' : marked(currentAudio[0]?.label)}</span>
-            <span className="reading-rec" title={audio.file?.name}><span>{recordingName}</span><span className="reading-rec-state">{recordingState}</span></span>
-            <span className="reading-action" />
-          </div>
-        ) : (
-          <p className="muted tiny">{audio.note || 'No audio attached.'}</p>
+      <div className="audio-body">
+        {!glyph && <p className="muted tiny">Type a hanzi to look up its readings.</p>}
+        {glyph && dict && !dict.dictionary_installed && (
+          <p className="tiny muted">The dictionary is not installed: readings are not suggested. See Settings → Resources.</p>
         )}
+        {glyph && dict && dict.dictionary_installed && dict.readings.length === 0 && <p className="tiny muted">No dictionary entry for {glyph}.</p>}
+        {dict && dict.readings.length > 1 && <p className="tiny">{glyph} has several readings (多音字). Choose one:</p>}
+        {dict && dict.readings.length === 1 && isNewGlyph && (
+          <p className="tiny">Dictionary: <b>{dict.readings[0].pinyin}</b>, {dict.readings[0].short_gloss}</p>
+        )}
+        {((dict && dict.readings.length > 1) || audio.file || playing) && (
+          <ReadingList label="Readings and the attached recording">
+            {dict && dict.readings.length > 1 && dict.readings.map((r) => (
+              <ReadingRow key={r.numbered} pinyin={r.pinyin} gloss={r.short_gloss} audio={r.audio_url} chosen={chosenRow(r)}
+                          onUse={() => { chooseReading(r); setChosenMedia(true) }} />
+            ))}
+            {(audio.file || playing) && (
+              <RecordingRow url={audio.file ? null : playing} pinyin={recordingPinyin} text={recordingText} state={recordingState} title={audio.file?.name} />
+            )}
+          </ReadingList>
+        )}
+        {!audio.file && !playing && <p className="muted tiny">{audio.note || 'No audio attached.'}</p>}
         <div className="button-row">
           <label className="btn small file-btn">Use my own file…
             <input type="file" accept="audio/*" className="sr-only" onChange={(e) => {
@@ -594,13 +575,6 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
 function marked(label: string | null | undefined): string {
   const m = /^([a-zü:v]+)([1-5])$/i.exec(label ?? '')
   return m ? markSyllable(m[1].toLowerCase().replace(/v|u:/g, 'ü'), Number(m[2])) : (label ?? '')
-}
-
-function PlayButton({ url, label }: { url: string | null; label: string }) {
-  if (!url) return <button type="button" className="btn ghost icon-btn play" disabled aria-label="No recording" title="No recording"><Icon name="play" /></button>
-  return (
-    <button type="button" className="btn ghost icon-btn play" aria-label={label} onClick={() => { new Audio(url).play().catch(() => {}) }}><Icon name="play" /></button>
-  )
 }
 
 function SpotNamer({ label, onSave }: { label: string; onSave: (name: string) => void }) {

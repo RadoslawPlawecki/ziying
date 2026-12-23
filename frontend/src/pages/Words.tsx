@@ -21,6 +21,7 @@ import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
 import { PeekPanel, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
+import { ReadingList, ReadingRow } from '../components/ReadingRows'
 
 const STATUS: [WordStatus, string][] = [
   ['locked', 'Locked'], ['new', 'New'], ['learning', 'Learning'], ['review', 'In review'], ['mastered', 'Mastered'], ['suspended', 'Suspended'],
@@ -208,17 +209,14 @@ function DictBox({ text, dict, picked, onPick }: { text: string; dict: Dict; pic
               ? 'Dictionary (CC-CEDICT):'
               : `${text} has ${dict.entries.length} dictionary entries (CC-CEDICT). Choose one to fill in the pinyin and meaning:`}
           </div>
-          <ul className="dict-entries">
+          {/* the rows of the character form's Audio card (ReadingRows.tsx), without the play column; one entry is
+              filled in by itself, so it has no Use */}
+          <ReadingList play={false} label="Dictionary entries">
             {dict.entries.map((e, i) => (
-              <li key={i}>
-                <button type="button" className={`btn small${picked === i ? ' primary' : ''}`} onClick={() => onPick(i, e)} aria-pressed={picked === i}>
-                  {e.marked}
-                </button>
-                {dict.entries.length > 1 && <span className="tiny muted">{picked === i ? 'Chosen' : ''}</span>}
-                <span className="muted">{e.gloss.split('/').join('; ')}</span>
-              </li>
+              <ReadingRow key={i} pinyin={e.marked} gloss={e.readable ?? e.gloss.split('/').join('; ')}
+                          chosen={dict.entries.length > 1 && picked === i} onUse={dict.entries.length > 1 ? () => onPick(i, e) : undefined} />
             ))}
-          </ul>
+          </ReadingList>
         </>
       )}
     </div>

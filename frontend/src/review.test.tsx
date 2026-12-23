@@ -389,11 +389,16 @@ describe('word editor suggestions', () => {
     await wait()
     expect(pinyin()).toBe('')
     expect(meaning()).toBe('')
-    fireEvent.click(screen.getByRole('button', { name: 'gānjìng' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use gānjìng' }))
     expect(pinyin()).toBe('gānjìng')
+    // the chosen row: a border and "Chosen" in the action column (no filled button); the other row keeps its Use
+    const rows = [...document.querySelectorAll('.dict-box .reading')]
+    expect(rows.map((r) => r.classList.contains('chosen'))).toEqual([true, false])
+    expect(rows[0].querySelector('.reading-chosen')?.textContent).toContain('Chosen')
+    expect(document.querySelector('.dict-box .btn.primary')).toBeNull()
     // a meaning typed by hand is kept when another entry is chosen
     fireEvent.change(screen.getByLabelText('Meaning'), { target: { value: 'tidy' } })
-    fireEvent.click(screen.getByRole('button', { name: 'gānjing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use gānjing' }))
     expect(pinyin()).toBe('gānjing')
     expect(meaning()).toBe('tidy')
   })

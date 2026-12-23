@@ -665,28 +665,45 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-5); }
 .panel h2 { font-size: 1.05rem; margin-bottom: var(--space-2); }
-.readings { display: flex; flex-direction: column; gap: var(--space-1); }
-.readings > p { margin: 0 0 var(--space-2); }
-/* the Audio card: every reading and the recording in one grid of rows exactly 56 px high, alike but for the chosen
-   one whose recording is attached (an accent outline): play 32 | pinyin 56 | meaning (two lines, then cut short) | action 104. The action is a 32 px box
-   of one size, radius and place in every row: the Use button, or "✓ Chosen", the selected state (an accent
-   border, a faint accent tint, the accent text; not a button), so their centres line up */
+.audio-card { justify-content: flex-start; }
+/* the Audio card: every block on the card's left content line, 12 px apart */
+.audio-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.audio-body > p { margin: 0; }
+.audio-body .button-row { margin: 0; justify-content: flex-start; }
+/* readings (ReadingRows.tsx), in the Audio card and the New word dialog: the rows on one column grid, play 32 |
+   pinyin | text | action (play left out in the dialog). Each row two lines, as high as its content: line 1 on one
+   centre line, line 2 the meaning across the row, up to 3 lines (whole words), then cut short. The rows' padding
+   hangs outside the content line (the list's negative margin), so their contents start on it and the action column
+   ends on the card's right content edge. The chosen row: an accent border around the whole row. The action: a 32 px
+   box of one size in every row, the Use button or "✓ Chosen" (the selected state, not a button); a recording's state
+   right-aligned in that column */
+.reading-list {
+  --row-pad: var(--space-3);
+  display: grid; grid-template-columns: var(--play-w) auto minmax(0, 1fr) auto; column-gap: var(--space-3); row-gap: var(--space-1);
+  margin-inline: calc(-1 * var(--row-pad)); --play-w: 36px;
+}
+.reading-list.no-play { grid-template-columns: auto minmax(0, 1fr) auto; }
 .reading {
-  display: grid; grid-template-columns: 32px 56px minmax(0, 1fr) 104px; column-gap: var(--space-2); align-items: center;
-  height: 56px; padding: 0 var(--space-3); box-sizing: border-box; border-radius: 6px;
+  grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: var(--space-1); align-items: center;
+  padding: var(--space-2) var(--row-pad); box-sizing: border-box; border-radius: 6px;
 }
-.reading .play { width: 32px; height: 32px; }
-.reading-pinyin { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.reading.chosen { box-shadow: inset 0 0 0 1px var(--accent); }
+.reading > .play, .reading > .play-room {
+  grid-row: 1; grid-column: 1; width: var(--play-w); min-width: 0; height: var(--play-w); padding: 0; box-sizing: border-box; justify-content: center;
+}
+/* the pinyin (600) and its text ("recording", a meaning) at one size */
+.reading-pinyin, .reading-text { font-size: 1rem; line-height: 1.4; }
+.reading-pinyin { grid-row: 1; grid-column: 2; font-weight: 600; white-space: nowrap; }
+.reading-text { grid-row: 1; grid-column: 3; min-width: 0; overflow-wrap: anywhere; }
+.reading-action { grid-row: 1; grid-column: 4; display: flex; justify-content: flex-end; min-height: 32px; align-items: center; }
+.no-play .reading-pinyin { grid-column: 1; }
+.no-play .reading-text { grid-column: 2; }
+.no-play .reading-action { grid-column: 3; }
 .reading-gloss {
-  font-size: 0.85rem; line-height: 1.4; color: var(--text-secondary); overflow: hidden;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere;
+  grid-row: 2; grid-column: 1 / -1; margin: 0; font-size: 0.85rem; line-height: 1.4; color: var(--text-secondary); overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: break-word;
 }
-.reading-rec { display: flex; flex-direction: column; min-width: 0; font-size: 0.85rem; line-height: 1.4; }
-.reading-rec-state { color: var(--text-muted); }
-/* the chosen reading whose recording is attached: outlined, its state under its meaning (one line each) */
-.reading.attached-row { box-shadow: inset 0 0 0 1px var(--accent); }
-.reading-gloss.one-line { display: block; white-space: nowrap; text-overflow: ellipsis; }
-.reading-action { display: flex; justify-content: flex-end; }
+.reading-state { font-size: 0.85rem; line-height: 1.4; white-space: nowrap; }
 .reading .reading-action .reading-box {
   box-sizing: border-box; width: 88px; min-width: 0; height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   padding: 0 var(--space-2); font-size: 0.85rem; white-space: nowrap;
@@ -695,13 +712,6 @@ td .button-row, .card-row .button-row { margin-top: 0; }
   border: 1px solid var(--accent); border-radius: var(--r-control); background: color-mix(in srgb, var(--accent) 8%, var(--surface));
   font-weight: 600; color: color-mix(in srgb, var(--accent) 80%, var(--text)); /* 4.5:1 on the tint: theme/contrast.test.ts */
 }
-/* what is attached, then the file buttons 16 px under the list; the card's spare height stays at the bottom */
-.audio-card { justify-content: flex-start; }
-.attached { display: flex; flex-direction: column; gap: var(--space-4); }
-.attached > p { margin: 0; }
-.attached .button-row { margin: 0; justify-content: flex-start; }
-/* the recording is a row of the list (.attached-row): the buttons alone, still 16 px under it (the card's gap is 8) */
-.attached > .button-row:first-child { margin-top: var(--space-2); }
 .file-btn { cursor: pointer; }
 /* the resolved spot under the Place field: always one reserved line, so the form never jumps */
 .spot-preview { color: var(--text); font-size: 0.95rem; min-width: 0; }
@@ -1032,9 +1042,9 @@ a[lang="zh-CN"]:hover, [lang="zh-CN"] a:hover, .hanzi-cell a:hover { color: var(
 .word-preview { margin: var(--space-1) 0 var(--space-3); display: grid; gap: var(--space-2); }
 .lock-line { margin: 0; font-size: 0.95rem; }
 .ok-text { color: var(--success); }
-.dict-box { border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-3); margin: 0 0 var(--space-4); display: grid; gap: var(--space-2); }
-.dict-entries { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
-.dict-entries li { display: flex; align-items: baseline; gap: var(--space-2); }
+.dict-box { border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-4); margin: 0 0 var(--space-4); display: grid; gap: var(--space-2); }
+/* inside the box the rows hang out 8 px, leaving 8 px between a chosen row's border and the box's */
+.dict-box .reading-list { --row-pad: var(--space-2); }
 .word-input { font-size: 1.6rem; }
 .field-row.word-row { grid-template-columns: minmax(0, 1fr) 80px; }
 .field-row.word-meaning-row { grid-template-columns: 1fr 2fr; }
