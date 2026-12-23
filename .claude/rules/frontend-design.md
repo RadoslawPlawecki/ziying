@@ -82,9 +82,9 @@ paths:
   errors stay; saves confirm in one. Suspend, Never show again: `showUndoToast()` (8 s, Ctrl/Cmd+Z); Delete: a dialog
 - List: `GroupedList.tsx`, one column grid for header and rows; 40 px rows; group headers on `surface-2`, the count in a
   chip; hover a rounded tint 4 px in; virtual over 300
-- Peek panel: `Peek.tsx`, 420 px at the right on `<body>` (a phone: the whole screen), in `<Presence>`; it slides in at
-  once with its header (a skeleton until its data, loaded on a 100 ms hover or a press). A character, a word and a day's
-  cards share one panel: another swaps its content (120 ms), the page never moves; the list keeps the focus. `usePeeked()`
+- Peek panel: `Peek.tsx`, 420 px on `<body>` (a phone: full screen), in `<Presence>`, its header in at once (a skeleton
+  until its data: 100 ms hover or press); first element on the 16 px body padding. Character, word and day share one
+  panel, swapping its content (120 ms); the page never moves, the list keeps the focus (`usePeeked()`)
 
 ## Layout
 

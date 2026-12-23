@@ -2191,6 +2191,9 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 /* sections: a 13 px muted heading, 24 px below the card; a hairline above every section after the first */
 .peek-content { gap: 0; }
 .peek-content > .peek-section { margin-top: var(--space-5); }
+/* the first element of every panel (a level label, a card, the day's "36 cards") sits on the body's top padding, 16 px
+   under the header divider: no margin of its own */
+.peek-content > :first-child { margin-top: 0; }
 .peek-content > .peek-section + .peek-section { border-top: 1px solid var(--border); padding-top: var(--space-4); }
 .peek-section > h3 { margin: 0 0 var(--space-3); font-size: 13px; font-weight: 600; color: var(--text-muted); letter-spacing: 0.01em; }
 /* Memory: label 120 px in its category colour (500), the value beside it */

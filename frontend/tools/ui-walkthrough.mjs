@@ -3518,6 +3518,36 @@ async function batchRound(browser) {
       JSON.stringify(r))
   }
 
+  // 3b. every side panel (a day's cards, a character, a word): its first element 16 px (the body's top padding) under
+  // the header divider, no margin of its own
+  {
+    const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+    await go(page, '#/')
+    await page.waitForSelector('.fc-hit[data-fc="1"]', { timeout: 10000 })
+    const firstGap = async (sel) => {
+      await page.locator(sel).first().click()
+      await page.waitForFunction(() => { const p = document.querySelector('aside.peek'); return p && p.querySelector('.peek-content') && !p.querySelector('.peek-skeleton') && p.getBoundingClientRect().right <= innerWidth + 1 }, null, { timeout: 10000 })
+      await pause(400)
+      return page.evaluate(() => {
+        const p = document.querySelector('aside.peek'), bar = p.querySelector('.peek-bar').getBoundingClientRect()
+        // the panel's first element: the topmost box in its body (a level label, a card, the day's heading), the
+        // content on its way out of a swap left aside
+        const content = [...p.querySelectorAll('.peek-content')].at(-1)
+        const els = [...p.querySelectorAll('.peek-body *')].filter((e) => { const c = e.closest('.peek-content'); return (!c || c === content) && e.getBoundingClientRect().height > 0 })
+        const first = els.reduce((a, e) => (e.getBoundingClientRect().top < a.getBoundingClientRect().top ? e : a))
+        const top = (e) => e.getBoundingClientRect().top
+        let lead = first
+        while (lead.parentElement && !lead.parentElement.classList.contains('peek-body') && top(lead.parentElement) === top(first)) lead = lead.parentElement
+        return { first: first.className || first.tagName, gap: Math.round((top(first) - bar.bottom) * 10) / 10, margin: getComputedStyle(lead).marginTop, title: p.querySelector('.peek-bar').textContent.trim().slice(0, 30) }
+      })
+    }
+    const panels = { day: await firstGap('.fc-hit[data-fc="1"]'), character: await firstGap('.mosaic .mq'), word: await firstGap('.word-rows .wcell') }
+    await page.keyboard.press('Escape')
+    await context.close()
+    step('every side panel (a day\'s cards, a character, a word): the first element sits 16 px under the header divider, no margin of its own',
+      Object.values(panels).every((v) => Math.abs(v.gap - 16) <= 1 && v.margin === '0px') && /^Due/.test(panels.day.title), JSON.stringify(panels))
+  }
+
   // 3c. the Progress legend in one row where all four fit, else 2 by 2
   {
     const legends = {}
