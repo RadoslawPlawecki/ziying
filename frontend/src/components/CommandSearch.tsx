@@ -8,10 +8,12 @@ import { navItems } from '../nav'
 import { useLabels, useSettings, type Labels } from '../settings'
 import { capsOf } from '../shortcuts'
 import { DialogFrame } from './DialogFrame'
-import Icon, { type IconName } from './Icon'
+import Icon, { BackIcon, type IconName } from './Icon'
+import { PHONE, useMedia } from './media'
 import { openReview } from './NothingToReview'
 import { touchOnly } from './ShortcutsDialog'
 import { showToast } from './Toast'
+import { findSettings, settingsSections } from '../settingsIndex'
 
 const KIND_ICON: Record<SearchKind, IconName> = { character: 'character', word: 'word', guest: 'guest', place: 'place', object: 'object' }
 
@@ -94,6 +96,7 @@ export function paletteActions(query: string, ctx: PaletteContext): PaletteActio
 export default function CommandSearch({ onClose, onShortcuts }: { onClose: () => void; onShortcuts?: () => void }) {
 
   const L = useLabels()
+  const phone = useMedia(PHONE)
   const { setAppearance } = useSettings()
   const [q, setQ] = useState('')
   const [groups, setGroups] = useState<SearchGroup[] | null>(null)
@@ -140,6 +143,14 @@ export default function CommandSearch({ onClose, onShortcuts }: { onClose: () =>
     const acts = actions.length
       ? [{ title: 'Actions', options: actions.map((a) => ({ key: `action-${a.id}`, run: a.run, icon: a.icon, main: a.label, caps: a.caps })) }]
       : []
+    // every setting by its name, after the items: opens Settings at it (settingsIndex.ts); 3 letters at least
+    const names = Object.fromEntries(settingsSections(L).map((x) => [x.id, x.label]))
+    const found = q.trim().length >= 3 ? findSettings(q, L) : []
+    const sets = found.length
+      ? [{ title: 'Settings', total: found.length, options: found.slice(0, 6).map((e) => ({
+          key: `setting-${e.id}`, href: `/settings?field=${e.id}`, icon: 'settings' as IconName, main: e.label, detail: names[e.section],
+        })) }]
+      : []
     return [...acts, ...(groups ?? []).filter((g) => g.items.length).map((g) => ({
       title: kindName[g.kind], total: g.total,
       options: g.items.map((it: SearchItem) => ({
@@ -147,7 +158,7 @@ export default function CommandSearch({ onClose, onShortcuts }: { onClose: () =>
         hanzi: g.kind === 'character' || g.kind === 'word' || g.kind === 'object',
         detail: [it.name, it.pinyin, it.level != null ? `Level ${it.level}` : null].filter(Boolean).join(', '),
       })),
-    }))]
+    })), ...sets]
   }, [q, groups, L, actions]) // eslint-disable-line react-hooks/exhaustive-deps
   const flat = sections.flatMap((s) => s.options)
 
@@ -168,11 +179,14 @@ export default function CommandSearch({ onClose, onShortcuts }: { onClose: () =>
   return (
     <DialogFrame label="Search" onClose={onClose} className="command" backdrop="search-backdrop">
       <div className="command-input">
-        <Icon name="search" />
+        {!phone && <Icon name="search" />}
         <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Search, or type an action…"
                aria-label="Search" role="combobox" aria-expanded="true" aria-controls="command-results"
                aria-activedescendant={flat[at] ? `cmd-${flat[at].key}` : undefined} />
         <kbd>Esc</kbd>
+        {/* a phone: a full-screen sheet; no Esc there, so a back control closes it (after the field, so the field
+            has the focus first; shown before it, index.css) */}
+        {phone && <button type="button" className="btn ghost icon-btn command-close" aria-label="Close the search" onClick={onClose}><BackIcon /></button>}
       </div>
       <div className="command-results" id="command-results" role="listbox" ref={list} aria-label="Results">
         {q.trim() && groups && flat.length === 0 && <p className="muted command-empty">Nothing matches “{q.trim()}”.</p>}

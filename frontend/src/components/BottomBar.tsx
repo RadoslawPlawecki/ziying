@@ -55,7 +55,7 @@ function SheetLink({ item, active, count, onGo }: { item: NavItem; active: boole
   )
 }
 
-export default function BottomBar({ path, counts, onSearch }: { path: string; counts: SidebarCounts | null; onSearch: () => void }) {
+export default function BottomBar({ path, counts }: { path: string; counts: SidebarCounts | null }) {
   const L = useLabels()
   const [sheet, setSheet] = useState<SheetId | null>(null)
   const [about, setAbout] = useState<About | null>(null)
@@ -96,9 +96,6 @@ export default function BottomBar({ path, counts, onSearch }: { path: string; co
       <Presence>{sheet === 'more' && (
         <Sheet label="More" onClose={close}>
           {attention > 0 && <SheetLink item={attentionItem} active={active === 'attention'} count={attention} onGo={close} />}
-          <button type="button" className="nav-item sheet-row" onClick={() => { close(); onSearch() }}>
-            <Icon name="search" /><span className="nav-text">Search</span>
-          </button>
           <SheetLink item={by.import} active={active === 'import'} onGo={close} />
           <SheetLink item={by.settings} active={active === 'settings'} onGo={close} />
           <ModeToggle />

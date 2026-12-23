@@ -1499,6 +1499,15 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   .modal-edit .dialog-actions > .spacer ~ .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
   /* no key caps on a phone's buttons */
   .btn kbd, .back-link kbd { display: none; }
+  /* the global search: a button at the top right of every page's header (App.tsx), centred on the title's line;
+     it opens as a sheet over the whole screen, above the keyboard (viewport.ts) */
+  .page-frame { position: relative; }
+  .page-search { position: absolute; top: var(--space-5); right: var(--space-4); z-index: 4; width: var(--tap); height: var(--tap); }
+  .page-frame:has(> .page > .lib-tabs:first-child) .page-search { top: calc(var(--tabs-h) + var(--space-5)); }
+  .page-frame h1 { padding-right: calc(var(--tap) + var(--space-2)); }
+  .lib-head-actions { margin-right: calc(var(--tap) + var(--space-2)); }
+  .lib-head h1 { padding-right: 0; }
+  button.lib-tab { background: none; border: 0; font: inherit; cursor: pointer; }
   /* Review a range of levels: the controls stacked at the full width, Start review last */
   .scope-picker { flex-direction: column; align-items: stretch; }
   .scope-picker > *, .scope-picker input, .scope-picker .select-btn { width: 100%; }
@@ -1742,6 +1751,19 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 /* an action's keys, at the right of its row ("G C" then "N" are two caps) */
 .command-caps { margin-left: auto; display: inline-flex; gap: var(--space-1); flex: none; }
 .command-caps kbd { margin: 0; }
+/* a phone: the search is a sheet over the whole screen, above the keyboard (viewport.ts) */
+@media (max-width: 759px) {
+  .search-backdrop { padding: 0; }
+  .command {
+    position: fixed; top: var(--vvt, 0px); left: 0; width: 100vw; height: var(--vvh, 100dvh); border: 0; border-radius: 0;
+    display: flex; flex-direction: column; box-sizing: border-box; padding-top: env(safe-area-inset-top);
+  }
+  .command-input { padding-left: var(--space-1); }
+  .command-input .command-close { order: -1; width: var(--tap); height: var(--tap); border-color: transparent; }
+  .command-input kbd, .command-caps { display: none; }
+  .command-results { max-height: none; flex: 1; }
+  .command-option { min-height: var(--tap); }
+}
 /* Keyboard shortcuts (ShortcutsDialog.tsx): its groups in two columns where there is room, each row a label and
    its caps on one line */
 .shortcut-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: var(--space-5); }

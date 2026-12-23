@@ -150,15 +150,15 @@ export default function AppearanceSettings() {
   return (
     <section className="card-block appearance">
       <h2>Appearance</h2>
-      <h3>Mode</h3>
+      <h3 data-setting="mode">Mode</h3>
       <ModeControl mode={appearance.mode} now={resolve('system', dark)} onChange={(mode) => set({ mode })} />
-      <h3>Light theme</h3>
+      <h3 data-setting="light-theme">Light theme</h3>
       <p className="tiny muted">Used whenever the app is light.</p>
       <ThemeGrid variant="light" value={appearance.lightTheme} onChange={(lightTheme) => set({ lightTheme })} />
-      <h3>Dark theme</h3>
+      <h3 data-setting="dark-theme">Dark theme</h3>
       <p className="tiny muted">Used whenever the app is dark.</p>
       <ThemeGrid variant="dark" value={appearance.darkTheme} onChange={(darkTheme) => set({ darkTheme })} />
-      <h3>Background patterns</h3>
+      <h3 data-setting="patterns">Background patterns</h3>
       <p className="tiny muted">
         Each theme's quiet motif in the sidebar, the top bands and empty states; never behind cards, lists or text
         you read. Subtle is half as strong. Off when your system asks for more contrast.
@@ -166,12 +166,12 @@ export default function AppearanceSettings() {
       <PatternControl value={appearance.patterns} onChange={(patterns) => set({ patterns })} />
       <div className="two-col font-pickers">
         <div>
-          <h3>UI font</h3>
+          <h3 data-setting="ui-font">UI font</h3>
           <p className="tiny muted font-hint">Menus, buttons, keywords and pinyin: everything except the scenes.</p>
           <FontPicker kind="ui" value={appearance.uiFont} uiFont={appearance.uiFont} onChange={(uiFont) => set({ uiFont })} />
         </div>
         <div>
-          <h3>Scene font</h3>
+          <h3 data-setting="scene-font">Scene font</h3>
           <p className="tiny muted font-hint">The story of a character's scene, shown on the answer side of its cards.</p>
           <FontPicker kind="scene" value={appearance.sceneFont} uiFont={appearance.uiFont} onChange={(sceneFont) => set({ sceneFont })} />
         </div>

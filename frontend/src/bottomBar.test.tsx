@@ -1,7 +1,7 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 // Phones: the bottom bar instead of the sidebar (BottomBar.tsx): five tabs, Review raised with the due count, Library
 // a link to the list last open (its tab strip switches lists), the More sheet, the current page marked, Needs attention
 // in More with a dot on the tab.
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SidebarCounts } from './api'
 import BottomBar from './components/BottomBar'
@@ -11,11 +11,10 @@ import { mockFetch, testSettings, tick } from './testUtils'
 
 const COUNTS: SidebarCounts = { due: 14, characters: 30, words: 8, guests: 5, places: 4, objects: 12, attention: 0 } as SidebarCounts
 
-async function show(path: string, counts: SidebarCounts | null = COUNTS, onSearch = vi.fn()) {
+async function show(path: string, counts: SidebarCounts | null = COUNTS) {
   mockFetch(() => ({ repository_url: 'https://example.invalid/repo' }))
-  render(<SettingsProvider initial={testSettings()}><BottomBar path={path} counts={counts} onSearch={onSearch} /></SettingsProvider>)
+  render(<SettingsProvider initial={testSettings()}><BottomBar path={path} counts={counts} /></SettingsProvider>)
   await act(async () => { await tick() })
-  return onSearch
 }
 
 beforeEach(() => { window.history.replaceState(null, '', '#/'); resetAboutCache(); localStorage.clear() })
@@ -53,16 +52,14 @@ describe('the bottom bar', () => {
     expect(screen.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('#/library/places')
   })
 
-  it('More: Search, Import and backup, Settings, the mode, Source code; Needs attention first, with a dot on the tab, while something does', async () => {
-    const onSearch = await show('/', { ...COUNTS, attention: 3 })
+  it('More: Import and backup, Settings, the mode, Source code (no Search: it is in every page header); Needs attention first, with a dot on the tab, while something does', async () => {
+    await show('/', { ...COUNTS, attention: 3 })
     const more = screen.getByRole('button', { name: 'More, 3 need attention' })
     expect(more.querySelector('.bar-dot')).not.toBeNull()
     fireEvent.click(more)
     const sheet = screen.getByRole('dialog', { name: 'More' })
     const rows = [...sheet.querySelectorAll('.sheet-rows > *')].map((r) => r.querySelector('.nav-text')?.textContent)
-    expect(rows).toEqual(['Needs attention', 'Search', 'Import and backup', 'Settings', 'Dark', 'Source code'])
-    fireEvent.click(within(sheet).getByText('Search'))
-    expect(onSearch).toHaveBeenCalled()
+    expect(rows).toEqual(['Needs attention', 'Import and backup', 'Settings', 'Dark', 'Source code'])
     cleanup()
     await show('/')
     expect(screen.getByRole('button', { name: 'More' }).querySelector('.bar-dot')).toBeNull()

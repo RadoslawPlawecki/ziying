@@ -32,6 +32,8 @@ import { startLayoutMove } from './layoutMove'
 import { pageScrollTo, pageScrollTop, scrollKeyTarget, scroller } from './scroll'
 import { dialogOpen } from './components/DialogFrame'
 import LibraryTabs from './components/LibraryTabs'
+import Icon from './components/Icon'
+import { useTabSwipe } from './components/useTabSwipe'
 
 export interface Route { path: string; params: URLSearchParams; key: string; entry: Entry }
 
@@ -155,7 +157,6 @@ export default function App() {
   const [counts, setCounts] = useState<SidebarCounts | null>(null)
   const [collapsed, setCollapsed] = useState(isNarrow)
   const phone = useMedia(PHONE) // the bottom bar instead of the sidebar
-  const mainRef = useRef<HTMLElement>(null)
   const appRef = useRef<HTMLDivElement>(null)
   const [searching, setSearching] = useState(false)
   const [showingKeys, setShowingKeys] = useState(false)
@@ -264,7 +265,7 @@ export default function App() {
   else if (p === '/attention') page = <NeedsAttentionPage />
   else if (p === '/import') page = <ImportPage />
   else if (p === '/settings/licences') page = <LicencesPage />
-  else if (p === '/settings') page = <SettingsPage />
+  else if (p === '/settings') page = <SettingsPage params={route.params} />
   else if (p === '/levels') page = <LevelsPage params={route.params} />
   else page = <DashboardPage />
 
@@ -272,14 +273,26 @@ export default function App() {
   const review = p === '/review'
   const libraryList = /^\/library\/(characters|words|guests|places|objects)$/.exec(navPath)?.[1] ?? null
   useSidebarMove(collapsed, appRef)
+  // a phone: a sideways swipe on a list moves to the next or previous list (useTabSwipe.ts); the page follows the finger
+  const mainRef = useRef<HTMLElement>(null)
+  const lists = navItems(L.t).filter((i) => i.library)
+  const listAt = lists.findIndex((i) => i.id === libraryList)
+  useTabSwipe(mainRef, phone && listAt >= 0, (dir) => { const to = lists[listAt + dir]; if (to) navigate(to.href); return false },
+    (dir) => !!lists[listAt + dir], () => mainRef.current?.querySelector<HTMLElement>('.page-frame:not([inert])') ?? null)
   return (
     <div ref={appRef} className={`app${collapsed ? ' side-collapsed' : ''}${review ? ' app-review' : ''}${phone ? ' app-phone' : ''}`}>
       {!phone && <Sidebar path={navPath} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} counts={counts} onSearch={() => setSearching(true)} />}
-      {phone && !review && <BottomBar path={navPath} counts={counts} onSearch={() => setSearching(true)} />}
+      {phone && !review && <BottomBar path={navPath} counts={counts} />}
       <main ref={mainRef}>
         {phone && libraryList && <LibraryTabs active={libraryList} counts={counts} />}
         <AnimatePresence>
           <PageFrame key={p}>
+            {/* a phone: the global search at the top right of every page's header (not in a review) */}
+            {phone && !review && (
+              <button type="button" className="btn ghost icon-btn page-search" aria-label="Search" onClick={() => setSearching(true)}>
+                <Icon name="search" size={20} />
+              </button>
+            )}
             {page}
           </PageFrame>
         </AnimatePresence>

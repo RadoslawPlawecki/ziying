@@ -1,5 +1,5 @@
 import Select from '../components/Select'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Field from '../components/Field'
 import { PageSkeleton } from '../components/Skeleton'
 import { api, peek, type AppSettings, type ResourceStatus, type SettingsResponse } from '../api'
@@ -9,31 +9,48 @@ import { formatBytes, formatNumber, plural } from '../format'
 import { useLabels, useSettings } from '../settings'
 import { playRatingSound } from '../sounds'
 import { Presence } from '../components/Presence'
-
-const NUMBERS: [keyof AppSettings, string][] = [
-  ['new_per_day', 'New cards per day (words not included)'],
-  ['new_words_per_day', 'New words per day'],
-  ['mastered_interval_days', 'A character is mastered when all its cards have an interval of at least (days)'],
-  ['day_start_hour', 'A new study day starts at (hour, local time)'],
-  ['quiz_good_max_mistakes', 'Writing quiz suggests Good up to (strokes corrected)'],
-  ['quiz_hard_max_mistakes', 'Writing quiz suggests Too hard up to (strokes corrected)'],
-]
-const BOOLS: [keyof AppSettings, string][] = [
-  ['introduce_lowest_level_first', 'Introduce new cards only from the lowest level that still has new cards'],
-  ['autoplay_audio', 'Play audio when the answer is shown'],
-  ['autoplay_gif', 'Play stroke GIF when the answer is shown'],
-  ['loop_gif', 'Loop the GIF (otherwise it plays once and holds the last frame)'],
-  ['free_drawing', 'Free drawing in writing reviews: draw without stroke checks, then compare with the numbered strokes'],
-]
 import { SlideMark } from '../components/Moving'
+import Checkbox from '../components/Checkbox'
 import { showToast } from '../components/Toast'
+import { TabStrip } from '../components/LibraryTabs'
+import { useTabSwipe } from '../components/useTabSwipe'
+import { PHONE, useMedia } from '../components/media'
+import { pageScrollTo } from '../scroll'
+import { BOOLS, NUMBERS, paramLabel, sectionOf, settingsSections, type SettingsSection } from '../settingsIndex'
 
 const generalOf = (d: SettingsResponse) =>
   Object.fromEntries([...NUMBERS, ...BOOLS, ['word_unlock'] as const].map(([k]) => [k, d.settings[k]]))
 const paramsOf = (d: SettingsResponse) => Object.fromEntries(Object.entries(d.settings.scheduler.params).map(([k, v]) => [k, fmt(v)]))
 
-export default function SettingsPage() {
+const MAIN = { get current() { return document.querySelector<HTMLElement>('.app > main') } }
+
+/** The first focusable control of a setting (its own element, inside it, or after its heading). */
+const FOCUSABLE = 'input, button, select, textarea, summary, [tabindex]:not([tabindex="-1"])'
+function focusSetting(el: HTMLElement) {
+  const target = el.matches(FOCUSABLE) ? el : el.querySelector<HTMLElement>(FOCUSABLE)
+    ?? (el.nextElementSibling?.matches(FOCUSABLE) ? el.nextElementSibling as HTMLElement : el.nextElementSibling?.querySelector<HTMLElement>(FOCUSABLE))
+  el.scrollIntoView({ block: 'center' })
+  target?.focus({ preventScroll: true })
+}
+
+/** Settings: every section on one page; on a phone one section a tab (a strip at the top, sticky; a swipe moves to
+ *  the next or previous one). `?field=<id>` (the global search, settingsIndex.ts) opens a setting: its section, in
+ *  view, focused; `?section=<id>` a section. */
+export default function SettingsPage({ params: query }: { params?: URLSearchParams }) {
   const L = useLabels()
+  const phone = useMedia(PHONE)
+  const field = query?.get('field') ?? null
+  const sections = settingsSections(L)
+  const [tab, setTab] = useState<SettingsSection>(() => (field && sectionOf(field, L))
+    || (sections.find((x) => x.id === query?.get('section'))?.id ?? 'appearance'))
+  const show = (id: SettingsSection) => !phone || tab === id
+  const at = sections.findIndex((x) => x.id === tab)
+  const pick = (id: string) => {
+    setTab(id as SettingsSection)
+    window.history.replaceState(window.history.state, '', `#/settings?section=${id}`) // the address, no new page
+    pageScrollTo(0)
+  }
+  const swipeBox = useRef<HTMLDivElement>(null)
   const { save: saveSettings, reload } = useSettings()
   // opened from the cache when the data is there (api.ts), so the page appears whole at once
   const first = useState(() => peek<SettingsResponse>('/api/settings'))[0]
@@ -44,6 +61,10 @@ export default function SettingsPage() {
   const [labels, setLabels] = useState<Record<string, string>>(() => ({ ...first?.labels.labels }))
   const [res, setRes] = useState<ResourceStatus | null>(() => peek('/api/resources'))
   const [err, setErr] = useState('')
+  // anywhere on the page (<main>, under a short section too); the sections follow the finger
+  useTabSwipe(MAIN, phone && !!data, // once the sections are there (not the skeleton)
+    (dir) => { const next = sections[at + dir]; if (next) pick(next.id); return true },
+    (dir) => !!sections[at + dir], () => swipeBox.current)
 
   const load = () =>
     api.get<SettingsResponse>('/api/settings').then((d) => {
@@ -55,13 +76,27 @@ export default function SettingsPage() {
     })
   const loadRes = () => api.get<ResourceStatus>('/api/resources').then(setRes).catch(() => {})
   useEffect(() => { load(); loadRes() }, [])
+  // another section asked for while the page is open (an address of the same page)
+  const asked = query?.get('section')
+  useEffect(() => { const x = sections.find((y) => y.id === asked); if (x) setTab(x.id) }, [asked]) // eslint-disable-line react-hooks/exhaustive-deps
+  // a setting asked for: its section, then the field in view and focused, once the page is there
+  const shown = useRef<string | null>(null)
+  useEffect(() => {
+    if (!field || !data || shown.current === field) return
+    const sec = sectionOf(field, L)
+    if (phone && sec && sec !== tab) { setTab(sec); return }
+    const el = document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(field)}"]`)
+    if (!el) return
+    shown.current = field
+    focusSetting(el)
+  }, [field, data, tab, phone]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!res?.job.running) return
     const t = window.setTimeout(loadRes, 1000)
     return () => window.clearTimeout(t)
   }, [res])
 
-  if (!data) return <PageSkeleton />
+  if (!data) return <PageSkeleton title="Settings" />
   const name = data.settings.scheduler.name
   const docs = data.param_docs?.[name] ?? {}
   const defaults = data.default_params?.[name] ?? {}
@@ -109,19 +144,21 @@ export default function SettingsPage() {
 
   return (
     <div className="page narrow">
+      {phone && <TabStrip label="Settings sections" tabs={sections} active={tab} onSelect={pick} />}
       <h1>Settings</h1>
 
-      <AppearanceSettings />
+      <div ref={swipeBox} className="settings-sections">
+      {show('appearance') && <AppearanceSettings />}
 
-      <section className="card-block">
+      {show('vocabulary') && <section className="card-block">
         <h2>Vocabulary</h2>
         <p className="tiny muted">Labels change only what is shown; your data, the API and the file formats stay the same.</p>
         <div className="settings-list">
-          <label>Preset
+          <label data-setting="labels-preset">Preset
             <Select value={data.labels.preset} onChange={(labels_preset) => apply({ labels_preset })} options={Object.entries(data.labels.preset_titles)} />
           </label>
         </div>
-        <details className="labels-editor">
+        <details className="labels-editor" data-setting="labels-edit">
           <summary>Edit every label (switches to Custom)</summary>
           <div className="labels-grid">
             {data.labels.keys.map((k) => (
@@ -132,40 +169,38 @@ export default function SettingsPage() {
           </div>
           <div className="button-row"><button className="btn" onClick={saveLabels}>Save labels</button></div>
         </details>
-      </section>
+      </section>}
 
-      <section className="card-block">
+      {show('categories') && <section className="card-block">
         <h2>{L.t('guest')} categories</h2>
         <div className="settings-list">
-          <label>Name of the fourth category (male, female and fictional are fixed)
+          <label data-setting="custom-category">Name of the fourth category (male, female and fictional are fixed)
             <input className="medium-input" value={customLabel} onChange={(e) => setCustomLabel(e.target.value)} />
           </label>
         </div>
-      </section>
+      </section>}
 
-      <section className="card-block">
+      {show('review') && <section className="card-block">
         <h2>Review and playback</h2>
         <div className="settings-list">
           {NUMBERS.map(([k, label]) => (
-            <label key={k}>{label}
+            <label key={k} data-setting={k}>{label}
               <input className="narrow-input" inputMode="numeric" value={general[k] ?? ''} onChange={(e) => setGeneral({ ...general, [k]: e.target.value })} />
             </label>
           ))}
-          <label>A {L.lc('word')} unlocks when its characters are…
+          <label data-setting="word_unlock">A {L.lc('word')} unlocks when its characters are…
             <Select value={String(general.word_unlock ?? 'introduced')} onChange={(word_unlock) => setGeneral({ ...general, word_unlock })}
                     options={[['introduced', `introduced (their ${L.kind('scene_read')} card has been seen)`], ['review', 'in review (graduated from learning)'], ['mastered', 'mastered']]} />
           </label>
           {BOOLS.map(([k, label]) => (
-            <label key={k} className="check">
-              <input type="checkbox" checked={!!general[k]} onChange={(e) => setGeneral({ ...general, [k]: e.target.checked })} />{label}
-            </label>
+            <div key={k} data-setting={k}><Checkbox checked={!!general[k]} onChange={(on) => setGeneral({ ...general, [k]: on })}>{label}</Checkbox></div>
           ))}
         </div>
-      </section>
+      </section>}
 
-      <SoundSettings on={data.settings.rating_sounds ?? true} volume={data.settings.rating_sound_volume ?? 40} apply={apply} />
+      {show('sound') && <SoundSettings on={data.settings.rating_sounds ?? true} volume={data.settings.rating_sound_volume ?? 40} apply={apply} />}
 
-      <section className="card-block">
+      {show('scheduler') && <section className="card-block">
         <h2>Scheduler: {name}</h2>
         <p className="tiny muted">
           Defaults: a new card offers 5 minutes / 1 day / 1 day / 6 days; pressing Good every time gives 1, 6, 13, 29, 64… days.
@@ -174,8 +209,8 @@ export default function SettingsPage() {
         <table className="data-table params">
           <tbody>
             {Object.keys(defaults).map((k) => (
-              <tr key={k}>
-                <td>{k.charAt(0).toUpperCase() + k.slice(1).replaceAll('_', ' ')}<div className="tiny muted">{docs[k]}</div></td>
+              <tr key={k} data-setting={`param-${k}`}>
+                <td>{paramLabel(k)}<div className="tiny muted">{docs[k]}</div></td>
                 <td>
                   <input aria-label={k.replaceAll('_', ' ')} value={params[k] ?? ''} onChange={(e) => setParams({ ...params, [k]: e.target.value })} />
                   {fmt(defaults[k]) !== (params[k] ?? '') && <div className="tiny muted">Default: {fmt(defaults[k]) || 'off'}</div>}
@@ -189,15 +224,18 @@ export default function SettingsPage() {
             Reset to defaults
           </button>
         </div>
-      </section>
+      </section>}
 
       {err && <p className="error">{err}</p>}
-      <div className="button-row end">
-        <button className="btn" onClick={rebuild}>Rebuild schedules from history…</button>
-        <button className="btn primary" onClick={save}>Save settings</button>
-      </div>
+      {/* Save: what the sections above it hold until saved (on a phone, under those sections only) */}
+      {(!phone || tab === 'categories' || tab === 'review' || tab === 'scheduler') && (
+        <div className="button-row end">
+          {show('scheduler') && <button className="btn" data-setting="rebuild" onClick={rebuild}>Rebuild schedules from history…</button>}
+          <button className="btn primary" onClick={save}>Save settings</button>
+        </div>
+      )}
 
-      <section className="card-block section-gap">
+      {show('resources') && <section className="card-block section-gap">
         <h2>Resources</h2>
         <p className="tiny muted">
           Recordings, dictionary and stroke data are downloaded once (here or with <code>ziying setup</code>) into your data
@@ -221,15 +259,16 @@ export default function SettingsPage() {
             {res.job.running && <p aria-live="polite">Downloading… {res.job.log[res.job.log.length - 1] ?? ''}</p>}
             {res.job.error && <p className="error">{res.job.error}</p>}
             <div className="button-row">
-              <button className="btn" disabled={res.job.running} onClick={setup}>
+              <button className="btn" data-setting="resources" disabled={res.job.running} onClick={setup}>
                 {res.resources.every((r) => r.installed) ? 'Download again…' : 'Download resources…'}
               </button>
               <a className="btn ghost" href="#/settings/licences">Sources and licences</a>
             </div>
           </>
         )}
-      </section>
-      <ResetProgress />
+      </section>}
+      {show('reset') && <ResetProgress />}
+      </div>
       <p className="tiny muted">Ziying {data.version}</p>
     </div>
   )
@@ -279,7 +318,7 @@ function ResetProgress() {
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
   return (
-    <section className="card-block danger-zone section-gap" aria-labelledby="reset-title">
+    <section className="card-block danger-zone section-gap" aria-labelledby="reset-title" data-setting="reset-progress">
       <h2 id="reset-title">Reset progress</h2>
       <p className="tiny muted measure">
         Start learning from scratch with the same content: every card becomes new again and the review history,
@@ -332,7 +371,7 @@ export function SoundSettings({ on, volume, apply }: { on: boolean; volume: numb
       <p className="tiny muted">A short, quiet tone when you rate a card: lower for Incorrect, higher for Too easy. It stops the
         character’s audio first, and never plays while the window is hidden.</p>
       <div className="settings-list">
-        <div className="inline-select" role="radiogroup" aria-label="Rating sounds">
+        <div className="inline-select" role="radiogroup" aria-label="Rating sounds" data-setting="rating-sounds">
           <span>Rating sounds</span>
           <div className="seg">
             <label className={on ? 'seg-opt on' : 'seg-opt'}>
@@ -345,7 +384,7 @@ export function SoundSettings({ on, volume, apply }: { on: boolean; volume: numb
             </label>
           </div>
         </div>
-        <label className="volume-row">Volume
+        <label className="volume-row" data-setting="volume">Volume
           <span className="volume-control">
             <input type="range" min={0} max={100} step={5} value={vol} disabled={!on} aria-label="Rating sound volume"
                    aria-valuetext={`${vol}%`} onChange={(e) => setVol(Number(e.target.value))} />
