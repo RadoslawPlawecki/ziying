@@ -174,11 +174,22 @@ function step(name, ok, detail = '') {
   steps.push({ name, ok, detail })
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
+/** The heading of the page shown (while pages change, the old one fades out under the new one, inert). */
+const H1 = 'h1:not([inert] h1)'
 const spread = (xs) => (xs.length ? Math.max(...xs) - Math.min(...xs) : 0)
 
 async function newPage(browser, viewport, extra = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...extra })
+  // where the page scrolls: <main> from 760 px up (the window stays still), the window on a phone (src/scroll.ts)
+  await context.addInitScript(() => {
+    const main = () => { const m = document.querySelector('.app > main'); return m && /auto|scroll/.test(getComputedStyle(m).overflowY) ? m : null }
+    window.__pageY = () => main()?.scrollTop ?? window.scrollY
+    window.__pageTo = (y) => { const m = main(); if (m) m.scrollTop = y; else window.scrollTo(0, y) }
+  })
   const page = await context.newPage()
+  // while pages change, the old one fades out under the new one (inert): a locator means the page shown
+  const locate = page.locator.bind(page)
+  page.locator = (sel, opts) => locate(sel, opts).and(locate(':not(.page-frame[inert] *)'))
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`${page.url()}: ${m.text()}`) })
   page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`))
   page.on('response', (r) => { if (r.status() >= 400) errors.push(`${r.status()} ${r.request().method()} ${r.url()}`) })
@@ -188,11 +199,13 @@ async function go(page, path) {
   await page.goto(`${base}/${path}`, { waitUntil: 'networkidle' })
   await page.evaluate(() => document.fonts.ready)
   await pause(250)
+  // the page before fades out under the new one (after the new one's data, up to 300 ms): until then a query of the
+  // document would find both
+  await page.waitForFunction(() => document.querySelectorAll('main .page-frame').length <= 1, null, { timeout: 5000 }).catch(() => {})
 }
 
 /** Positions that must not move sideways while the sidebar folds: every row icon (and the mode icon, first in
- *  the footer row). The page keeps its width while the sidebar moves and reflows once at the end (wider when
- *  collapsed). The collapse button may move, but must stay inside the sidebar. */
+ *  the footer row). The collapse button may move, but must stay inside the sidebar. */
 const measureShell = () => {
   const r = (el) => el.getBoundingClientRect()
   const icons = [...document.querySelectorAll('.sidebar .nav-item > svg, .sidebar .side-search > svg, .sidebar .mode-toggle > svg')].map((e) => r(e).left)
@@ -202,37 +215,6 @@ const measureShell = () => {
   return { icons, togIn: tog.left >= side.left && tog.right <= side.right && tog.width > 0, pageW: pg ? r(pg).width : null, sideW: side.width }
 }
 
-/** Starts the CSS transitions with `action`, pauses them, and steps them 25 ms at a time; measures each frame
- *  and saves it as an image. */
-async function stepTransition(page, action, framesDir, prefix) {
-  await action()
-  const frames = []
-  await page.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
-  for (let t = 0; t <= 300; t += 25) {
-    await page.evaluate((ms) => { for (const a of document.getAnimations()) a.currentTime = ms }, t)
-    frames.push({ t, ...(await page.evaluate(measureShell)) })
-    await page.screenshot({ path: join(framesDir, `${prefix}-${String(t).padStart(3, '0')}ms.png`), clip: { x: 0, y: 0, width: 720, height: 900 } })
-  }
-  await page.evaluate(() => { for (const a of document.getAnimations()) a.finish() })
-  await pause(400) // the page takes its new width under a 120 ms crossfade
-  frames.push({ t: 'end', ...(await page.evaluate(measureShell)) })
-  return frames
-}
-
-function checkFrames(name, frames) {
-  const worst = Math.max(...frames[0].icons.map((_, i) => spread(frames.map((f) => f.icons[i]))))
-  const togOut = frames.filter((f) => !f.togIn).length
-  // the width moves for 200 ms (folding: after the labels' 80 ms); then the page reflows
-  const moving = frames.filter((f) => f.t !== 'end' && f.t < (name === 'collapse' ? 280 : 200))
-  const pageW = spread(moving.map((f) => f.pageW).filter((x) => x != null))
-  const end = frames[frames.length - 1].pageW
-  const grew = name === 'collapse' ? end > moving[0].pageW + 100 : end < moving[0].pageW - 100
-  const widths = frames.map((f) => Math.round(f.sideW))
-  step(`${name}: the icons keep their x in every frame, the button stays inside; the page reflows once, at the end`,
-    worst < 0.5 && togOut === 0 && pageW < 0.5 && grew && new Set(widths).size > 2,
-    `icon drift ${worst.toFixed(2)} px, button outside in ${togOut} frames, page width ${pageW.toFixed(2)} while moving, ${Math.round(moving[0].pageW)}→${Math.round(end)} at the end; sidebar ${widths.join('→')}`)
-}
-
 // ------------------------------------------------------------------ 1. the sidebar folding, on video
 async function sidebarFold(browser) {
   await put('/api/settings', { appearance_mode: 'light', light_theme: 'xuan', dark_theme: 'xuan' })
@@ -240,13 +222,7 @@ async function sidebarFold(browser) {
   mkdirSync(videoDir, { recursive: true })
   const { context, page } = await newPage(browser, { width: 1440, height: 900 }, { recordVideo: { dir: videoDir, size: { width: 1440, height: 900 } } })
   await go(page, '#/library/characters')
-  const framesDir = join(out, 'fold-frames')
-  mkdirSync(framesDir, { recursive: true })
-  checkFrames('collapse', await stepTransition(page, () => page.click('.sidebar .collapse-toggle'), framesDir, 'collapse'))
-  await pause(300)
-  checkFrames('expand', await stepTransition(page, () => page.click('.sidebar .collapse-toggle'), framesDir, 'expand'))
-  // then at full speed for the video, with [ as well
-  await pause(400)
+  // at full speed for the video, with [ as well (frame by frame: motionRound)
   for (let i = 0; i < 2; i++) {
     await page.keyboard.press('[')
     await pause(600)
@@ -288,7 +264,7 @@ async function navigation(browser) {
     ['#/library/places', 'Places'], ['#/library/objects', 'Objects'], ['#/import', 'Import and backup'], ['#/settings', 'Settings'], ['#/', 'Dashboard'],
   ]
   for (const [href, label] of items) {
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await page.evaluate(() => window.__pageTo(1e9))
     const link = page.locator(`.sidebar a.nav-item[href="${href}"]`)
     await link.hover()
     await pause(150) // hovering loads the data ahead
@@ -296,7 +272,7 @@ async function navigation(browser) {
     await page.waitForFunction((h) => window.location.hash === h, href)
     await pause(450)
     const current = await page.locator('.sidebar a[aria-current="page"] .nav-text').textContent()
-    const y = await page.evaluate(() => window.scrollY)
+    const y = await page.evaluate(() => window.__pageY())
     step(`click ${label}: current item, starts at the top`, current === label && y === 0, `scrollY ${y}`)
   }
   const blank = await page.evaluate(() => window.__blank)
@@ -304,15 +280,15 @@ async function navigation(browser) {
   // Back restores where the page was left
   await page.click('.sidebar a.nav-item[href="#/library/places"]')
   await pause(500)
-  await page.evaluate(() => window.scrollTo(0, 300))
+  await page.evaluate(() => window.__pageTo(300))
   await pause(100)
-  const left = await page.evaluate(() => window.scrollY)
+  const left = await page.evaluate(() => window.__pageY())
   await page.click('.sidebar a.nav-item[href="#/library/guests"]')
   await pause(500)
-  const top = await page.evaluate(() => window.scrollY)
+  const top = await page.evaluate(() => window.__pageY())
   await page.goBack()
   await pause(600)
-  const back = await page.evaluate(() => window.scrollY)
+  const back = await page.evaluate(() => window.__pageY())
   step('Back restores the scroll position', left > 0 && top === 0 && Math.abs(back - left) < 2, `left at ${left}, Guests at ${top}, back at ${back}`)
   // Review: the shell stays, the sidebar is hidden
   await page.click('.sidebar a.nav-item[href="#/review?mode=due"]')
@@ -323,7 +299,7 @@ async function navigation(browser) {
     ['o', '#/library/objects'], ['s', '#/settings'], ['l', '#/levels'], ['d', '#/']]
   const bad = []
   for (const [k, href] of keys) {
-    await page.locator('h1').first().click().catch(() => {})
+    await page.locator(H1).first().click().catch(() => {})
     await page.keyboard.press('g')
     await page.keyboard.press(k)
     await page.waitForFunction((h) => window.location.hash === h, href, { timeout: 2000 }).catch(() => bad.push(k))
@@ -338,7 +314,7 @@ async function levels(browser) {
   await go(page, '#/')
   await page.click('.sidebar a.nav-item[href="#/levels"]')
   await pause(600)
-  const y = await page.evaluate(() => window.scrollY)
+  const y = await page.evaluate(() => window.__pageY())
   const open = await page.evaluate(() => [...document.querySelectorAll('.glist-head')].map((h) => [h.querySelector('.glist-toggle').getAttribute('aria-expanded') === 'true', !h.querySelector('.up-to-date')]))
   step('Levels opens at the top (scrollY 0), open where something is due, folded elsewhere, no level marked as the current one',
     y === 0 && open.every(([o, due]) => o === due) && !(await page.locator('main').innerText()).includes('current'), `scrollY ${y}, ${JSON.stringify(open)}`)
@@ -350,7 +326,7 @@ async function levels(browser) {
   if (idx < 0) idx = n - 1
   const probe = (i) => {
     const hs = [...document.querySelectorAll('.glist-head')]
-    return { h1: document.querySelector('h1').getBoundingClientRect().top, own: hs[i].getBoundingClientRect().top, above: hs.slice(0, i).map((h) => h.getBoundingClientRect().top), y: window.scrollY, h: document.querySelectorAll('.glist-group')[i].getBoundingClientRect().height }
+    return { h1: document.querySelector('h1').getBoundingClientRect().top, own: hs[i].getBoundingClientRect().top, above: hs.slice(0, i).map((h) => h.getBoundingClientRect().top), y: window.__pageY(), h: document.querySelectorAll('.glist-group')[i].getBoundingClientRect().height }
   }
   const sample = async () => {
     const xs = []
@@ -387,7 +363,7 @@ async function characters(browser) {
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
   await go(page, '#/library/characters?group=none')
   await page.waitForSelector('.glist-row') // on a busy machine the previous page is still shown here
-  await page.locator('h1').click()
+  await page.locator(H1).click()
   await page.keyboard.press('j')
   const first = await page.evaluate(() => document.activeElement?.dataset.key)
   await page.keyboard.press('p')
@@ -398,6 +374,7 @@ async function characters(browser) {
   await pause(100)
   const stopped = await page.locator('.row-audio.playing').count()
   step('P plays the focused row’s audio, again stops it', playing === 1 && stopped === 0, `${withAudio} rows with audio; row ${first}`)
+  const listBefore = await page.locator('.glist').evaluate((e) => e.getBoundingClientRect().right)
   await page.keyboard.press('Enter')
   await page.waitForSelector('aside.peek')
   await pause(400)
@@ -411,8 +388,8 @@ async function characters(browser) {
   await page.keyboard.press('k')
   await pause(300)
   const t3 = await page.locator('aside.peek').getAttribute('aria-label')
-  step('Enter opens the peek panel; J/K move the selection and the panel follows',
-    width === 420 && listRight <= 1440 - 420 && t1 !== t2 && t3 === t1, `${t1} → ${t2} → ${t3}; list ends at ${Math.round(listRight)}`)
+  step('Enter opens the peek panel and the list makes room for it (1440 px); J/K move the selection and the panel follows',
+    width === 420 && listRight <= 1440 - 420 && listBefore > 1440 - 420 && t1 !== t2 && t3 === t1, `${t1} → ${t2} → ${t3}; list ends at ${Math.round(listRight)}, was ${Math.round(listBefore)}`)
   await page.keyboard.press('Escape')
   await pause(200)
   const gone = (await page.locator('aside.peek').count()) === 0
@@ -426,7 +403,8 @@ async function columns(browser) {
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
   for (const [path, name] of [['#/library/guests', 'Guests'], ['#/library/places', 'Places'], ['#/library/objects', 'Objects'], ['#/library/characters', 'Characters']]) {
     await go(page, path)
-    const xs = await page.evaluate(() => [...document.querySelectorAll('.glist-row .cell-status .st-chip')].map((e) => e.getBoundingClientRect().left))
+    const rowsAt = await page.evaluate(() => [...document.querySelectorAll('.glist-row .cell-status .st-chip')].map((e) => [e.getBoundingClientRect().left, e.closest('.glist-row').dataset.key, e.closest('.glist-row').className]))
+    const xs = rowsAt.map((r) => r[0])
     const labels = await page.evaluate(() => [...new Set([...document.querySelectorAll('.glist-row .cell-status .st-chip')].map((e) => e.textContent))])
     let spots = 0
     if (name === 'Places') {
@@ -436,7 +414,7 @@ async function columns(browser) {
       })
     }
     step(`${name}: status chips start at the same x in every row`, xs.length > 2 && spread(xs) < 0.5 && spots < 0.5,
-      `${xs.length} rows, x spread ${spread(xs).toFixed(2)} px, statuses ${labels.join('/')}${name === 'Places' ? `; spot columns spread ${spots.toFixed(2)} px` : ''}`)
+      `${xs.length} rows, x spread ${spread(xs).toFixed(2)} px, statuses ${labels.join('/')}${name === 'Places' ? `; spot columns spread ${spots.toFixed(2)} px` : ''}${spread(xs) > 0.5 ? `; ${JSON.stringify(rowsAt.filter((r) => Math.abs(r[0] - xs[0]) > 0.5).slice(0, 3))} vs ${JSON.stringify(rowsAt[0])}` : ''}`)
   }
   await context.close()
 }
@@ -531,7 +509,7 @@ async function sidebarChrome(browser) {
   await page.focus('.side-search')
   await page.keyboard.press('Shift+Tab')
   const found = await page.evaluate(() => document.activeElement?.classList.contains('collapse-toggle'))
-  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.evaluate(() => window.__pageTo(0))
   await pause(200)
   const foc = [await opacityOf(page, '.tog-mark'), await opacityOf(page, '.tog-chev')]
   await page.screenshot({ path: join(out, 'header-collapsed-focus.png'), ...head })
@@ -545,7 +523,7 @@ async function sidebarChrome(browser) {
   step('collapsed, keyboard focus: » shows; Enter expands and collapses, the focus stays on the same control',
     found && foc[0] === 0 && foc[1] === 1 && after.same && after.open && after.label === 'Collapse sidebar' && back.same && back.label === 'Expand sidebar',
     `tabbed to it ${found}, opacities ${foc.join('/')}; after Enter ${JSON.stringify(after)}, again ${JSON.stringify(back)}`)
-  await page.locator('h1').click()
+  await page.locator(H1).click()
   await page.keyboard.press('[')
   await pause(400)
   step('[ still folds and unfolds', !(await page.locator('.sidebar').evaluate((e) => e.classList.contains('collapsed'))))
@@ -562,31 +540,19 @@ async function closesSmoothly(page, sel, close) {
   const gone = (await page.locator(sel).count()) === 0
   return { during, gone }
 }
-// what moves it in: transitions (opacity, transform) since the motion became reversible; keyframes by name
-const openAnim = (page, sel) => page.locator(sel).evaluate((e) => e.getAnimations().map((a) => `${a.animationName ?? a.transitionProperty} ${a.effect.getTiming().duration}ms`).join(', '))
 
 async function popovers(browser) {
   const videoDir = join(out, 'video')
   mkdirSync(videoDir, { recursive: true })
   const { context, page } = await newPage(browser, { width: 1440, height: 900 }, { recordVideo: { dir: videoDir, size: { width: 1440, height: 900 } } })
-  const frames = join(out, 'popover-frames')
-  mkdirSync(frames, { recursive: true })
   await go(page, '#/library/characters')
   const clip = { clip: { x: 236, y: 100, width: 760, height: 520 } }
   const widths = []
   for (const [name, sel] of [['Display', '.display-pop'], ['Filter', '.filter-pop']]) {
     const trigger = page.getByRole('button', { name, exact: true })
-    // frame by frame: opening (0–140 ms) and closing (0–100 ms)
+    // the timings frame by frame: motionRound
     await trigger.click()
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
-    const seen = []
-    for (const t of [0, 35, 70, 105, 140]) {
-      await page.evaluate((ms) => { for (const a of document.getAnimations()) a.currentTime = ms }, t)
-      seen.push(await page.locator(sel).evaluate((e) => Number(getComputedStyle(e).opacity).toFixed(2)))
-      await page.screenshot({ path: join(frames, `${name.toLowerCase()}-open-${String(t).padStart(3, '0')}ms.png`), ...clip })
-    }
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.finish() })
-    await pause(60)
+    await pause(300)
     widths.push(await page.locator(sel).evaluate((e) => e.getBoundingClientRect().width))
     if (name === 'Display') {
       const rows = await page.evaluate(() => {
@@ -599,22 +565,8 @@ async function popovers(browser) {
         rows.labels.every((h) => h === 32) && rows.sortLine && rows.dir.join() === '32,32' && rows.pad === '12px', JSON.stringify(rows))
       await page.screenshot({ path: join(out, 'display-popover.png'), ...clip })
     }
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
-    await page.keyboard.press('Escape')
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
-    const leaving = []
-    // up to 95 ms, then it runs out by itself: Chrome never settles a transition seeked to its very end
-    for (const t of [0, 25, 50, 75, 95]) {
-      await page.evaluate((ms) => { for (const a of document.getAnimations()) a.currentTime = ms }, t)
-      leaving.push(await page.locator(sel).evaluate((e) => Number(getComputedStyle(e).opacity).toFixed(2)).catch(() => 'gone'))
-      await page.screenshot({ path: join(frames, `${name.toLowerCase()}-close-${String(t).padStart(3, '0')}ms.png`), ...clip })
-    }
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.play() })
-    await pause(250)
-    const gone = (await page.locator(sel).count()) === 0
-    step(`${name}: opens over 140 ms (fade and grow) and stays until its 100 ms close has run`,
-      Number(seen[0]) < 0.05 && Number(seen.at(-1)) > 0.99 && Number(leaving[0]) > 0.95 && Number(leaving[3]) < 0.5 && gone,
-      `opening ${seen.join(' → ')}; closing ${leaving.join(' → ')}`)
+    const closing = await closesSmoothly(page, sel, () => page.keyboard.press('Escape'))
+    step(`${name}: stays, marked as leaving, until its close has run, then goes`, closing.during?.leaving && closing.gone, JSON.stringify(closing))
     // then at full speed for the video
     for (let i = 0; i < 2; i++) {
       await trigger.click()
@@ -632,26 +584,22 @@ async function popovers(browser) {
   // the ⋯ menu, global search and a guest's edit dialog close the same way
   await go(page, '#/')
   await page.locator('.more-menu button').first().click()
-  const menuIn = await openAnim(page, '.menu-pop')
   await pause(200)
   const menu = await closesSmoothly(page, '.menu-pop', () => page.keyboard.press('Escape'))
   await page.keyboard.press('/')
   await page.waitForSelector('.command')
-  const searchIn = await openAnim(page, '.command')
   await pause(200)
   const search = await closesSmoothly(page, '.command', () => page.keyboard.press('Escape'))
   await go(page, '#/library/guests?group=none')
-  await page.locator('h1').click()
+  await page.locator(H1).click()
   await page.keyboard.press('j')
   await page.keyboard.press('Enter')
   await page.waitForSelector('.modal')
-  const dialogIn = await openAnim(page, '.modal')
   await pause(250)
   const dialog = await closesSmoothly(page, '.modal', () => page.keyboard.press('Escape'))
   const ok = (c) => c.during?.leaving && c.gone
-  step('⋯ menu, search and a guest dialog: open with a 140 ms transition, close with theirs before they go',
-    [menu, search, dialog].every(ok) && [menuIn, searchIn, dialogIn].every((a) => a.includes('opacity 140ms') && a.includes('transform 140ms')),
-    `menu ${menuIn} ${JSON.stringify(menu)}; search ${searchIn} ${JSON.stringify(search)}; dialog ${dialogIn} ${JSON.stringify(dialog)}`)
+  step('⋯ menu, search and a guest dialog: close with their own motion before they go',
+    [menu, search, dialog].every(ok), `menu ${JSON.stringify(menu)}; search ${JSON.stringify(search)}; dialog ${JSON.stringify(dialog)}`)
   const video = page.video()
   await context.close()
   renameSync(await video.path(), join(out, 'popovers.webm'))
@@ -699,6 +647,26 @@ async function round3(browser) {
     await page.mouse.move(1300, 20)
     if (fold) { await page.keyboard.press('['); await pause(500) }
   }
+
+  // Next N days by keyboard: one tab stop, the arrows move between the days, Enter opens a day's cards; the panel's
+  // Esc cap; J moves through its rows; Esc closes it and the focus goes back to the day's bar
+  await page.locator('.t-forecast .fc-hit[data-fc="1"]').focus().catch(() => {})
+  const stops = await page.evaluate(() => [...document.querySelectorAll('.t-forecast .fc-hit')].filter((b) => b.tabIndex === 0).length)
+  await page.keyboard.press('ArrowLeft')
+  const onFirst = await page.evaluate(() => document.activeElement?.dataset.fc)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('aside.peek .peek-section', { timeout: 5000 }).catch(() => {})
+  await pause(300)
+  const dayPanel = await page.evaluate(() => ({ title: document.querySelector('aside.peek')?.getAttribute('aria-label'), caps: [...document.querySelectorAll('aside.peek .peek-bar kbd')].map((k) => k.textContent), closeTitle: document.querySelector('aside.peek .peek-close')?.title,
+    rows: document.querySelectorAll('aside.peek button.peek-row').length }))
+  await page.keyboard.press('j')
+  const jRow = await page.evaluate(() => document.activeElement?.classList.contains('peek-row') ?? false)
+  await page.keyboard.press('Escape')
+  await pause(400)
+  const backTo = await page.evaluate(() => ({ panel: !!document.querySelector('aside.peek'), fc: document.activeElement?.dataset.fc }))
+  step('Next N days by keyboard: one tab stop, ← moves to today, Enter opens its cards in the side panel (Close names Esc in its tooltip, no cap); J moves into the rows; Esc closes and gives the focus back to the bar',
+    stops === 1 && onFirst === '0' && /^Due today/.test(dayPanel.title ?? '') && !dayPanel.caps.includes('Esc') && dayPanel.closeTitle === 'Close\u2002Esc' && (dayPanel.rows === 0 || jRow) && !backTo.panel && backTo.fc === '0',
+    JSON.stringify({ stops, onFirst, dayPanel, jRow, backTo }))
 
   await mosaicCheck(page, 'the mosaic')
   await context.close()
@@ -841,6 +809,34 @@ async function bigDashboard(browser) {
     files.push(fm)
     await context.close()
   }
+  // the page scrolls inside <main> from 760 px up, the window on a phone: a virtual list of 4,000 characters follows
+  // either, its rows drawn where the eye is, the group's header held at the top
+  const scrollCase = async (viewport) => {
+    const { context, page } = await newPage(browser, viewport)
+    await go(page, '#/library/characters?group=level')
+    await page.waitForSelector('.glist.virtual .glist-row')
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.evaluate(() => window.__pageTo(60000))
+    await pause(400)
+    const at = await page.evaluate(() => {
+      const m = document.querySelector('.app > main'), cs = getComputedStyle(m)
+      const rows = [...document.querySelectorAll('.glist.virtual .glist-row')].map((r) => r.getBoundingClientRect()).filter((r) => r.bottom > 0 && r.top < innerHeight)
+      return { mainScrolls: /auto|scroll/.test(cs.overflowY), main: Math.round(m.scrollTop), win: Math.round(scrollY), thin: cs.scrollbarWidth, rowsInView: rows.length,
+        sticky: !!document.querySelector('.glist-sticky .glist-head'), side: Math.round(document.querySelector('.sidebar, .bottom-bar')?.getBoundingClientRect().top ?? -1) }
+    })
+    const before = await page.evaluate(() => window.__pageY())
+    await page.keyboard.press('PageUp')
+    await pause(700)
+    const after = await page.evaluate(() => window.__pageY())
+    await context.close()
+    return { ...at, pageUp: Math.round(before - after) }
+  }
+  const desk = await scrollCase({ width: 1440, height: 900 })
+  const phone = await scrollCase({ width: 390, height: 844 })
+  step('from 760 px up <main> scrolls and the window never does (a thin scrollbar, the sidebar still); 4,000 rows follow it, drawn in view under their group\'s header; Page Up scrolls with the focus on nothing; a phone scrolls the window',
+    desk.mainScrolls && desk.main > 10000 && desk.win === 0 && desk.thin === 'thin' && desk.rowsInView >= 10 && desk.sticky && desk.side === 0 && desk.pageUp > 500 &&
+    !phone.mainScrolls && phone.win > 10000 && phone.main === 0 && phone.rowsInView >= 10 && phone.pageUp > 300,
+    JSON.stringify({ desk, phone }))
   return files
 }
 
@@ -1028,7 +1024,7 @@ async function emptyReview(browser) {
   await page.keyboard.press('Escape')
   await pause(250)
   const closed = (await page.locator('.nothing-pop').count()) === 0
-  await page.locator('h1').click()
+  await page.locator(H1).click()
   await page.keyboard.press('g')
   await page.keyboard.press('r')
   await page.waitForSelector('.nothing-pop')
@@ -1036,7 +1032,7 @@ async function emptyReview(browser) {
   await page.mouse.click(900, 600)
   await pause(250)
   await go(page, '#/')
-  await page.locator('h1').click()
+  await page.locator(H1).click()
   await page.keyboard.press('Enter')
   await page.waitForSelector('.nothing-pop')
   const enter = await read()
@@ -1114,7 +1110,7 @@ async function round6(browser) {
 
   await go(page, '#/library/characters?group=none')
   await page.waitForSelector('.glist-row') // on a busy machine the previous page is still shown here
-  await page.locator('h1').click()
+  await page.locator(H1).click()
   await page.keyboard.press('j')
   await page.keyboard.press('Enter')
   await page.waitForSelector('aside.peek .peek-card')
@@ -1199,7 +1195,7 @@ async function screenshots(browser) {
     await page.locator('.glist-row').nth(2).hover()
     await pause(200)
     await shot('characters-row-hover', { clip: { x: 0, y: 0, width: 1440, height: 520 } })
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('j')
     await page.keyboard.press('j')
     await page.keyboard.press('Enter')
@@ -1208,7 +1204,7 @@ async function screenshots(browser) {
     await shot('characters-peek')
     await page.keyboard.press('Escape')
     await go(page, '#/library/words?group=none')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('j')
     await page.keyboard.press('Enter')
     await page.waitForSelector('aside.peek .peek-card')
@@ -1276,6 +1272,349 @@ async function screenshots(browser) {
   return files
 }
 
+// ------------------------------------------------------------------ motion, at 60 fps by the clock
+/** Frame-exact checks of the motion (motion.ts). Playwright's clock drives requestAnimationFrame, the timers and
+ *  performance.now(), so Motion's own frames; the browser's animations (Motion's opacity, CSS transitions) are
+ *  paused and moved on by the same 1/60 s. Each check measures every frame. */
+const FRAME = 16
+const stepperScript = () => {
+  window.__bg = () => [document.documentElement, document.body, document.querySelector('.app'), document.querySelector('main')]
+    .map((e) => (e ? getComputedStyle(e).backgroundColor : '')).join(' ')
+  window.__seen = new Map()
+  window.__frozen = false
+  // started while time stands still: held at its start (it would run on the real clock until the next step)
+  const hold = (a) => { if (window.__frozen && !window.__stepping) { a.pause(); a.currentTime = 0; window.__seen.set(a, 0) } return a }
+  const make = Element.prototype.animate
+  Element.prototype.animate = function (...args) { return hold(make.apply(this, args)) }
+  const play = Animation.prototype.play
+  Animation.prototype.play = function (...args) { play.apply(this, args); hold(this) }
+  // Motion may set a start time from its own (the page's fake) clock, against the browser's real timeline: while
+  // time stands still that would put the animation long past its end; it stays held, moved on only by the steps
+  const start = Object.getOwnPropertyDescriptor(Animation.prototype, 'startTime')
+  Object.defineProperty(Animation.prototype, 'startTime', {
+    configurable: true, get() { return start.get.call(this) },
+    set(v) { if (window.__frozen && !window.__stepping) { hold(this); return } start.set.call(this, v) },
+  })
+  window.__stepAnims = (ms) => {
+    window.__stepping = true
+    for (const a of document.getAnimations()) {
+      if (a.playState === 'finished') continue
+      // first seen while time stood still (a CSS transition, say): from its start too
+      if (!window.__seen.has(a)) window.__seen.set(a, window.__frozen ? 0 : Number(a.currentTime ?? 0))
+      if (a.playState !== 'paused') a.pause()
+      const t = window.__seen.get(a) + ms
+      window.__seen.set(a, t)
+      const end = a.effect?.getComputedTiming().endTime ?? 0
+      if (t >= end) a.finish()
+      else a.currentTime = t
+    }
+    window.__stepping = false
+  }
+}
+async function clockPage(browser, viewport, extra = {}) {
+  const made = await newPage(browser, viewport, extra)
+  await made.page.clock.install()
+  await made.page.addInitScript(stepperScript)
+  return made
+}
+/** Stops time: from here on only frames() moves it. */
+async function freeze(page) {
+  // a small step ahead (a long one would fire its timers at once and leave Motion a stale start time); the clock
+  // runs while we ask, so when it has already passed that time, again
+  for (let i = 0; ; i++) {
+    try { await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 20 + i * 20); break } catch (e) { if (i >= 5 || !/past/.test(String(e))) throw e }
+  }
+  await page.evaluate(() => { window.__frozen = true; window.__stepAnims(0) })
+}
+/** `n` frames, `measure` run in the page after each. A frame is the clock's own (16 ms, about 60 a second): a
+ *  step of 1/60 s would now and then hold two of its frames. */
+async function frames(page, n, measure, arg) {
+  const out = []
+  for (let i = 1; i <= n; i++) {
+    await page.clock.runFor(FRAME)
+    await page.evaluate((ms) => window.__stepAnims(ms), FRAME)
+    if (measure) out.push({ t: i * FRAME, ...(await page.evaluate(measure, arg)) })
+  }
+  return out
+}
+/** Lets the rest run out, then time flows again. */
+async function thaw(page) {
+  await frames(page, 40)
+  await page.evaluate(() => { window.__frozen = false })
+  await page.clock.resume()
+  await pause(100)
+}
+const oneWay = (xs, dir) => xs.slice(1).every((x, i) => (dir < 0 ? x <= xs[i] + 0.5 : x >= xs[i] - 0.5))
+const biggestStep = (xs) => Math.max(0, ...xs.slice(1).map((x, i) => Math.abs(x - xs[i])))
+/** The frame (ms) before the value first changes. */
+const movedAt = (fs, key) => { const i = fs.findIndex((f) => Math.abs(f[key] - fs[0][key]) > 0.5); return i > 0 ? fs[i - 1].t : 0 }
+/** The first frame (ms) from which the value stays at its last one. */
+const settledAt = (fs, key, eps = 0.5) => { const end = fs.at(-1)[key]; let i = fs.length - 1; while (i > 0 && Math.abs(fs[i - 1][key] - end) < eps) i--; return fs[i].t }
+
+async function motionRound(browser) {
+  await put('/api/settings', { appearance_mode: 'light', light_theme: 'sky', dark_theme: 'sky' })
+  const { context, page } = await clockPage(browser, { width: 1440, height: 900 })
+
+  // the Dashboard's tiles rise one after another on the first visit of a tab, not on the next
+  await page.goto(`${base}/#/levels`, { waitUntil: 'networkidle' })
+  await pause(300)
+  await page.locator('.sidebar a.nav-item[href="#/"]').hover() // its data ahead, so no timer decides when it shows
+  await pause(400)
+  await freeze(page)
+  const tiles = () => ({ op: [...document.querySelectorAll('.dash .dtile')].map((t) => Number(getComputedStyle(t).opacity)),
+    moved: [...document.querySelectorAll('.dash .dtile')].some((t) => getComputedStyle(t).transform !== 'none' && getComputedStyle(t).transform !== 'matrix(1, 0, 0, 1, 0, 0)') })
+  await page.evaluate(() => { window.location.hash = '#/' })
+  await page.waitForSelector('.dash .dtile')
+  const first = await frames(page, 45, tiles)
+  const halfAt = (k) => first.find((f) => f.op[k] >= 0.5)?.t ?? null
+  const order = first[0].op.slice(0, 8).map((_, k) => halfAt(k))
+  await thaw(page)
+  await page.evaluate(() => { window.location.hash = '#/levels' })
+  await pause(400)
+  await page.locator('.sidebar a.nav-item[href="#/"]').hover()
+  await pause(400)
+  await freeze(page)
+  await page.evaluate(() => { window.location.hash = '#/' })
+  await page.waitForSelector('.dash .dtile')
+  const again = await frames(page, 12, tiles)
+  await thaw(page)
+  const fresh = again.filter((f) => f.op.length) // once the old page has gone
+  step('motion: the Dashboard tiles rise one after another (40 ms apart) on the first visit of the tab, and are simply there on the next',
+    first[0].op.length >= 4 && order.every((t, k) => t != null && (k === 0 || t > order[k - 1])) && first.at(-1).op.every((o) => o === 1) &&
+    fresh.every((f) => !f.moved && f.op.every((o) => o === 1)),
+    `half opacity at ${order.join(', ')} ms; next visit ${JSON.stringify(fresh[0])}`)
+
+  // the sidebar: the width moves over 200 ms (80 ms after the labels when folding), the main column follows it
+  // continuously; nothing sticks out and nothing is clipped; the icons keep their x
+  const shell = () => {
+    const r = (el) => el.getBoundingClientRect()
+    const main = document.querySelector('main')
+    const clipped = [...document.querySelectorAll('.dash .dtile')].filter((t) => t.scrollWidth > t.clientWidth + 1).length
+    const sticking = [...document.querySelectorAll('.mosaic, .forecast, .heat-grid, .progress-row')].filter((e) => {
+      const tile = e.closest('.dtile'); return tile && r(e).right > r(tile).right + 0.5
+    }).length
+    return { left: r(main).left, side: r(document.querySelector('.sidebar')).width, over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      clipped, sticking, icons: [...document.querySelectorAll('.sidebar .nav-item > svg, .sidebar .side-search > svg')].map((e) => r(e).left), bg: window.__bg() }
+  }
+  const fold = async () => {
+    await freeze(page)
+    await page.locator('.sidebar .collapse-toggle').click()
+    const fs = await frames(page, 22, shell)
+    await thaw(page)
+    return fs
+  }
+  const verdict = (fs, dir) => {
+    const lefts = fs.map((f) => f.left)
+    const drift = Math.max(...fs[0].icons.map((_, i) => spread(fs.map((f) => f.icons[i]))))
+    return { oneWay: oneWay(lefts, dir), biggest: +biggestStep(lefts).toFixed(1), distinct: new Set(lefts.map(Math.round)).size,
+      settled: settledAt(fs, 'left'), over: Math.max(...fs.map((f) => f.over)), clipped: Math.max(...fs.map((f) => f.clipped + f.sticking)),
+      drift: +drift.toFixed(2), bgs: new Set(fs.map((f) => f.bg)).size }
+  }
+  const folding = verdict(await fold(), -1)
+  const unfolding = verdict(await fold(), 1)
+  const good = (v, end) => v.oneWay && v.biggest <= 40 && v.distinct >= 8 && Math.abs(v.settled - end) <= 34 && v.over <= 0 && v.clipped === 0 && v.drift < 0.5 && v.bgs === 1
+  step('motion: the sidebar folds over 200 ms on the move curve; <main>’s left edge moves one way, at most 40 px a frame; no overflow, nothing clipped, icons fixed, the background constant',
+    good(folding, 280) && good(unfolding, 200), `fold ${JSON.stringify(folding)}; unfold ${JSON.stringify(unfolding)}`)
+
+  // the peek panel at 1440 px: the page makes room as it slides in; the tiles move one way, at most 40 px a frame,
+  // and none is under the open panel; closing goes back. Its first visible frame already has the hanzi
+  const peekFrame = (h) => {
+    const p = document.querySelector('aside.peek')
+    const r = p?.getBoundingClientRect()
+    const shown = !!p && r.left < innerWidth - 0.5 && Number(getComputedStyle(p).opacity) > 0
+    const tiles = [...document.querySelectorAll('.dash .dtile')].map((t) => t.getBoundingClientRect())
+    return { boxes: tiles.map((b) => `${b.x},${b.y},${b.width},${b.height}`).join(' '), rights: tiles.map((b) => b.right), lefts: tiles.map((b) => b.left), tops: tiles.map((b) => b.top),
+      under: p ? tiles.filter((b) => b.right > r.left + 0.5 && b.width > 0).length : 0, shown, hanzi: shown ? p.textContent.includes(h) : null,
+      left: p ? r.left : null, scrim: !!document.querySelector('.peek-scrim'), bg: window.__bg() }
+  }
+  const peekRun = async (pg) => {
+    await pg.mouse.move(5, 5)
+    const cell = pg.locator('.mosaic .mq').first()
+    const hanzi = (await cell.textContent()).trim()
+    const before = await pg.evaluate(peekFrame, hanzi)
+    await freeze(pg)
+    await cell.click()
+    await pg.mouse.move(5, 5) // off the square: its magnifier would take the first Esc
+    const opening = await frames(pg, 24, peekFrame, hanzi)
+    const open = opening.at(-1)
+    await pg.keyboard.press('Escape')
+    const closing = await frames(pg, 24, peekFrame, hanzi)
+    await thaw(pg)
+    const visible = opening.filter((f) => f.shown)
+    return { hanzi, before, opening, closing, open, visible }
+  }
+  const tracks = (fs, key) => fs[0][key].map((_, i) => fs.map((f) => f[key][i]))
+  const wide = await peekRun(page)
+  const rightTracks = tracks([wide.before, ...wide.opening], 'rights')
+  const backTracks = tracks([wide.open, ...wide.closing], 'rights')
+  // where the tiles are (left, top): at most 40 px a frame; their right edges (420 px in 200 ms for the right
+  // column, so up to about 58 px a frame on the move curve) one way
+  // (the tiles one can see: one under the screen's bottom in every frame may travel further, a taller tile above
+  // it re-wrapping)
+  const seenTracks = (fs, key) => tracks(fs, key).filter((_, i) => fs.some((f) => f.tops[i] < 900))
+  const placed = [...seenTracks([wide.before, ...wide.opening], 'lefts'), ...seenTracks([wide.before, ...wide.opening], 'tops'),
+    ...seenTracks([wide.open, ...wide.closing], 'lefts'), ...seenTracks([wide.open, ...wide.closing], 'tops')]
+  const hidden = Math.max(0, ...[...tracks([wide.before, ...wide.opening], 'tops'), ...tracks([wide.open, ...wide.closing], 'tops')].filter((xs) => xs.every((y) => y >= 900)).map(biggestStep))
+  const steps = placed.map(biggestStep)
+  // the tile of the clicked square is held in place (peekRoom.ts keeper(): <main> scrolls as the rows above it grow),
+  // within 2 px; it may wobble by that much
+  const sameWay = (xs) => oneWay(xs, -1) || oneWay(xs, 1) || spread(xs) <= 2
+  step('motion, 1440 px: the peek panel pushes the Dashboard: every tile moves one way (or is held within 2 px) (left and top at most 40 px a frame), none is under the open panel, closing goes back; its first visible frame has the hanzi; the background stays',
+    rightTracks.every((xs) => oneWay(xs, -1)) && backTracks.every((xs) => oneWay(xs, 1)) && placed.every(sameWay) && Math.max(...steps) <= 40 && rightTracks.some((xs) => spread(xs) > 100) &&
+    wide.open.under === 0 && !wide.open.scrim && wide.closing.at(-1).boxes === wide.before.boxes && wide.visible.length > 0 && wide.visible.every((f) => f.hanzi) &&
+    wide.closing.at(-1).left === null && new Set([wide.before, ...wide.opening, ...wide.closing].map((f) => f.bg)).size === 1,
+    `${JSON.stringify({ rightsOneWay: rightTracks.every((xs) => oneWay(xs, -1)), backOneWay: backTracks.every((xs) => oneWay(xs, 1)), placedOneWay: placed.every(sameWay), moved: rightTracks.some((xs) => spread(xs) > 100), scrim: !wide.open.scrim, gone: wide.closing.at(-1).left === null, bgs: new Set([wide.before, ...wide.opening, ...wide.closing].map((f) => f.bg)).size, notOneWay: placed.filter((xs) => !sameWay(xs)).slice(0, 2).map((xs) => xs.map(Math.round).join(',')), backs: backTracks.map((xs, i) => [i, xs]).filter(([, xs]) => !oneWay(xs, 1)).map(([i, xs]) => `${i}: ${xs.map((x) => x.toFixed(1)).join(',')}`) })} ${wide.hanzi}: worst place ${JSON.stringify([...placed].sort((a, b) => biggestStep(b) - biggestStep(a))[0].map(Math.round))}, biggest step ${Math.max(...steps).toFixed(1)} px (${hidden.toFixed(1)} under the screen), right edges ${Math.max(...[...rightTracks, ...backTracks].map(biggestStep)).toFixed(1)} px a frame at most, tiles under the panel ${wide.open.under}, back where they were ${wide.closing.at(-1).boxes === wide.before.boxes}, first visible at ${wide.visible[0]?.t} ms with the hanzi ${wide.visible[0]?.hanzi}`)
+  await page.setViewportSize({ width: 1024, height: 900 })
+  await pause(400)
+  const narrow = await peekRun(page)
+  const all = [narrow.before, ...narrow.opening, ...narrow.closing]
+  step('motion, 1024 px: the peek panel lies over the Dashboard behind a light scrim; the tiles do not move in any frame; its first visible frame has the hanzi',
+    new Set(all.map((f) => f.boxes)).size === 1 && narrow.open.scrim && narrow.visible.length > 0 && narrow.visible.every((f) => f.hanzi) && narrow.closing.at(-1).left === null &&
+    !narrow.closing.at(-1).scrim && new Set(all.map((f) => f.bg)).size === 1,
+    `${narrow.hanzi}: tile boxes ${new Set(all.map((f) => f.boxes)).size} kinds, scrim ${narrow.open.scrim} then ${narrow.closing.at(-1).scrim}, first visible at ${narrow.visible[0]?.t} ms with ${narrow.visible[0]?.hanzi}, gone ${narrow.closing.at(-1).left === null}, backgrounds ${new Set(all.map((f) => f.bg)).size}`)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await pause(400)
+
+  // a page change: the old page stays until the new one is ready, then they crossfade; every frame has a heading
+  const heading = () => {
+    const shown = [...document.querySelectorAll('main .page-frame')].filter((f) => Number(getComputedStyle(f).opacity) > 0.01)
+    return { heads: shown.map((f) => f.querySelector('h1')?.textContent.trim() ?? '').filter(Boolean), bg: window.__bg() }
+  }
+  const old = (await page.evaluate(heading)).heads
+  await page.locator('.sidebar a.nav-item[href="#/levels"]').hover()
+  await pause(400)
+  await freeze(page)
+  await page.locator('.sidebar a.nav-item[href="#/levels"]').click()
+  const nav = await frames(page, 24, heading)
+  await thaw(page)
+  const named = old.length === 1 && nav.every((f) => f.heads.length > 0 && f.heads.every((h) => h === old[0] || h === 'Levels'))
+  step('motion: a page change never shows a frame without a heading (the old page or the new one), they overlap, and the background stays',
+    named && nav.some((f) => f.heads.length === 2) && nav.at(-1).heads.join() === 'Levels' && new Set(nav.map((f) => f.bg)).size === 1,
+    `was ${old.join()}: ` + nav.map((f) => `${f.t}:${f.heads.join('+') || '∅'}`).join(' '))
+
+  // the sidebar's current page switches at once (the first frame after the click); only a segmented control's
+  // mark slides, in about 200 ms
+  await page.locator('.sidebar a.nav-item[href="#/library/characters"]').hover()
+  await pause(400)
+  // the browser delivers the hashchange as a task of its own, now and then after the first frames of a stopped
+  // clock: the frames count from that event, the app's part (in real time it is the first frame, too)
+  await page.evaluate(() => { window.__hashes = 0; window.addEventListener('hashchange', () => window.__hashes++, { capture: true, once: true }) })
+  await freeze(page)
+  await page.locator('.sidebar a.nav-item[href="#/library/characters"]').click()
+  await page.waitForFunction(() => window.__hashes > 0, null, { polling: 10, timeout: 3000 })
+  const current = await frames(page, 2, () => ({ now: document.querySelector('.sidebar .nav-item.active')?.getAttribute('data-nav') ?? '', marks: document.querySelectorAll('.sidebar .slide-mark, .bottom-bar .slide-mark').length }))
+  await thaw(page)
+  step('motion: the sidebar’s current page switches at once on a click, with no sliding mark',
+    current[0].now === 'characters' && current.every((f) => f.marks === 0), JSON.stringify(current))
+  await page.goto(`${base}/#/settings`, { waitUntil: 'networkidle' })
+  await pause(400)
+  // on the page's own frames as time flows (the stepped clock gives Motion's layout projection a long tail that
+  // real frames do not have); the first frame may be long, the settings page drawing the change
+  const marks = await page.evaluate(() => new Promise((done) => {
+    const g = document.querySelector('[aria-label="Background patterns"]')
+    const out = []
+    const t0 = performance.now()
+    const loop = () => {
+      out.push({ t: Math.round(performance.now() - t0), x: g.querySelector('.slide-mark')?.getBoundingClientRect().left ?? -1 })
+      if (performance.now() - t0 < 700) requestAnimationFrame(loop)
+      else done(out)
+    }
+    requestAnimationFrame(loop)
+    setTimeout(() => [...g.querySelectorAll('label')].find((l) => l.textContent.trim() === 'Subtle').click(), 50)
+  }))
+  await page.getByRole('radiogroup', { name: 'Background patterns' }).getByText('On', { exact: true }).click()
+  await pause(300)
+  const xs = marks.map((m) => m.x)
+  const took = settledAt(marks, 'x') - movedAt(marks, 'x')
+  step('motion: a segmented control’s mark slides to the chosen option in about 200 ms',
+    oneWay(xs, 1) && new Set(xs.map(Math.round)).size >= 6 && took >= 150 && took <= 270,
+    `${xs.map(Math.round).filter((x, i, a) => i === 0 || x !== a[i - 1]).join('→')}: moving from ${movedAt(marks, 'x')} to ${settledAt(marks, 'x')} ms`)
+
+  // a level group folds: the next group's header moves one way, at most 40 px a frame
+  await page.goto(`${base}/#/library/characters?group=level`, { waitUntil: 'networkidle' })
+  await pause(300)
+  // the next header measured from the folding one: the window may scroll a little as the page gets shorter
+  const nextTop = () => { const h = document.querySelectorAll('.glist-head'); return { y: h[1] ? h[1].getBoundingClientRect().top - h[0].getBoundingClientRect().top : -1 } }
+  // (a virtual list draws only the headers near the screen: the first group holds few enough rows here)
+  const toggle = page.locator('.glist-toggle').first()
+  const y0 = (await page.evaluate(nextTop)).y
+  const runFold = async () => {
+    await freeze(page)
+    await toggle.click()
+    const fs = await frames(page, 20, nextTop)
+    await thaw(page)
+    return fs.map((f) => f.y)
+  }
+  const closingY = await runFold()
+  const openingY = await runFold()
+  step('motion: a level group folds over 200 ms: the next group moves one way, at most 40 px a frame, and back',
+    oneWay(closingY, -1) && oneWay(openingY, 1) && biggestStep(closingY) <= 40 && biggestStep(openingY) <= 40 && new Set(closingY.map(Math.round)).size >= 5 &&
+    Math.abs(openingY.at(-1) - y0) < 0.5,
+    `closing ${closingY.map(Math.round).join('→')}; opening ${openingY.map(Math.round).join('→')}`)
+
+  // a popover: 160 ms in from 0.95, 120 ms out; opened and closed at once it turns round with no jump
+  const popBox = () => { const p = document.querySelector('.display-pop'); const r = p?.getBoundingClientRect(); return r ? { w: r.width, x: r.left, y: r.top, op: Number(getComputedStyle(p).opacity) } : { w: 0, x: 0, y: 0, op: 0, gone: true } }
+  const display = page.getByRole('button', { name: 'Display', exact: true })
+  await freeze(page)
+  await display.click()
+  const popIn = await frames(page, 14, popBox)
+  await page.keyboard.press('Escape')
+  const popOut = await frames(page, 12, popBox)
+  await thaw(page)
+  // removed when Motion reports the end, a task that a frozen clock may hold back: checked on the running clock
+  const detached = () => page.waitForSelector('.display-pop', { state: 'detached', timeout: 1000 }).then(() => true, () => false)
+  const removedOut = await detached()
+  await freeze(page)
+  await display.click()
+  const quick = await frames(page, 3, popBox)
+  await page.keyboard.press('Escape')
+  quick.push(...(await frames(page, 14, popBox)))
+  await thaw(page)
+  const quickGone = await detached()
+  const live = quick.filter((f) => !f.gone)
+  const jumps = live.slice(1).map((f, i) => Math.max(Math.abs(f.w - live[i].w), Math.abs(f.x - live[i].x), Math.abs(f.y - live[i].y)))
+  const full = popIn.at(-1).w
+  // out: invisible within 160 ms; the element goes when Motion reports the end (a task, a frame or three later)
+  const faded = (f) => f.gone || f.op < 0.01
+  step('motion: a popover grows from 0.95 and fades in over 160 ms, out over 120 ms; opened and closed at once it turns round with no jump over 8 px',
+    popIn[0].w < full && popIn[0].w >= full * 0.94 && Math.abs(settledAt(popIn, 'op', 0.005) - 167) <= 34 && removedOut && popOut.findIndex(faded) >= 0 && (popOut.findIndex(faded) + 1) * FRAME <= 160 &&
+    Math.max(0, ...jumps) <= 8 && quickGone && faded(quick.at(-1)),
+    `in ${popIn.map((f) => f.op.toFixed(2)).join(' ')}, width ${popIn[0].w.toFixed(1)} of ${full.toFixed(1)}, settled at ${settledAt(popIn, 'op', 0.005)} ms; quick faded ${faded(quick.at(-1))}, removed ${quickGone}; out faded after ${Math.round((popOut.findIndex(faded) + 1) * FRAME)} ms, removed ${removedOut}; quick jumps ${jumps.map((j) => j.toFixed(1)).join(' ')}`)
+  await context.close()
+
+  // reduced motion: fades only (80 ms): nothing scales, rises or slides, and the sidebar jumps
+  const reduced = await clockPage(browser, { width: 1440, height: 900 }, { reducedMotion: 'reduce' })
+  const rp = reduced.page
+  await rp.goto(`${base}/#/library/characters?group=none`, { waitUntil: 'networkidle' })
+  await pause(300)
+  const transforms = () => {
+    const moved = (e) => { const t = e ? getComputedStyle(e).transform : 'none'; return t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)' }
+    return { moved: ['.display-pop', 'aside.peek', '.page-frame', '.dtile'].filter((s) => [...document.querySelectorAll(s)].some(moved)),
+      left: document.querySelector('main').getBoundingClientRect().left,
+      keyframes: document.getAnimations().filter((a) => a.effect?.getKeyframes?.().some((k) => k.transform && k.transform !== 'none')).length }
+  }
+  const rec = []
+  await freeze(rp)
+  await rp.getByRole('button', { name: 'Display', exact: true }).click()
+  rec.push(...(await frames(rp, 8, transforms)))
+  await rp.keyboard.press('Escape')
+  rec.push(...(await frames(rp, 8, transforms)))
+  await rp.locator('.sidebar .collapse-toggle').click()
+  const jump = await frames(rp, 2, transforms)
+  rec.push(...jump)
+  await rp.locator('.glist-row').first().focus()
+  await rp.keyboard.press('Enter')
+  rec.push(...(await frames(rp, 8, transforms)))
+  await rp.keyboard.press('Escape')
+  await rp.locator('.sidebar a.nav-item[href="#/"]').click()
+  rec.push(...(await frames(rp, 30, transforms)))
+  await thaw(rp)
+  const moving = [...new Set(rec.flatMap((f) => f.moved))]
+  step('motion, reduced: no transform in any frame (popover, peek panel, page, tiles), no transform keyframes; the sidebar folds at once',
+    moving.length === 0 && rec.every((f) => f.keyframes === 0) && Math.round(jump[0].left) === 56, `moved: ${moving.join(', ') || 'none'}; sidebar at ${Math.round(jump[0].left)} on the first frame`)
+  await reduced.context.close()
+}
+
 // ------------------------------------------------------------------ round 8
 /** The fold at full speed: every animation frame (requestAnimationFrame, about 60 a second) records <main>'s
  *  left edge and the sidebar's width; the edge must move one way only, never more than 40 px in one frame,
@@ -1308,31 +1647,15 @@ async function foldRealtime(browser) {
     const distinct = new Set(lefts.map((x) => Math.round(x))).size
     return { oneWay, biggest, distinct, frames: xs.length, from: Math.round(lefts[0]), to: Math.round(lefts[lefts.length - 1]) }
   }
-  // and at exactly 60 frames a second: the transitions paused and stepped 16.7 ms at a time
-  const stepped = async () => {
-    await page.click('.sidebar .collapse-toggle')
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.pause() })
-    const xs = []
-    for (let i = 0; i <= 18; i++) {
-      await page.evaluate((ms) => { for (const a of document.getAnimations()) a.currentTime = ms }, (i * 1000) / 60)
-      xs.push(await page.evaluate(() => ({ left: document.querySelector('main').getBoundingClientRect().left })))
-    }
-    await page.evaluate(() => { for (const a of document.getAnimations()) a.finish() })
-    await pause(400)
-    return xs
-  }
   const before = await cols()
   const folding = verdict(await run(), -1)
   const folded = await cols()
   const unfolding = verdict(await run(), 1)
   const after = await cols()
-  const fold60 = verdict(await stepped(), -1)
-  const unfold60 = verdict(await stepped(), 1)
   const moves = (v) => v.oneWay && v.distinct >= 6 && v.from !== v.to
-  step('fold at full speed (real frames) and stepped at 60 fps: <main>’s left edge moves one way, at most 40 px a 60 fps frame; the mosaic keeps its cell size',
-    moves(folding) && moves(unfolding) && moves(fold60) && moves(unfold60) && fold60.biggest <= 40 && unfold60.biggest <= 40 &&
-    before === folded && folded === after && before > 0,
-    `real frames: fold ${JSON.stringify(folding)}, unfold ${JSON.stringify(unfolding)}; 60 fps: fold ${JSON.stringify(fold60)}, unfold ${JSON.stringify(unfold60)}; mosaic cells ${before}/${folded}/${after} px`)
+  step('fold at full speed (real frames): <main>’s left edge moves one way; the mosaic keeps its cell size (at 60 fps: motionRound)',
+    moves(folding) && moves(unfolding) && before === folded && folded === after && before > 0,
+    `real frames: fold ${JSON.stringify(folding)}, unfold ${JSON.stringify(unfolding)}; mosaic cells ${before}/${folded}/${after} px`)
   await context.close()
 }
 
@@ -1419,8 +1742,21 @@ async function round8(browser) {
     const t = document.querySelector('.toast-title').getBoundingClientRect()
     const icon = document.querySelector('.toast-icon').getBoundingClientRect()
     // the right edge from the page's own width (html keeps a stable scroll-bar gutter)
-    return { right: document.body.clientWidth - b.right, bottom: innerHeight - b.bottom, width: b.width, align: getComputedStyle(document.querySelector('.toast-text')).textAlign,
-      titleLeft: Math.round(t.left - b.left), iconTop: Math.round(icon.top - t.top), hanzi: document.querySelector('.toast-title [lang="zh-CN"]')?.textContent }
+    // one alignment rule: icon, the title's first line, the action and × centred on the title line; the muted line
+    // starts with the title text; the hanzi at the title's size
+    const title = document.querySelector('.toast-title'), line = parseFloat(getComputedStyle(title).lineHeight)
+    const mid = t.top + line / 2
+    const centre = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return Math.round(((r.top + r.bottom) / 2 - mid) * 10) / 10 }
+    const hz = document.querySelector('.toast-title [lang="zh-CN"]')
+    return { right: document.body.clientWidth - b.right, bottom: innerHeight - b.bottom, width: b.width, align: getComputedStyle(title).textAlign,
+      titleLeft: Math.round(t.left - b.left), iconTop: Math.round(icon.top - t.top), hanzi: hz?.textContent,
+      centres: ['.toast-icon', '.toast-action', '.toast-close'].map(centre),
+      detailLeft: Math.round(document.querySelector('.toast-detail').getBoundingClientRect().left - t.left),
+      sizes: { title: [getComputedStyle(title).fontSize, getComputedStyle(title).fontWeight], detail: getComputedStyle(document.querySelector('.toast-detail')).fontSize,
+        icon: Math.round(document.querySelector('.toast-icon svg').getBoundingClientRect().width), pad: getComputedStyle(document.querySelector('.toast-box')).paddingLeft,
+        bar: !!document.querySelector('.toast-box .toast-bar'),
+        closeInset: Math.round(document.querySelector('.toast-box').getBoundingClientRect().right - document.querySelector('.toast-close').getBoundingClientRect().right) },
+      hanziSize: [getComputedStyle(hz).fontSize, getComputedStyle(title).fontSize], hanziFont: getComputedStyle(hz).fontFamily === getComputedStyle(document.documentElement).getPropertyValue('--font-hanzi').trim() || /CJK|Hei|YaHei|Song|PingFang|Noto Sans SC|hanzi/i.test(getComputedStyle(hz).fontFamily) }
   })
   await tp.hover('.toast-box')
   await pause(6000)
@@ -1428,17 +1764,30 @@ async function round8(browser) {
   await tp.mouse.move(700, 300)
   await pause(5400)
   const gone = await tp.locator('.toast-box').count()
-  step('toast: bottom right (16 px), at most 420 px, left-aligned, the icon on the first line; paused while hovered, gone 5 s after',
-    Math.abs(box.right - 16) < 1 && Math.abs(box.bottom - 16) < 1 && box.width <= 420 && box.align === 'left' && box.titleLeft < 50 &&
-    Math.abs(box.iconTop) <= 3 && box.hanzi === '了' && held === 1 && gone === 0, `${JSON.stringify(box)}, held ${held}, then ${gone}`)
+  // a plain confirmation: no countdown bar, gone after 4 s
+  await tp.evaluate(() => window.dispatchEvent(new CustomEvent('ziying:toast', { detail: { text: 'Settings saved', detail: 'They apply from the next answer' } })))
+  await tp.waitForSelector('.toast-box')
+  const plainBar = await tp.locator('.toast-box .toast-bar').count()
+  const plainInset = await tp.evaluate(() => Math.round(document.querySelector('.toast-box').getBoundingClientRect().right - document.querySelector('.toast-close').getBoundingClientRect().right))
+  await pause(3500)
+  const plainAt35 = await tp.locator('.toast-box').count()
+  await pause(900)
+  const plainAt44 = await tp.locator('.toast-box').count()
+  step('toast: compact: title 14 px at 600, muted line 13 px, 16 px icon, 12 px padding; the countdown bar only with an action (Open); a plain confirmation has none and goes after 4 s; × in the same place with or without an action',
+    box.sizes.title[0] === '14px' && box.sizes.title[1] === '600' && box.sizes.detail === '13px' && box.sizes.icon === 16 && box.sizes.pad === '12px' && box.sizes.bar &&
+    plainBar === 0 && plainAt35 === 1 && plainAt44 === 0 && plainInset === box.sizes.closeInset, JSON.stringify({ sizes: box.sizes, plainBar, plainInset, plainAt35, plainAt44 }))
+  step('toast: bottom right (16 px), at most 360 px, left-aligned; the icon, the action and × centred on the title line, the muted line under the title text, the hanzi at the title size; paused while hovered, gone 5 s after',
+    Math.abs(box.right - 16) < 1 && Math.abs(box.bottom - 16) < 1 && box.width <= 360 && box.align === 'left' && box.titleLeft < 50 &&
+    box.centres.every((c) => Math.abs(c) <= 1) && Math.abs(box.detailLeft) <= 1 && box.hanziSize[0] === box.hanziSize[1] && box.hanziFont &&
+    box.hanzi === '了' && held === 1 && gone === 0, `${JSON.stringify(box)}, held ${held}, then ${gone}`)
   await tc.close()
 }
 
 // ------------------------------------------------------------------ round 9
 // The Characters tile: the mosaic and Words side by side, "n/m" per level, and a hovered square
 // magnified to 48 px over the others without moving any of them. The peek card: the buttons' bottom on the
-// stroke box's bottom. The Audio card: every reading row equally high. Every form: 6 px from a field to its
-// helper text.
+// stroke box's bottom. The Audio card: readings and the recording rows of one grid. Every form: 8 px from a field to
+// its helper text.
 async function round9(browser) {
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
   try {
@@ -1457,7 +1806,7 @@ async function round9(browser) {
       const foot = document.querySelector('.t-wall > .wall-foot'), footBox = foot.getBoundingClientRect()
       const chars = document.querySelector('.wall-chars').getBoundingClientRect()
       const pagerBox = foot.querySelector('.mosaic-pager')?.getBoundingClientRect()
-      return { split: !!document.querySelector('.wall-split, .wall-level-label'), hairline: Math.round(chars.width - (chars.width + words.width) * 5 / 12), // the 5 | 7 split
+      return { split: !!document.querySelector('.wall-split, .wall-level-label'), hairline: 0, // the split: wallGrid() below
         foot: [Math.round(footBox.top - Math.max(words.bottom, chars.bottom)), Math.round(footBox.left - chars.left), Math.round(footBox.right - words.right),
           !!foot.querySelector('.wall-legend'), pagerBox ? Math.round(footBox.right - pagerBox.right) : 0, !document.querySelector('.wall-chars .mosaic-pager, .wall-chars .wall-legend')],
         gaps: [Math.round(words.left - body.right), Math.round(document.querySelector('.word-rows').getBoundingClientRect().left - words.left)],
@@ -1484,15 +1833,39 @@ async function round9(browser) {
     await page.mouse.move(900, 20)
     await pause(200)
     const gone = await page.evaluate(() => !document.querySelector('.mq-mag'))
-    step('the Characters tile: split 5 | 7, the divider 24 px from both columns, 32 px cells with the hanzi (18 px, 700), no "n/m" counts, at most 5 levels, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box; the legend and the page of levels in one footer under both columns (16 px under the taller one), the legend left, the pager right',
-      !tile.split && Math.abs(tile.hairline) <= 1 && tile.foot[0] === 16 && Math.abs(tile.foot[1]) <= 1 && Math.abs(tile.foot[2]) <= 1 && tile.foot[3] && Math.abs(tile.foot[4]) <= 1 && tile.foot[5] && tile.gaps[0] === 24 && Math.abs(tile.gaps[1] - 24) <= 1 && tile.cell.join() === '32,32,18px,700' && tile.counts === 0 &&
+    step('the Characters tile: Characters and Words each 25 px (padding and border) inside their columns, 32 px cells with the hanzi (18 px, 700), no "n/m" counts, at most 5 levels, the first cell within 100 px of the padding, no "learning now" text: the level in progress on a band, its number in the accent, aria-current; no scroll box; the legend and the page of levels in one footer under both columns (16 px under the taller one), the legend left, the pager right',
+      !tile.split && Math.abs(tile.hairline) <= 1 && tile.foot[0] === 16 && Math.abs(tile.foot[1]) <= 1 && Math.abs(tile.foot[2]) <= 1 && tile.foot[3] && Math.abs(tile.foot[4]) <= 1 && tile.foot[5] && Math.abs(tile.gaps[0] - 49) <= 1 && Math.abs(tile.gaps[1] - 25) <= 1 && tile.cell.join() === '32,32,18px,700' && tile.counts === 0 &&
       tile.levels > 0 && tile.levels <= 5 && tile.aligned && !tile.nowText && /^Level \d+, in progress$/.test(tile.current ?? '') &&
       tile.numColour[0] !== tile.numColour[1] && tile.firstFromPadding <= 100 && tile.band !== 'rgba(0, 0, 0, 0)' &&
       !tile.scrolls && tile.legendLeft <= 1, JSON.stringify(tile))
-    // the state colours: one ramp in the accent, each step further from the surface (New, Learning, In review, Mastered)
-    const ramp = await page.evaluate(() => [...document.querySelectorAll('.wall-foot .wall-swatch')].slice(0, 4).map((s) => getComputedStyle(s).backgroundColor))
-    step('the legend: New, Learning, In review, Mastered as one ramp of the accent (four different fills, the first none)',
-      ramp.length === 4 && ramp[0] === 'rgba(0, 0, 0, 0)' && new Set(ramp).size === 4, JSON.stringify(ramp))
+    // on the page's 12 columns: Characters under Today, Words under Progress, the divider in the middle of their gutter
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 })
+      await pause(150)
+      const g = await page.evaluate(() => {
+        const r = (s) => document.querySelector(s).getBoundingClientRect()
+        const today = r('.t-today'), prog = r('.t-progress'), words = document.querySelector('.wall-words')
+        const divX = words.getBoundingClientRect().left + parseFloat(getComputedStyle(words, '::before').left) + 0.5
+        const head = (s) => r(`${s} .tile-title`).left
+        return { divider: divX - (today.right + prog.left) / 2, words: head('.wall-words') - head('.t-progress'), chars: head('.wall-chars') - head('.t-today') }
+      })
+      step(`Dashboard at ${width} px: the Characters | Words divider in the middle of the Today | Progress gutter, "Characters" under "Today", "Words" under "Progress" (within 1 px)`,
+        Object.values(g).every((v) => Math.abs(v) <= 1), JSON.stringify(Object.fromEntries(Object.entries(g).map(([k, v]) => [k, Math.round(v * 10) / 10]))))
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await pause(150)
+    // the state colours: the state tokens (New an outline), the same in the legend, the cells and the status dots;
+    // none of them the accent
+    const ramp = await page.evaluate(() => {
+      const probe = (v) => { const p = document.createElement('span'); p.style.color = `var(${v})`; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c }
+      const legend = [...document.querySelectorAll('.wall-foot .wall-swatch')].slice(0, 4).map((s) => getComputedStyle(s).backgroundColor)
+      const tokens = ['--state-learning', '--state-in-review', '--state-mastered'].map(probe)
+      const cell = (cls) => { const c = document.querySelector(`.mosaic .mq.${cls}`); return c ? getComputedStyle(c).backgroundColor : null }
+      return { legend, tokens, accent: probe('--accent'), cells: ['w-learning', 'w-review', 'w-mastered'].map(cell) }
+    })
+    step('the legend: New, Learning, In review, Mastered in the state colours (New an outline), the cells the same, none the accent',
+      ramp.legend.length === 4 && ramp.legend[0] === 'rgba(0, 0, 0, 0)' && ramp.legend.slice(1).every((c, i) => c === ramp.tokens[i]) &&
+      ramp.cells.every((c, i) => c === null || c === ramp.tokens[i]) && !ramp.tokens.includes(ramp.accent), JSON.stringify(ramp))
     step('hovering a square magnifies it into a 48 px tile with the hanzi (700) and keyword and pinyin; no other square moves; it goes on leave',
       mag && mag.w === 48 && mag.h === 48 && mag.hanzi && mag.font === '700' && mag.label && moved === 0 && gone,
       `${JSON.stringify(mag)}; moved ${moved} of ${before.length}; gone ${gone}`)
@@ -1595,7 +1968,7 @@ async function round9(browser) {
 
     // the peek panel: the level chip, Edit and Close 32 px; the buttons' bottom on the stroke box's bottom
     await go(page, '#/library/characters?group=none')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('j')
     await page.keyboard.press('Enter')
     await page.waitForSelector('aside.peek .peek-actions')
@@ -1629,7 +2002,7 @@ async function round9(browser) {
     await page.keyboard.press('Escape')
     // the word panel: the same header, and a 160 px box like the stroke box with the hanzi centred
     await go(page, '#/library/words?group=none')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('j')
     await page.keyboard.press('Enter')
     await page.waitForSelector('aside.peek .peek-word-box')
@@ -1649,44 +2022,57 @@ async function round9(browser) {
       `${JSON.stringify(hw)} ${JSON.stringify(wb)}`)
     await page.keyboard.press('Escape')
 
-    // the Audio card of 好 (two readings and the recording): rows of 44 px, the buttons under the list
+    // the Audio card of 好 (two readings and the recording): the readings and the recording rows of one grid
     const good = (await get('/api/content/characters')).find((c) => c.hanzi === '好')
     await go(page, `#/characters/${good.id}`)
     await page.waitForSelector('.audio-card .reading')
     await pause(300)
     const au = await page.evaluate(() => {
-      const all = [...document.querySelectorAll('.audio-card .reading')]
-      const rows = all.map((r) => Math.round(r.getBoundingClientRect().height * 10) / 10)
-      const pads = [...new Set(all.map((r) => { const cs = getComputedStyle(r); return `${cs.paddingTop} ${cs.paddingLeft} ${cs.borderTopLeftRadius}` }))]
-      const list = [...document.querySelectorAll('.readings .reading')]
-      const gaps = list.slice(1).map((r, i) => Math.round(r.getBoundingClientRect().top - list[i].getBoundingClientRect().bottom))
-      const chosen = document.querySelector('.reading.chosen')
-      const probe = document.createElement('span'); probe.style.background = 'var(--surface-2)'; document.body.append(probe)
-      const s2 = getComputedStyle(probe).backgroundColor; probe.remove()
-      const plays = all.filter((r) => r.querySelector('.play')).map((r) => Math.round(r.querySelector('.play').getBoundingClientRect().left - r.getBoundingClientRect().left))
-      const boxes = [...document.querySelectorAll('.readings .reading-box')].map((b) => { const x = b.getBoundingClientRect(); return [Math.round(x.width), Math.round(x.height), Math.round((x.left + x.right) / 2), Math.round((x.top + x.bottom) / 2 - b.closest('.reading').getBoundingClientRect().top)] })
-      const rec = document.querySelector('.reading.recording')
-      const last = [...document.querySelectorAll('.audio-card .reading')].at(-1).getBoundingClientRect()
-      const btn = document.querySelector('.audio-card .file-btn').getBoundingClientRect()
-      const use = [...document.querySelectorAll('.audio-card .reading-action .btn')].map((b) => Math.round(b.getBoundingClientRect().height))
-      return { rows, pads, gaps, plays: [...new Set(plays)], gap: Math.round(btn.top - last.bottom), use, boxes,
-        chosen: document.querySelector('.reading.chosen .reading-chosen')?.textContent.trim(), check: !!chosen?.querySelector('.reading-chosen svg'),
-        chosenButton: !!document.querySelector('.reading.chosen button.reading-box'),
-        rowBgs: [...new Set(all.map((r) => getComputedStyle(r).backgroundColor))],
-        chosenBox: (() => { const c = document.querySelector('.reading-chosen'); if (!c) return null; const cs = getComputedStyle(c), u = document.querySelector('.readings button.reading-box'); return { border: cs.borderTopWidth + ' ' + cs.borderTopColor, radius: [cs.borderTopLeftRadius, u && getComputedStyle(u).borderTopLeftRadius], bg: cs.backgroundColor, sr: c.querySelector('.sr-only')?.textContent } })(),
-        recordingRow: !!rec, attached: (() => { const a = document.querySelector('.reading.attached-row'); if (!a) return null
-          return { chosen: a.classList.contains('chosen'), ring: getComputedStyle(a).boxShadow, accent: (() => { const p = document.createElement('span'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })(),
-            rec: [...a.querySelectorAll('.reading-rec > span')].map((x) => [x.textContent, x.scrollWidth <= x.clientWidth + 1 || (getComputedStyle(x).textOverflow === 'ellipsis' && x.parentElement.title === x.textContent)]) } })() }
+      const R = (e) => e.getBoundingClientRect()
+      const r1 = (n) => Math.round(n * 10) / 10
+      const card = document.querySelector('.audio-card'), cs = getComputedStyle(card), cb = R(card)
+      const content = { left: cb.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft), right: cb.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) }
+      const readings = [...document.querySelectorAll('.audio-card .reading-list > .reading:not(.recording)')]
+      const rows = readings.map((r) => {
+        const box = R(r), rs = getComputedStyle(r), pad = parseFloat(rs.paddingLeft)
+        const play = R(r.querySelector('.play')), py = R(r.querySelector('.reading-pinyin')), act = R(r.querySelector('.reading-box'))
+        const g = r.querySelector('.reading-gloss'), gb = g && R(g)
+        const clamped = g ? g.scrollHeight > g.clientHeight + 1 : false
+        return {
+          line1: Math.round(Math.max(...[play, py, act].map((b) => (b.top + b.bottom) / 2)) - Math.min(...[play, py, act].map((b) => (b.top + b.bottom) / 2))),
+          under: g ? Math.round(gb.top - Math.max(play.bottom, act.bottom)) : null,
+          across: g ? [Math.round(gb.left - (box.left + pad)), Math.round(box.right - pad - gb.right)] : null,
+          lines: g ? Math.round(gb.height / parseFloat(getComputedStyle(g).lineHeight)) : 0,
+          title: g ? (clamped ? g.title === g.textContent : !g.title) : true,
+          playLeft: r1(play.left - content.left), pinyinLeft: r1(py.left), actRight: r1(act.right - content.right),
+        }
+      })
+      const boxes = [...document.querySelectorAll('.audio-card .reading-box')].map((b) => { const x = R(b); return [Math.round(x.width), Math.round(x.height), Math.round((x.left + x.right) / 2)] })
+      const accent = (() => { const p = document.createElement('span'); p.style.color = 'var(--accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c })()
+      const chosen = document.querySelector('.audio-card .reading.chosen')
+      const rec = document.querySelector('.audio-card .reading.recording')
+      const st = rec?.querySelector('.reading-state')
+      const body = [...document.querySelector('.audio-card .audio-body').children]
+      return { rows, boxes,
+        chosen: chosen?.querySelector('.reading-chosen')?.textContent.trim(), chosenButton: !!chosen?.querySelector('button.reading-box'),
+        ring: chosen ? getComputedStyle(chosen).boxShadow.includes(accent) && getComputedStyle(chosen).boxShadow.includes('inset') : false,
+        rec: rec && { text: rec.textContent, play: !!rec.querySelector('.play'), playLeft: r1(R(rec.querySelector('.play, .play-room')).left - content.left),
+          pinyinLeft: r1(R(rec.querySelector('.reading-pinyin')).left), state: st?.textContent, stateRight: r1(R(st).right - content.right),
+          muted: getComputedStyle(st).color !== getComputedStyle(rec.querySelector('.reading-text')).color },
+        lefts: body.filter((e) => !e.classList.contains('reading-list')).map((e) => r1(R(e).left - content.left)),
+        gaps: body.slice(1).map((e, i) => r1(R(e).top - R(body[i]).bottom)) }
     })
     const centres = [...new Set(au.boxes.map((b) => b[2]))], sizes = [...new Set(au.boxes.map((b) => `${b[0]}x${b[1]}`))]
-    step('the Audio card: every row 56 px, 4 px apart, one padding, one background; Use and Chosen boxes of one size, radius and centre x; Chosen a selected box (accent border, a tint, "Chosen reading" for screen readers), not a button; the recording is the chosen reading\'s: that row outlined in the accent, its gloss on one line (a long one ends in an ellipsis, whole in its title) over "Attached", no separate recording row; the file buttons 16 px under the list',
-      au.rows.length >= 2 && au.rows.every((h) => h === 56) && au.pads.length === 1 && au.gaps.every((g) => g === 4) && au.plays.length === 1 && au.rowBgs.length === 1 &&
-      au.boxes.length >= 2 && centres.length === 1 && sizes.length === 1 && sizes[0].endsWith('x32') && au.chosen?.startsWith('Chosen') && au.check && !au.chosenButton &&
-      au.chosenBox?.border.startsWith('1px') && au.chosenBox.radius[0] === au.chosenBox.radius[1] && au.chosenBox.bg !== 'rgba(0, 0, 0, 0)' && au.chosenBox.sr === 'Chosen reading' &&
-      !au.recordingRow && au.attached?.chosen && au.attached.ring.includes(au.attached.accent) && au.attached.ring.includes('inset') && au.attached.rec.length === 2 &&
-      au.attached.rec.every(([t, fits]) => t && fits) && au.attached.rec[1][0] === 'Attached' && au.gap === 16, JSON.stringify(au))
+    const near = (v) => Math.abs(v) <= 1
+    step('the Audio card: every block on the card\'s left content line, 12 px apart; the readings and the recording rows of one grid (play | pinyin | text | action), the action column ending on the right content edge; each reading two lines (the meaning under, up to 3 lines, whole in its title only when cut); Use and Chosen boxes of one size, Chosen not a button, its row outlined; the recording a row: play, "hǎo recording", its state muted in the action column, no comma',
+      au.rows.length >= 2 && au.rows.every((r) => r.line1 <= 1 && (r.under === null || (r.under >= 0 && r.under <= 8)) && (!r.across || r.across.every(near)) &&
+        r.lines <= 3 && r.title && near(r.playLeft) && near(r.actRight) && Math.abs(r.pinyinLeft - au.rows[0].pinyinLeft) <= 0.5) &&
+      au.boxes.length >= 2 && centres.length === 1 && sizes.length === 1 && sizes[0].endsWith('x32') && au.chosen?.startsWith('Chosen') && !au.chosenButton && au.ring &&
+      au.rec?.play && /recording/.test(au.rec.text) && !au.rec.text.includes(',') && near(au.rec.playLeft) && Math.abs(au.rec.pinyinLeft - au.rows[0].pinyinLeft) <= 0.5 &&
+      /^(Attached|Added when you save)$/.test(au.rec.state) && near(au.rec.stateRight) && au.rec.muted &&
+      au.lefts.every(near) && au.gaps.every((g) => Math.abs(g - 12) <= 1), JSON.stringify(au))
 
-    // every form: 6 px from a field to its helper text
+    // every form: 8 px from a field to its helper text
     const gaps = []
     const measure = async (where) => {
       const g = await page.evaluate(() => [...document.querySelectorAll('.field > .field-help')].map((h) => {
@@ -1708,9 +2094,90 @@ async function round9(browser) {
     await page.keyboard.press('ArrowDown')
     const create = page.getByRole('option', { name: /Create/ })
     if (await create.count()) { await create.first().click(); await page.waitForSelector('.modal'); await pause(200); await measure('create dialog'); await page.keyboard.press('Escape') }
-    const bad = gaps.filter((g) => Math.abs(Number(g.split(' ').at(-1)) - 4) > 0.5)
-    step('every form: 4 px between a field and its helper text (character editor, new word, place page, create dialog)',
-      gaps.length >= 4 && bad.length === 0 && gaps.some((g) => g.startsWith('create dialog')), `${gaps.length} measured; ${bad.join('; ') || 'all 4'}`)
+    const bad = gaps.filter((g) => Math.abs(Number(g.split(' ').at(-1)) - 8) > 1)
+    step('every form: 8 px between a field and its helper text, as between a field and its error (character editor, new word, place page, create dialog)',
+      gaps.length >= 4 && bad.length === 0 && gaps.some((g) => g.startsWith('create dialog')), `${gaps.length} measured; ${bad.join('; ') || 'all 8'}`)
+
+    // every checkbox: the box 12 px from its label, the label centred on the box
+    await go(page, '#/settings')
+    const checks = await page.evaluate(() => [...document.querySelectorAll('label.check')].map((l) => {
+      const b = l.querySelector('input').getBoundingClientRect(), t = l.querySelector('.check-label').getBoundingClientRect()
+      return [Math.round((t.left - b.right) * 10) / 10, Math.round(((t.top + t.bottom) / 2 - (b.top + b.bottom) / 2) * 10) / 10]
+    }))
+    step('every checkbox: the box 12 px from its label, the label centred on the box (Settings)',
+      checks.length >= 2 && checks.every(([gap, mid]) => Math.abs(gap - 12) <= 1 && Math.abs(mid) <= 1), JSON.stringify(checks))
+
+    // Settings: Save confirms in a toast, no green line under the form
+    await page.getByRole('button', { name: 'Save settings' }).click()
+    const saved = await page.waitForSelector('.toast-box', { timeout: 3000 }).then(() => page.evaluate(() => ({
+      title: document.querySelector('.toast-title')?.textContent, detail: document.querySelector('.toast-detail')?.textContent,
+      inline: [...document.querySelectorAll('main p.ok')].map((p) => p.textContent) })), () => null)
+    step('Settings: Save confirms in a toast ("Settings saved", "They apply from the next answer"); no inline line',
+      saved?.title === 'Settings saved' && saved.detail === 'They apply from the next answer' && saved.inline.length === 0, JSON.stringify(saved))
+
+    // the session summary: one stats tile, five numbers in one row (three columns narrower); the ratings as one stacked
+    // bar with a legend; the Incorrect section only when a card was rated Incorrect
+    const sessions = (await get('/api/sessions')).filter((x) => x.reviewed > 0)
+    const missed = sessions.find((x) => x.recalled < x.reviewed), clean = sessions.find((x) => x.recalled === x.reviewed)
+    const summary = async (id) => {
+      await go(page, `#/summary/${id}`)
+      await page.waitForSelector('.summary-stats')
+      await pause(200)
+      return page.evaluate(() => {
+        const stats = [...document.querySelectorAll('.summary-stats .summary-stat')].map((s) => s.getBoundingClientRect())
+        const stack = document.querySelector('.rating-stack').getBoundingClientRect()
+        const segs = [...document.querySelectorAll('.rating-stack > span')].map((s) => s.getBoundingClientRect().width)
+        return { tiles: document.querySelectorAll('dl.summary-stats').length, stats: stats.length, tops: new Set(stats.map((r) => Math.round(r.top))).size,
+          labelLines: [...document.querySelectorAll('.summary-stats dt')].map((d) => Math.round(d.getBoundingClientRect().height / parseFloat(getComputedStyle(d).lineHeight))), fill: Math.round(segs.reduce((a, b) => a + b, 0) - stack.width),
+          legend: [...document.querySelectorAll('.rating-legend li')].map((l) => l.textContent), solid: document.querySelectorAll('.rb').length,
+          incorrect: !!document.querySelector('.incorrect-block'), nice: /Nice/.test(document.body.textContent), back: !!document.querySelector('.button-row .btn.primary') }
+      })
+    }
+    const sMissed = missed ? await summary(missed.id) : null
+    await page.setViewportSize({ width: 700, height: 900 })
+    await pause(300)
+    const narrow = await page.evaluate(() => {
+      const r = [...document.querySelectorAll('.summary-stats .summary-stat')].map((s) => s.getBoundingClientRect())
+      return { rows: new Set(r.map((x) => Math.round(x.top))).size, widths: new Set(r.map((x) => Math.round(x.width))).size }
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const sClean = clean ? await summary(clean.id) : null
+    step('session summary: one stats tile, five numbers in a row, each label on one line (two rows of equal columns at 700 px); ratings as one stacked bar filling its track, a legend of four counts, no colour tiles; the Incorrect section only with a miss; Back to dashboard',
+      !!sMissed && !!sClean && sMissed.tiles === 1 && sMissed.stats === 5 && sMissed.tops === 1 && sMissed.labelLines.every((n) => n === 1) && Math.abs(sMissed.fill) <= 1 &&
+      sMissed.legend.length === 4 && sMissed.legend.every((l) => /^(Incorrect|Too hard|Good|Too easy) \d+$/.test(l)) && sMissed.solid === 0 && sMissed.incorrect &&
+      !sClean.incorrect && !sClean.nice && sMissed.back && sClean.back && narrow.rows === 2 && narrow.widths === 1,
+      JSON.stringify({ sMissed, sClean, narrow }))
+
+    // New word, a word with several dictionary entries: the reading rows of the Audio card, without play
+    await go(page, '#/library/words')
+    await page.locator(H1).click()
+    await page.keyboard.press('n')
+    await page.waitForSelector('.modal')
+    // 过来: guòlái, and guòlai whose meaning is a cross-reference ("see 過來|过来[guo4 lai2]")
+    await page.locator('.modal input.word-input, .modal .word-input input').first().fill('过来')
+    const rowsShown = await page.waitForSelector('.modal .dict-box .reading', { timeout: 5000 }).then(() => true, () => false)
+    let dictRows = null
+    if (rowsShown) {
+      const use = page.locator('.modal .dict-box button.reading-box').first()
+      if (await use.count()) await use.click()
+      await pause(150)
+      dictRows = await page.evaluate(() => {
+        const R = (e) => e.getBoundingClientRect()
+        const rows = [...document.querySelectorAll('.modal .dict-box .reading')]
+        return { n: rows.length, primary: document.querySelectorAll('.modal .dict-box .btn.primary').length,
+          chosen: rows.filter((r) => r.classList.contains('chosen')).length,
+          glossLefts: [...new Set(rows.filter((r) => r.querySelector('.reading-gloss')).map((r) => Math.round(R(r.querySelector('.reading-gloss')).left)))],
+          actRights: [...new Set(rows.map((r) => Math.round(R(r.querySelector('.reading-action')).right)))],
+          glosses: rows.map((r) => r.querySelector('.reading-gloss')?.textContent ?? null) }
+      })
+    }
+    await page.keyboard.press('Escape')
+    await pause(150)
+    if (await page.locator('.modal').count()) await page.keyboard.press('Escape') // "Discard?" → back, then close
+    step('New word: dictionary entries as reading rows (pinyin, Use or Chosen on the right, the meaning under and aligned across rows), the chosen one outlined, no filled button, a cross-reference read as "See guòlái"',
+      rowsShown && dictRows.n >= 2 && dictRows.primary === 0 && dictRows.chosen === 1 && dictRows.glossLefts.length === 1 && dictRows.actRights.length === 1 &&
+      dictRows.glosses.every((g) => g && !/[|[\]]/.test(g)) && dictRows.glosses.includes('See guòlái'),
+      JSON.stringify(dictRows))
   } finally {
     await context.close()
   }
@@ -1938,7 +2405,7 @@ async function v062(browser) {
     const panels = {}
     for (const [lib, sel] of [['characters', 'aside.peek .peek-table'], ['words', 'aside.peek .peek-table']]) {
       await go(page, `#/library/${lib}?group=none&sort=${lib === 'words' ? 'due' : 'status'}&dir=desc`)
-      await page.locator('h1').click()
+      await page.locator(H1).click()
       await page.keyboard.press('j')
       await page.keyboard.press('Enter')
       await page.waitForSelector(sel)
@@ -1983,7 +2450,7 @@ async function v062(browser) {
       const n = news[lib]
       const control = (label) => page.locator('.modal').getByLabel(new RegExp(`^${label}( optional)?$`))
       const fill = async (values) => { for (const [label, v] of Object.entries(values)) { if (label === 'Category') { await control(label).click(); await page.locator(`.select-option[data-value="${v}"]`).click() } else await control(label).fill(v) } }
-      await page.locator('h1').click()
+      await page.locator(H1).click()
       await page.keyboard.press('n')
       await page.waitForSelector('.modal')
       const focused = () => control(want.first).evaluate((e) => document.activeElement === e)
@@ -1992,7 +2459,29 @@ async function v062(browser) {
       n.inlineRow = await page.locator('.glist form, .glist input').count()
       // nothing typed: Create says what is missing, under the fields
       await page.keyboard.press('Control+Enter')
+      // each invalid field shakes once (±4 px, 300 ms) and the first takes the focus
+      n.shake = await page.evaluate(() => new Promise((done) => {
+        const first = document.querySelector('.modal [aria-invalid="true"]')?.closest('.field')
+        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+        let most = 0
+        const t0 = performance.now()
+        const loop = () => {
+          const m = first ? new DOMMatrix(getComputedStyle(first).transform) : null
+          most = Math.max(most, Math.abs(m?.m41 ?? 0))
+          if (performance.now() - t0 < 450) requestAnimationFrame(loop)
+          else done({ reduce, most: Math.round(most * 10) / 10, rest: m ? Math.abs(m.m41) : -1,
+            focus: document.activeElement === document.querySelector('.modal [aria-invalid="true"]') })
+        }
+        requestAnimationFrame(loop)
+      }))
       n.errors = await page.locator('.modal .field-error').allTextContents()
+      // 8 px from a field to its error; under a row of a narrow field and the next, from the taller of the two
+      n.errGaps = await page.evaluate(() => [...document.querySelectorAll('.modal .field-error')].map((e) => {
+        const row = e.classList.contains('field-row-error')
+        const above = row ? [e.previousElementSibling, e.previousElementSibling.previousElementSibling] : [e.previousElementSibling]
+        const bottom = Math.max(...above.map((x) => x.getBoundingClientRect().bottom))
+        return [row ? 'row' : 'field', Math.round((e.getBoundingClientRect().top - bottom) * 10) / 10]
+      }))
       await fill(want.items[0])
       await page.keyboard.press('Control+Shift+Enter')
       // its own toast: the previous page's may still be up
@@ -2015,9 +2504,11 @@ async function v062(browser) {
       if (lib === 'places') n.spots = added.map((x) => x.spots.map((sp) => sp.name))
       if (lib === 'objects') await page.waitForFunction(() => [...document.querySelectorAll('.glist-row')].filter((r) => /Fly|Fish/.test(r.textContent) && r.querySelector('.media-on')).length === 2, null, { timeout: 30000 })
       for (const x of added) await call('DELETE', `/api/content/${lib}/${x.id}`)
-      n.ok = /^New (word|guest|place|object)$/.test(n.title) && n.focus && n.inlineRow === 0 && n.errors.length > 0 && n.errors.every((e) => e.endsWith(' is required')) &&
+      n.ok = /^New (word|guest|place|object)$/.test(n.title) && n.focus && n.inlineRow === 0 && n.errors.length > 0 && n.errors.every((e) => / (is|are) required$/.test(e)) &&
+        n.errGaps.every(([, g]) => Math.abs(g - 8) <= 1) && (lib !== 'guests' || n.errGaps.some(([k]) => k === 'row')) &&
+        n.shake.focus && (n.shake.reduce ? n.shake.most === 0 : n.shake.most >= 2 && n.shake.most <= 4.5) && n.shake.rest < 0.5 &&
         n.toast === `${want.items[0][want.first]} added` && n.again && Object.entries(n.after).every(([k, v]) => v === (want.sticky.includes(k) ? want.items[0][k] : '')) &&
-        n.row.text.includes(want.items[1][want.first]) && n.row.inView && n.row.anim === 'row-new 1.5s' && n.added === 2 &&
+        n.row.text.includes(want.items[1][want.first]) && n.row.inView && n.row.anim === 'row-new 0.3s' && n.added === 2 &&
         (lib !== 'places' || JSON.stringify(n.spots.map((x) => [x[0], x[4]]).sort()) === JSON.stringify([['Door', 'Attic'], ['Gate', 'Roof']]))
     }
     // 12 and 13. the dialogs' layout, the themed select and the keyboard
@@ -2039,7 +2530,7 @@ async function v062(browser) {
     for (const lib of ['guests', 'places', 'objects']) {
       await go(page, `#/library/${lib}`)
       await page.waitForSelector('.glist-row')
-      await page.locator('h1').click()
+      await page.locator(H1).click()
       await page.keyboard.press('n')
       await page.waitForSelector('.modal')
       await pause(250)
@@ -2075,7 +2566,7 @@ async function v062(browser) {
     // New guest by keyboard only; the focus ring on every footer button; Esc closes the list first
     await go(page, '#/library/guests')
     await page.waitForSelector('.glist-row')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('n')
     await page.waitForSelector('.modal')
     const at = () => page.evaluate(() => {
@@ -2088,10 +2579,15 @@ async function v062(browser) {
     await page.keyboard.press('Enter')
     await page.waitForSelector('.select-pop')
     await pause(200)
+    // measured once the opening has settled (two frames with the same box; a busy machine runs late)
+    await page.waitForFunction(() => new Promise((ok) => {
+      const box = () => JSON.stringify(document.querySelector('.select-pop')?.getBoundingClientRect())
+      const a = box(); requestAnimationFrame(() => requestAnimationFrame(() => ok(a === box())))
+    }), null, { timeout: 3000 }).catch(() => {})
     await shot('category-open')
     kb.pop = await page.evaluate(() => {
       const p = document.querySelector('.select-pop'), btn = document.querySelector('.field-category .select-btn'), b = btn.getBoundingClientRect(), r = p.getBoundingClientRect()
-      return { width: p.offsetWidth - btn.offsetWidth, under: Math.round(r.top - b.bottom), anim: getComputedStyle(p).transitionDuration, options: [...p.querySelectorAll('[role=option]')].map((x) => x.textContent) }
+      return { width: p.offsetWidth - btn.offsetWidth, under: Math.round(r.top - b.bottom), anim: p.classList.contains('pop-anim'), options: [...p.querySelectorAll('[role=option]')].map((x) => x.textContent) }
     })
     await page.keyboard.press('Escape')
     await page.waitForSelector('.select-pop', { state: 'detached' })
@@ -2105,14 +2601,14 @@ async function v062(browser) {
     kb.row = await page.locator('.glist-row.is-new').textContent()
     for (const x of (await get('/api/content/guests')).filter((g) => g.initial === 'kb-')) await call('DELETE', `/api/content/guests/${x.id}`)
     step('New guest by keyboard alone (v0.6.2): the themed category list opens with Enter under its field, Esc closes only the list, arrows and Enter pick; Tab goes through Level, Notes, Cancel, Create and add another, Create, each with the 2 px ring; the key caps; Enter on Create creates it',
-      kb.category === 'Category' && kb.pop.width === 0 && kb.pop.under === 4 && kb.pop.anim.startsWith('0.14s') && kb.pop.options.join() === 'Male,Female,Fictional,Custom' && kb.stillOpen && kb.chosen === 'Female' &&
+      kb.category === 'Category' && kb.pop.width === 0 && Math.abs(kb.pop.under - 4) <= 1 && kb.pop.anim === true && kb.pop.options.join() === 'Male,Female,Fictional,Custom' && kb.stillOpen && kb.chosen === 'Female' &&
       kb.order.join() === 'Level optional,Notes optional,Cancel,Create and add another,Create' && kb.rings.every((r) => r === 'solid 2px') &&
       kb.caps.join() === 'Ctrl+Shift+Enter,Ctrl+Enter' && kb.row.includes('kb-') && kb.row.includes('Female'), JSON.stringify(kb))
 
     // the strokes while a new object is typed
     await go(page, '#/library/objects')
     await page.waitForSelector('.glist-row')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('n')
     await page.waitForSelector('.modal')
     const none = await page.locator('.dialog-visual-none').textContent()
@@ -2145,12 +2641,12 @@ async function v062(browser) {
     // N on Characters opens the full page
     await go(page, '#/library/characters')
     await page.waitForSelector('.glist-row')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     await page.keyboard.press('n')
     await page.waitForFunction(() => location.hash.startsWith('#/characters/new'))
     step('New … (v0.6.2): at the right end of the toolbar on every Library page, its centre on the search field\'s, 32 px, the N key cap inside it, no tooltip, no add row in any list',
       Object.values(news).every((n) => n.dy === 0 && n.h === 32 && n.right <= 1 && !n.inHead && n.inputs === 0 && n.kbd === 'N' && n.tip === 0), JSON.stringify(news))
-    step('the create dialog (words, guests, places with their spots, objects): N opens it with the focus in the first field; missing fields are named under them; Ctrl+Shift+Enter creates and leaves it empty (Level, and a guest\'s Category, kept); Ctrl+Enter creates, closes and highlights the new row in view; Esc asks only after a change; N on Characters opens its page',
+    step('the create dialog (words, guests, places with their spots, objects): N opens it with the focus in the first field; missing fields are named 8 px under them (a narrow pair\'s under the taller one), each shakes once and the first takes the focus; Ctrl+Shift+Enter creates and leaves it empty (Level, and a guest\'s Category, kept); Ctrl+Enter creates, closes and highlights the new row in view; Esc asks only after a change; N on Characters opens its page',
       ['words', 'guests', 'places', 'objects'].every((k) => news[k].ok) && asks === 'Discard this new guest?', JSON.stringify(news))
     // 10. no usage count on the review cards of guests, places and objects
     const usage = {}
@@ -2328,8 +2824,8 @@ async function linkedObjects(browser) {
   await go(page, '/#/library/objects?q=由')
   const row = await page.evaluate(() => [...document.querySelectorAll('.glist-row .cell-main')].map((c) => c.textContent))
   await shot('list')
-  step('a character with "Also use as an object" (its box 8 px from the text): the name starts empty with the keyword as its placeholder; the object is in Objects, with its name alone, and has a new card of its own',
-    checkGap === 8 && prefilled.join() === ',cause' && you?.meaning === 'Reason' && you.card_state === 'new' && you.level_effective === 1 && row.join() === 'Reason',
+  step('a character with "Also use as an object" (its box 12 px from the text): the name starts empty with the keyword as its placeholder; the object is in Objects, with its name alone, and has a new card of its own',
+    checkGap === 12 && prefilled.join() === ',cause' && you?.meaning === 'Reason' && you.card_state === 'new' && you.level_effective === 1 && row.join() === 'Reason',
     JSON.stringify({ checkGap, prefilled, you: you && [you.meaning, you.card_state, you.level_effective], row }))
 
   // 2. New object with a character's glyph offers no link; the character form links it, and the object keeps its name
@@ -2379,10 +2875,14 @@ async function linkedObjects(browser) {
   await go(page, '/#/library/characters?q=由')
   await page.keyboard.press('j')
   await page.locator('.cell-hanzi').first().click()
-  await page.waitForSelector('.memory-grid a')
-  const peekRow = await page.evaluate(() => { const a = document.querySelector('.memory-grid a'); return [a.closest('dd').previousElementSibling.textContent, a.textContent] })
+  await page.waitForSelector('.memory-grid')
+  await pause(300)
+  // the panel's Memory section does not name the link (the character form and the object's dialog do)
+  const peekRow = await page.evaluate(() => ({ also: [...document.querySelectorAll('.memory-grid dt')].some((d) => /^Also /.test(d.textContent)), links: document.querySelectorAll('.memory-grid a').length }))
   await shot('peek')
-  await page.locator('.memory-grid a').click()
+  await page.keyboard.press('Escape')
+  await go(page, '/#/library/objects?linked=yes&q=由')
+  await page.locator('.glist-row').first().click()
   await page.waitForSelector('.item-dialog')
   await page.waitForTimeout(700)
   const dialog = await page.evaluate(() => ({ readOnly: document.querySelector('.item-dialog input.glyph').readOnly, line: document.querySelector('.dialog-link')?.innerText,
@@ -2396,8 +2896,8 @@ async function linkedObjects(browser) {
   await page.keyboard.press('Control+s')
   await page.waitForTimeout(1200)
   const free = (await objects()).find((o) => o.glyph === '由')
-  step('the link shows in the filter, as "Also an object" in the peek panel and as "Also a character" in the dialog (no Unlink there); unticking on the character unlinks on Save and keeps the card',
-    filtered === 3 && peekRow[0] === 'Also an object' && peekRow[1] === 'Reason' && dialog.readOnly && dialog.href === `#/characters/${you.character.id}`
+  step('the link shows in the filter and as "Also a character" in the dialog (no Unlink there), not in the peek panel; unticking on the character unlinks on Save and keeps the card',
+    filtered === 3 && !peekRow.also && peekRow.links === 0 && dialog.readOnly && dialog.href === `#/characters/${you.character.id}`
     && /^Also a character: 由/.test(dialog.line) && dialog.buttons === 0 && /unlinked on Save/.test(note) && free.character === null && free.card_id === you.card_id,
     JSON.stringify({ filtered, peekRow, dialog, note, freed: free.character === null }))
 
@@ -2435,12 +2935,12 @@ async function formPages(browser) {
   const field = (label) => page.locator('.field', { has: page.locator('.field-label', { hasText: new RegExp(`^${label}`) }) })
   const esc = async () => { await page.keyboard.press('Escape'); await pause(500) }
   const asks = () => page.locator('.modal:not(.is-leaving)', { hasText: 'Discard changes?' }).count()
-  const scrolled = () => page.evaluate(() => Math.round(scrollY))
+  const scrolled = () => page.evaluate(() => Math.round(window.__pageY()))
 
   // 1. untouched: straight back to the list, its filters and scroll position
   await go(page, list)
   await page.waitForSelector('.glist-row')
-  await page.evaluate(() => window.scrollTo(0, 180))
+  await page.evaluate(() => window.__pageTo(180))
   await pause(100)
   const was = await scrolled()
   const open = async (to) => { await page.evaluate((h) => { location.hash = h }, to); await page.waitForSelector('.edit-head, .page-band'); await pause(500) }
@@ -2491,7 +2991,7 @@ async function formPages(browser) {
   await page.locator('.glist-row').nth(3).click()
   await page.waitForSelector('aside.peek')
   await pause(300)
-  const panel = () => page.evaluate(() => ({ name: document.querySelector('aside.peek')?.getAttribute('aria-label'), row: document.activeElement?.dataset?.key, y: Math.round(scrollY) }))
+  const panel = () => page.evaluate(() => ({ name: document.querySelector('aside.peek')?.getAttribute('aria-label'), row: document.activeElement?.dataset?.key, y: Math.round(window.__pageY()) }))
   const before = await panel()
   await page.keyboard.press('e')
   await page.waitForSelector('.edit-head')
@@ -2553,8 +3053,11 @@ async function formPages(browser) {
 /** Every animation frame (requestAnimationFrame) for `ms`, with `probe` evaluated in the page. */
 const framesOf = (page, probe, ms) => page.evaluate(([src, ms]) => new Promise((done) => {
   const f = new Function(`return (${src})()`)
-  const xs = [], t0 = performance.now()
-  const tick = () => { xs.push({ t: performance.now() - t0, ...f() }); if (performance.now() - t0 < ms) requestAnimationFrame(tick); else done(xs) }
+  // each sample at its frame's time (requestAnimationFrame's own), the time animations are drawn for, not when the
+  // probe happens to run: under load the two drift apart
+  const xs = []
+  let t0 = null
+  const tick = (ts) => { t0 ??= ts; xs.push({ t: ts - t0, ...f() }); if (ts - t0 < ms) requestAnimationFrame(tick); else done(xs) }
   requestAnimationFrame(tick)
 }), [probe.toString(), ms])
 /** The biggest change of `key` from one frame to the next, and how often it turned round. */
@@ -2562,8 +3065,9 @@ const motion = (xs, key) => {
   const d = xs.slice(1).map((x, i) => x[key] - xs[i][key])
   const moving = d.filter((v) => Math.abs(v) > 0.5)
   const turns = moving.slice(1).filter((v, i) => Math.sign(v) !== Math.sign(moving[i])).length
-  // per millisecond too: a late frame is not a jump
-  const rate = Math.max(0, ...d.map((v, i) => Math.abs(v) / Math.max(1, xs[i + 1].t - xs[i].t)))
+  // per millisecond too: a late frame is not a jump; two frames delivered back to back (under load) count as half a
+  // frame apart at least, so an early one is not a jump either
+  const rate = Math.max(0, ...d.map((v, i) => Math.abs(v) / Math.max(8, xs[i + 1].t - xs[i].t)))
   return { biggest: Math.round(Math.max(0, ...d.map(Math.abs))), rate: Math.round(rate * 100) / 100, turns, from: Math.round(xs[0][key]), to: Math.round(xs.at(-1)[key]),
     span: Math.round(Math.max(...xs.map((x) => x[key])) - Math.min(...xs.map((x) => x[key]))) }
 }
@@ -2582,7 +3086,7 @@ async function uxRound(browser) {
   {
     const { context, page } = await newPage(browser, { width: 1440, height: 900 })
     await go(page, '#/levels')
-    await page.locator('h1').click()
+    await page.locator(H1).click()
     const twice = (fn) => page.evaluate((src) => { const f = new Function(src); f(); setTimeout(f, 60) }, fn)
     const sideProbe = () => ({ side: document.querySelector('.sidebar').getBoundingClientRect().width, left: document.querySelector('main').getBoundingClientRect().left,
       folded: document.querySelector('.app').classList.contains('side-collapsed') ? 1 : 0, label: Number(getComputedStyle(document.querySelector('.sidebar .nav-text')).opacity) * 100 })
@@ -2636,7 +3140,7 @@ async function uxRound(browser) {
       JSON.stringify({ first, at }))
 
     await go(page, '#/')
-    await page.locator('h1').first().click()
+    await page.locator(H1).first().click()
     await page.keyboard.press('?')
     const sheet = page.locator('[role=dialog][aria-label="Keyboard shortcuts"]')
     await sheet.waitFor({ timeout: 3000 }).catch(() => {})
@@ -2702,17 +3206,18 @@ async function uxRound(browser) {
     const widths = {}
     for (const list of ['characters', 'words', 'guests', 'places', 'objects']) {
       await go(page, `#/library/${list}`)
-      widths[list] = await page.evaluate(() => ({ w: innerWidth, cols: document.querySelectorAll('.glist-colhead [role=columnheader]').length }))
+      widths[list] = await page.evaluate(() => ({ w: innerWidth, sw: document.documentElement.scrollWidth, phone: !!document.querySelector('.glist.phone'), head: document.querySelectorAll('.glist-colhead').length }))
     }
     await go(page, '#/')
-    step('390 px: every Library list fits the screen (the page stays 390 px wide), with the item and its Status',
-      Object.values(widths).every((x) => x.w === 390 && x.cols <= 3), JSON.stringify(widths))
+    step('390 px: every Library list fits the screen (the page stays 390 px wide), two-line rows with no column header',
+      Object.values(widths).every((x) => x.w === 390 && x.sw === 390 && x.phone && x.head === 0), JSON.stringify(widths))
     step('390 px with a 34 px home indicator: the bottom bar is 64 px plus the inset, its tabs above the inset',
       inset === true && bar.h === 64 + 34 && bar.bottom === bar.vh && bar.tabsAbove >= 34, JSON.stringify({ inset, bar }))
 
     const grab = (sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } })
     const swipe = {}
-    await page.locator('.bottom-bar').getByRole('button', { name: 'Library' }).click()
+    const more = () => page.locator('.bottom-bar').getByRole('button', { name: /^More/ }).click()
+    await more()
     await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}1` })
     await pause(300)
     let p = await grab('.sheet-head h2')
@@ -2727,33 +3232,409 @@ async function uxRound(browser) {
     p = await grab('.sheet-handle')
     await touchDrag(page, cdp, p.x, p.y, sh * 0.45, 12, 40)
     await pause(500)
-    swipe.libraryGone = await page.locator('.sheet').count() === 0
-    await page.locator('.bottom-bar').getByRole('button', { name: /^More/ }).click()
-    await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}2` })
+    swipe.moreGone = await page.locator('.sheet').count() === 0
+    await go(page, '#/library/words')
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.waitForSelector('.sheet.tool-sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}2` })
     await pause(300)
     p = await grab('.sheet-head h2')
     await touchDrag(page, cdp, p.x, p.y, 50, 2, 10)
     await pause(500)
-    swipe.moreFlicked = await page.locator('.sheet').count() === 0
+    swipe.filterFlicked = await page.locator('.sheet').count() === 0
     // the sheets open with a click: Chrome may take a tap soon after a flick as stopping the fling (no click)
-    await page.locator('.bottom-bar').getByRole('button', { name: 'Library' }).click()
+    await more()
     await page.waitForSelector('.sheet', { timeout: 3000 }).catch(() => { swipe.notOpened = `${swipe.notOpened ?? ''}3` })
     await page.keyboard.press('Escape')
     await pause(400)
     swipe.escStill = await page.locator('.sheet').count() === 0
-    await go(page, '#/')
-    await page.locator('.mosaic .mq').first().tap()
-    await page.waitForSelector('aside.peek', { timeout: 3000 }).catch(() => { swipe.peekNotOpened = true })
-    await pause(400)
-    const peek = await page.locator('aside.peek').evaluate((e) => { const r = e.getBoundingClientRect(); return { w: Math.round(r.width), top: Math.round(r.top), bottom: Math.round(r.bottom) } })
-    const barTop = await page.locator('.bottom-bar').evaluate((e) => Math.round(e.getBoundingClientRect().top))
-    p = await grab('aside.peek .sheet-handle')
-    await touchDrag(page, cdp, p.x, p.y, (peek.bottom - peek.top) * 0.4, 12, 40)
+    step('390 px: the More and Filter sheets close with a swipe down (drag or flick); a short drag springs back; a drag in the body leaves the sheet; Esc still closes',
+      Object.values(swipe).every((v) => v === true), JSON.stringify(swipe))
+
+    // the panel: a screen of its own, from the right, with a back arrow; the browser's Back closes it too, and the
+    // address stays
+    const panel = {}
+    await go(page, '#/library/characters')
+    await page.waitForSelector('.glist-row')
+    const len0 = await page.evaluate(() => history.length)
+    await page.locator('.glist-row').first().tap()
+    await page.waitForSelector('aside.peek', { timeout: 3000 }).catch(() => { panel.notOpened = true })
     await pause(500)
-    swipe.peekGone = !swipe.peekNotOpened && await page.locator('aside.peek').count() === 0
-    swipe.peekSheet = peek.w === 390 && peek.bottom === barTop && peek.top >= 47
-    step('390 px: Library, More and the peek panel close with a swipe down (drag or flick); a short drag springs back; a drag in the body leaves the sheet; Esc still closes',
-      Object.values(swipe).every((v) => v === true), JSON.stringify({ ...swipe, peek, barTop }))
+    panel.box = await page.locator('aside.peek').evaluate((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.bottom)] })
+    panel.bar = await page.evaluate(() => [...document.querySelectorAll('aside.peek .peek-bar > *')].map((e) => e.getAttribute('aria-label') ?? e.className.split(' ').pop()))
+    panel.stroke = await page.locator('aside.peek .peek-visual').evaluate((e) => Math.round(e.getBoundingClientRect().width))
+    await page.locator('aside.peek .peek-back').tap()
+    await pause(600)
+    panel.arrowClosed = await page.locator('aside.peek').count() === 0
+    await page.locator('.glist-row').nth(1).tap()
+    await page.waitForSelector('aside.peek', { timeout: 3000 })
+    await pause(400)
+    await page.goBack()
+    await pause(600)
+    panel.backClosed = await page.locator('aside.peek').count() === 0
+    panel.hash = await page.evaluate(() => location.hash)
+    panel.lenGrew = (await page.evaluate(() => history.length)) - len0
+    step('390 px: a row opens its panel over the whole screen (back arrow left, Edit right, the stroke box 240 px); the arrow and the browser\'s Back close it, the address stays',
+      !panel.notOpened && panel.box.join() === '0,0,390,844' && panel.bar[0] === 'Back' && panel.bar.at(-1) === 'peek-edit' && panel.stroke === 240
+        && panel.arrowClosed && panel.backClosed && panel.hash === '#/library/characters', JSON.stringify(panel))
+    await context.close()
+  }
+}
+
+// phones at 360, 390 and 430 px: nothing wider than the screen; Library's tab strip, toolbar and group headers stick
+// one under another; New a 44 px plus beside the title; an edit dialog fills the screen, Cancel and Save sharing the
+// last row; the Dashboard's tiles 24 px apart, Today's button across the tile, 28 px mosaic cells; a review's ratings
+// 2 by 2 with no key caps; no hover, and a long press shows the magnifier (the tap after it opens nothing)
+async function mobileRound(browser) {
+  for (const width of [360, 390, 430]) {
+    const height = 800
+    const { context, page } = await newPage(browser, { width, height }, { hasTouch: true, isMobile: true })
+    const cdp = await context.newCDPSession(page)
+    const over = {}
+    const r = {}
+    await go(page, '#/library/characters')
+    await page.waitForSelector('.glist-row')
+    over.characters = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    r.newBtn = await page.locator('.lib-head-actions .toolbar-new').evaluate((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)] })
+    r.noHover = await page.evaluate(() => !matchMedia('(hover: hover)').matches)
+    // the first group's header scrolled to 60 px above where the toolbar ends: it stays just under the toolbar (in a
+    // virtual list its stand-in, .glist-sticky, does)
+    await page.evaluate(() => {
+      const covered = document.querySelector('.lib-tabs').offsetHeight + document.querySelector('.list-toolbar').offsetHeight
+      window.scrollTo(0, document.querySelector('.glist-head').getBoundingClientRect().top + window.scrollY - covered + 60)
+    })
+    await pause(400)
+    r.sticky = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s)?.getBoundingClientRect()
+      const tabs = box('.lib-tabs'), bar = box('.list-toolbar'), head = box('.glist-sticky') ?? box('.glist-head')
+      return { tabs: Math.round(tabs.top), bar: Math.round(bar.top - tabs.bottom), head: head ? Math.round(head.top - bar.bottom) : null }
+    })
+    await go(page, '#/library/guests')
+    await page.waitForSelector('.glist-row')
+    await page.locator('.glist-row').first().tap()
+    await page.waitForSelector('.modal')
+    await pause(400)
+    r.dialog = await page.evaluate(() => {
+      const m = document.querySelector('.modal').getBoundingClientRect()
+      const btn = (t) => [...document.querySelectorAll('.modal-foot .btn')].find((b) => b.textContent.trim() === t)?.getBoundingClientRect()
+      const c = btn('Cancel'), sv = btn('Save')
+      return { box: [m.left, m.top, m.width, m.height].map(Math.round).join(), pair: c && sv ? Math.round(c.top) === Math.round(sv.top) : false, foot: Math.round(document.querySelector('.modal-foot').getBoundingClientRect().bottom) }
+    })
+    await page.keyboard.press('Escape')
+    await pause(400)
+    await go(page, '#/')
+    await page.waitForSelector('.tile-head', { timeout: 60000 })
+    await pause(800)
+    over.dashboard = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    r.dash = await page.evaluate(() => ({
+      gaps: [...new Set([...document.querySelectorAll('.dash-row')].flatMap((row) => { const k = [...row.children].map((c) => c.getBoundingClientRect()); return k.slice(1).map((b, i) => Math.round(b.top - k[i].bottom)) }))],
+      button: Math.round(document.querySelector('.today-body').getBoundingClientRect().width - document.querySelector('.review-all').getBoundingClientRect().width),
+      label: document.querySelector('.review-all-label:not(.is-off)')?.textContent,
+      cell: Math.round(document.querySelector('.mq')?.getBoundingClientRect().width ?? 0),
+    }))
+    if (width === 390) {
+      // a long press on a mosaic cell: the magnifier while the finger stays, nothing opened when it lifts
+      const cell = await page.locator('.mosaic .mq').first().evaluate((e) => { e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } })
+      await pause(300)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [cell] })
+      await pause(750)
+      r.magHeld = await page.locator('.mq-mag:not(.leaving)').count()
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await pause(600)
+      r.afterLong = { mag: await page.locator('.mq-mag:not(.leaving)').count(), panel: await page.locator('aside.peek').count() }
+    }
+    await go(page, '#/review?kinds=scene_read&mode=new')
+    await page.waitForSelector('input[aria-label="Keyword"]', { timeout: 10000 }).catch(() => {})
+    await page.keyboard.type('x')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.rating-buttons', { timeout: 5000 }).catch(() => {})
+    await pause(400)
+    over.review = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    r.review = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('.rating-buttons > *')].map((x) => x.getBoundingClientRect())
+      const caps = [...document.querySelectorAll('.app-review kbd, .rating-panel kbd')].filter((k) => k.getClientRects().length > 0 && getComputedStyle(k).display !== 'none').length
+      return { n: b.length, grid: b.length === 4 && Math.round(b[0].top) === Math.round(b[1].top) && b[2].top > b[0].bottom && Math.round(b[2].left) === Math.round(b[0].left), minH: Math.round(Math.min(...b.map((x) => x.height))), caps }
+    })
+    for (const where of ['#/levels', '#/settings', '#/library/words', '#/import']) {
+      await go(page, where)
+      await pause(500)
+      over[where] = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    }
+    step(`${width} px: nothing is wider than the screen (Dashboard, Levels, Settings, lists, Import and backup, a review)`, Object.values(over).every((v) => v === 0), JSON.stringify(over))
+    step(`${width} px: Library's tab strip, toolbar and group headers stick one under another; New a 44 px plus; no hover`,
+      r.sticky.tabs === 0 && Math.abs(r.sticky.bar) <= 1 && r.sticky.head != null && Math.abs(r.sticky.head) <= 1 && r.newBtn.join() === '44,44' && r.noHover, JSON.stringify(r.sticky) + JSON.stringify({ newBtn: r.newBtn, noHover: r.noHover }))
+    step(`${width} px: an edit dialog fills the screen, Cancel and Save share the last row at its bottom`,
+      r.dialog.box === `0,0,${width},${height}` && r.dialog.pair && r.dialog.foot === height, JSON.stringify(r.dialog))
+    step(`${width} px: Dashboard tiles 24 px apart, Today's button across the tile ("Review all due"), 28 px mosaic cells`,
+      r.dash.gaps.every((g) => g === 24) && r.dash.button === 0 && r.dash.label === 'Review all due' && r.dash.cell === 28, JSON.stringify(r.dash))
+    step(`${width} px: a review's ratings 2 by 2, 44 px or taller, with no key caps`, r.review.grid && r.review.minH >= 44 && r.review.caps === 0, JSON.stringify(r.review))
+    if (width === 390) step('390 px: a long press on a mosaic cell shows the magnifier while held; lifting the finger opens nothing',
+      r.magHeld === 1 && r.afterLong.mag === 0 && r.afterLong.panel === 0, JSON.stringify({ held: r.magHeld, ...r.afterLong }))
+    await context.close()
+  }
+}
+
+// ------------------------------------------------------------------ the batch of 23 December: tiles, panels, phones
+async function sideDrag(cdp, x, y, dx, n = 8, gap = 16) {
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  for (let i = 1; i <= n; i++) {
+    await pause(gap)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / n, y: y + i / 2 }] })
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+}
+/** After a CDP drag, Chromium's touch emulation drops the next tap (on a blank page with no script too): one is spent
+ *  on the page's title, where it does nothing. */
+const spendTap = async (page) => {
+  const h = await page.locator(H1).first().boundingBox()
+  if (h) await page.touchscreen.tap(h.x + 8, h.y + h.height / 2)
+  await pause(200)
+}
+/** Every element of every Dashboard tile inside the tile's box (within 1 px); inside a scroller of its own, inside
+ *  that one's. Returns what sticks out. */
+const tileOverflow = () => {
+  const out = []
+  for (const tile of document.querySelectorAll('main .dtile')) {
+    const t = tile.getBoundingClientRect()
+    for (const el of tile.querySelectorAll('*')) {
+      const b = el.getBoundingClientRect()
+      if (b.width === 0 || b.height === 0 || getComputedStyle(el).visibility === 'hidden') continue
+      let clip = el.parentElement
+      while (clip && clip !== tile && getComputedStyle(clip).overflow === 'visible') clip = clip.parentElement
+      if (clip !== tile) continue
+      if (b.left < t.left - 1 || b.right > t.right + 1 || b.top < t.top - 1 || b.bottom > t.bottom + 1) {
+        out.push(`${tile.className.split(' ').find((c) => c.startsWith('t-')) ?? 'tile'} ${el.tagName.toLowerCase()}.${String(el.className.baseVal ?? el.className).split(' ')[0]} ${Math.round(b.right - t.right)}`)
+      }
+    }
+  }
+  return out
+}
+const tileBoxes = () => [...document.querySelectorAll('main .dtile')].map((e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((v) => Math.round(v * 2) / 2).join() }).join('|')
+
+async function batchRound(browser) {
+  // 1. no element sticks out of its tile: 1440 px with the panel open, 1024 px with and without it
+  for (const width of [1440, 1024]) {
+    const { context, page } = await newPage(browser, { width, height: 900 })
+    await go(page, '#/')
+    await page.waitForSelector('.t-today .review-all')
+    await pause(600)
+    const closed = await page.evaluate(tileOverflow)
+    await page.locator('.mosaic .mq').first().click()
+    await page.waitForSelector('aside.peek .peek-content')
+    await pause(700)
+    const open = await page.evaluate(tileOverflow)
+    const btn = await page.evaluate(() => { const b = document.querySelector('.review-all').getBoundingClientRect(), t = document.querySelector('.t-today').getBoundingClientRect(); return Math.round(t.right - b.right) })
+    step(`${width} px: every element of every Dashboard tile lies inside its tile, with the side panel open and without`,
+      closed.length === 0 && open.length === 0 && btn >= 0, JSON.stringify({ closed: closed.slice(0, 4), open: open.slice(0, 4), button: btn }))
+    await context.close()
+  }
+
+  // 2. switching panels: the panel stays, its content swaps; the tiles keep their boxes on every frame, the clicked
+  //    element its place; the panel's header is there from its first visible frame
+  {
+    const { context, page } = await clockPage(browser, { width: 1440, height: 900 })
+    await go(page, '#/')
+    await page.waitForSelector('.fc-hit')
+    await pause(600)
+    const at = (sel) => page.evaluate((s) => { const e = document.querySelector(s); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 } }, sel)
+    const word = await at('.word-rows .wcell')
+    await page.mouse.move(word.x, word.y)
+    await pause(300) // the hover's prefetch (100 ms)
+    await freeze(page)
+    await page.mouse.click(word.x, word.y)
+    const firstOpen = await frames(page, 20, (sel) => {
+      const e = document.querySelector(sel), p = document.querySelector('aside.peek')
+      const pb = p?.getBoundingClientRect()
+      return { y: e.getBoundingClientRect().top, x: e.getBoundingClientRect().left, seen: !!pb && pb.left < innerWidth - 1, head: !!p?.querySelector('.peek-bar .peek-edit, .peek-bar .peek-title'), content: !!p?.querySelector('.peek-content, .peek-skeleton') }
+    }, '.word-rows .wcell')
+    await thaw(page)
+    const bar = '.fc-hit[data-fc="1"]'
+    const b = await at(bar)
+    await pause(200)
+    await page.mouse.move(b.x, b.y)
+    await pause(300)
+    await page.evaluate(`window.__tb = ${tileBoxes.toString()}`)
+    await freeze(page)
+    const barY = await page.evaluate((s) => document.querySelector(s).getBoundingClientRect().top, bar)
+    await page.mouse.click(b.x, b.y)
+    const toDay = await frames(page, 15, ([s]) => ({ tiles: window.__tb(), y: document.querySelector(s).getBoundingClientRect().top, panels: document.querySelectorAll('aside.peek').length, title: document.querySelector('aside.peek .peek-bar')?.textContent ?? '' }), [bar])
+    await thaw(page)
+    const cell = await at('.mosaic .mq')
+    await page.mouse.move(cell.x, cell.y)
+    await pause(300)
+    const before = await page.evaluate(() => window.__tb())
+    await freeze(page)
+    const cellY = await page.evaluate(() => document.querySelector('.mosaic .mq').getBoundingClientRect().top)
+    await page.mouse.click(cell.x, cell.y)
+    const toChar = await frames(page, 15, () => ({ tiles: window.__tb(), y: document.querySelector('.mosaic .mq').getBoundingClientRect().top, panels: document.querySelectorAll('aside.peek').length }))
+    await thaw(page)
+    const seenFirst = firstOpen.find((f) => f.seen)
+    const drift = (fs, y0) => Math.max(...fs.map((f) => Math.abs(f.y - y0)))
+    step('1440 px: the panel opens with its header (and a skeleton or its content) on its first visible frame; the clicked word stays within 2 px while the page narrows',
+      !!seenFirst && seenFirst.head && seenFirst.content && drift(firstOpen, firstOpen[0].y) <= 2, JSON.stringify({ first: seenFirst, drift: drift(firstOpen, firstOpen[0].y) }))
+    step('1440 px: word panel to a day of the forecast, then to a character: one panel all along, the tiles keep their boxes on every frame, the clicked bar and square stay within 2 px',
+      toDay.every((f) => f.panels === 1 && f.tiles === toDay[0].tiles) && toChar.every((f) => f.panels === 1 && f.tiles === before)
+        && drift(toDay, barY) <= 2 && drift(toChar, cellY) <= 2 && /Due/.test(toDay.at(-1).title),
+      JSON.stringify({ title: toDay.at(-1).title, day: [...new Set(toDay.map((f) => f.panels))], dayTiles: new Set(toDay.map((f) => f.tiles)).size, charTiles: toChar.filter((f) => f.tiles !== before).length, dayDrift: drift(toDay, barY), charDrift: drift(toChar, cellY) }))
+    // closing: the square stays where it is while the page widens again
+    const y0 = await page.evaluate(() => document.querySelector('.mosaic .mq').getBoundingClientRect().top)
+    await freeze(page)
+    await page.keyboard.press('Escape')
+    const closing = await frames(page, 20, () => ({ y: document.querySelector('.mosaic .mq').getBoundingClientRect().top }))
+    await thaw(page)
+    step('1440 px: closing the panel, the square that opened it stays within 2 px while the page widens', drift(closing, y0) <= 2, `drift ${drift(closing, y0)}`)
+    await context.close()
+  }
+
+  // 3. the character form's reading rows: the play button never overlaps the pinyin or the label
+  {
+    const ch = (await get('/api/content/characters')).find((c) => c.hanzi === '桌') ?? (await get('/api/content/characters')).find((c) => c.audio?.length) ?? (await get('/api/content/characters'))[0]
+    const bad = {}
+    for (const width of [360, 768, 1024, 1440]) {
+      const { context, page } = await newPage(browser, { width, height: 900 })
+      await go(page, `#/characters/${ch.id}`)
+      await page.waitForSelector('.reading-list .reading', { timeout: 10000 }).catch(() => {})
+      bad[width] = await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.reading-list > .reading')]
+        const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+        return { rows: rows.length, overlaps: rows.filter((r) => {
+          const play = r.querySelector('.play, .play-room')?.getBoundingClientRect()
+          return play && [...r.querySelectorAll('.reading-pinyin, .reading-text')].some((t) => over(play, t.getBoundingClientRect()))
+        }).length, sizes: [...new Set(rows.flatMap((r) => [...r.querySelectorAll('.reading-pinyin, .reading-text')].map((t) => getComputedStyle(t).fontSize)))] }
+      })
+      await context.close()
+    }
+    step('reading rows at 360, 768, 1024 and 1440 px: the play button never overlaps the pinyin or "recording", one font size for both',
+      Object.values(bad).every((v) => v.rows > 0 && v.overlaps === 0 && v.sizes.length === 1), JSON.stringify(bad))
+  }
+
+  // 4. a phone: search in the header, the Settings tabs and the swipes, rows, tables, the panel's Status
+  {
+    const width = 390, height = 800
+    const { context, page } = await newPage(browser, { width, height }, { hasTouch: true, isMobile: true })
+    const cdp = await context.newCDPSession(page)
+    const r = {}
+    const chevron = (sel) => page.evaluate((s) => { const e = document.querySelector(s); const b = e?.getBoundingClientRect(); return e ? { chev: !!e.querySelector('path[d="M15 5l-7 7 7 7"]'), w: Math.round(b.width), h: Math.round(b.height) } : null }, sel)
+    r.search = {}
+    for (const where of ['#/', '#/library/characters', '#/settings', '#/levels']) {
+      await go(page, where)
+      await page.waitForFunction(() => !document.querySelector('.page-frame:not([inert]) [class*="skeleton"]'), null, { timeout: 20000 }).catch(() => {})
+      await pause(500)
+      r.search[where] = await page.evaluate(() => {
+        const b = document.querySelector('.page-frame:not([inert]) .page-search')?.getBoundingClientRect()
+        const h1 = document.querySelector('.page-frame:not([inert]) h1')
+        const range = document.createRange()
+        if (h1) range.selectNodeContents(h1)
+        const h = h1 ? range.getBoundingClientRect() : null // the title's text, not its box
+        const pg = document.querySelector('.page-frame:not([inert]) .page')
+        const edge = pg ? pg.getBoundingClientRect().right - parseFloat(getComputedStyle(pg).paddingRight) : innerWidth
+        const dy = Math.round((b.top + b.bottom) / 2 - (h.top + h.bottom) / 2)
+        return b && h ? { right: Math.round(edge - b.right), size: Math.round(b.width), dy, line: Math.abs(dy) <= 12, apart: b.left >= h.right - 1 } : null
+      })
+    }
+    await go(page, '#/')
+    await page.locator('.bar-item', { hasText: 'More' }).or(page.getByRole('button', { name: /^More/ })).first().tap()
+    await pause(400)
+    r.moreRows = await page.evaluate(() => [...document.querySelectorAll('.sheet-rows .nav-text')].map((t) => t.textContent))
+    await page.keyboard.press('Escape')
+    await pause(400)
+    await page.locator('.page-search').tap()
+    await page.waitForSelector('.command input')
+    await pause(400)
+    r.sheet = await page.evaluate(() => { const b = document.querySelector('.command').getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round).join() })
+    await page.locator('.command input').pressSequentially('lapse')
+    await pause(500)
+    r.found = await page.evaluate(() => [...document.querySelectorAll('.command-option .command-main')].map((t) => t.textContent))
+    await page.locator('.command-option', { hasText: 'Lapse multiplier' }).tap()
+    await page.waitForSelector('[data-setting="param-lapse_multiplier"]', { timeout: 5000 }).catch(() => {})
+    await pause(800)
+    r.opened = await page.evaluate(() => {
+      const f = document.querySelector('[data-setting="param-lapse_multiplier"]')
+      const b = f?.getBoundingClientRect()
+      return { tab: document.querySelector('.lib-tab.active')?.textContent, inView: !!b && b.top >= 0 && b.bottom <= innerHeight, focused: !!f && f.contains(document.activeElement), sections: document.querySelectorAll('.settings-sections > .card-block, .settings-sections > section').length }
+    })
+    // the tabs: a swipe to the left goes to the next section, to the right back; from the edge, nothing
+    await go(page, '#/settings?section=appearance')
+    await pause(500)
+    const tabName = () => page.evaluate(() => document.querySelector('.lib-tab.active')?.textContent)
+    r.tabs = [await tabName()]
+    await sideDrag(cdp, 300, 400, -200)
+    await pause(600)
+    await spendTap(page)
+    r.tabs.push(await tabName())
+    await sideDrag(cdp, 100, 400, 200)
+    await pause(600)
+    await spendTap(page)
+    r.tabs.push(await tabName())
+    await sideDrag(cdp, 10, 400, 250)
+    await pause(600)
+    await spendTap(page)
+    r.tabs.push(await tabName())
+    await sideDrag(cdp, 100, 400, 200) // before the first: it gives a little and comes back
+    await pause(600)
+    await spendTap(page)
+    r.tabs.push(await tabName())
+    // the lists: a swipe to the left goes to the next list
+    await go(page, '#/library/characters')
+    await page.waitForSelector('.glist-row')
+    await pause(400)
+    await sideDrag(cdp, 300, 500, -220)
+    await page.waitForURL(/library\/words/, { timeout: 4000 }).catch(() => {})
+    await pause(600)
+    r.list = page.url().replace(/.*#/, '')
+    await spendTap(page)
+    // rows: the item column fits its content, short values whole, a chevron; nothing underlined
+    await page.waitForSelector('.glist-row')
+    r.rows = await page.evaluate(() => {
+      const row = document.querySelector('.glist-row')
+      const lead = row.firstElementChild.getBoundingClientRect().width
+      const cut = [...row.querySelectorAll('.glist-line2 > *')].filter((e) => e.scrollWidth > e.clientWidth + 1).length
+      return { lead: Math.round(lead), cut, chev: !!row.querySelector('.glist-chev svg') }
+    })
+    await go(page, '#/')
+    await page.waitForSelector('.tile-head')
+    await pause(500)
+    r.sessions = await page.evaluate(() => {
+      const a = document.querySelector('a.sessions-row')
+      return a ? { under: [a, ...a.querySelectorAll('*')].some((e) => getComputedStyle(e).textDecorationLine.includes('underline')), chev: !!a.querySelector('.glist-chev'), tab: [...a.querySelectorAll('.num')].every((e) => getComputedStyle(e).fontVariantNumeric.includes('tabular')) } : null
+    })
+    // the character panel: one block a card, its due date whole; Back a 44 px chevron
+    await go(page, '#/library/characters')
+    await page.waitForSelector('.glist-row')
+    await page.locator('.glist-row').first().tap()
+    await page.waitForSelector('aside.peek .peek-cards', { timeout: 5000 }).catch(() => {})
+    await pause(600)
+    r.panel = await page.evaluate(() => {
+      const items = [...document.querySelectorAll('.peek-cards > li')]
+      return { blocks: items.length, due: items.some((li) => /Due \d/.test(li.textContent)), cut: items.flatMap((li) => [...li.querySelectorAll('*')]).filter((e) => e.scrollWidth > e.clientWidth + 1).length }
+    })
+    r.back = await chevron('aside.peek .peek-back')
+    await page.locator('aside.peek .peek-back').tap()
+    await pause(500)
+    r.plus = await page.evaluate(() => { const b = document.querySelector('.lib-head-actions .toolbar-new'); const c = getComputedStyle(b); return { bg: c.backgroundColor, radius: c.borderRadius, fabs: [...document.querySelectorAll('.app *')].filter((e) => getComputedStyle(e).backgroundColor === getComputedStyle(document.querySelector('.bar-review') ?? document.body).backgroundColor && e.getBoundingClientRect().width > 30 && e.closest('main')).length } })
+    // stacked tables: Import and backup's tables are label and value blocks, no wider than the screen
+    await go(page, '#/import')
+    await pause(600)
+    r.tables = await page.evaluate(() => [...document.querySelectorAll('table.data-table.stack')].map((t) => ({ block: getComputedStyle(t.querySelector('tr') ?? t).display, over: Math.round(t.getBoundingClientRect().right - innerWidth) })))
+    await go(page, '#/characters/new')
+    await pause(500)
+    r.formBack = await chevron('.back-link')
+    const allSearch = Object.values(r.search).every((v) => v && Math.abs(v.right) <= 1 && v.size === 44 && v.line && v.apart)
+    step('390 px: a search button at the top right of every page header (on the content\'s right edge), 44 px, on the title\'s line; More has no Search',
+      allSearch && !r.moreRows.includes('Search'), JSON.stringify({ search: r.search, more: r.moreRows }))
+    step('390 px: the search opens over the whole screen; "lapse" finds Lapse multiplier, which opens Settings at its section, in view and focused',
+      r.sheet === `0,0,${width},${height}` && r.found.includes('Lapse multiplier') && r.opened.tab === 'Scheduler' && r.opened.inView && r.opened.focused,
+      JSON.stringify({ sheet: r.sheet, found: r.found, opened: r.opened }))
+    step('390 px: Settings, one section a tab; a swipe moves to the next and back, none from the screen edge, none before the first',
+      r.tabs.join() === 'Appearance,Vocabulary,Appearance,Appearance,Appearance' && r.opened.sections === 1, JSON.stringify(r.tabs))
+    step('390 px: a swipe on Characters goes to Words', r.list === '/library/words', r.list)
+    step('390 px: list rows: the item column 48 to 96 px, the details whole, a chevron; Recent sessions not underlined, a chevron, tabular figures',
+      r.rows.lead >= 48 && r.rows.lead <= 96 && r.rows.cut === 0 && r.rows.chev && r.sessions && !r.sessions.under && r.sessions.chev && r.sessions.tab,
+      JSON.stringify({ rows: r.rows, sessions: r.sessions }))
+    step('390 px: the character panel shows a block a card with its due date whole; Back is a 44 px chevron there and on form pages',
+      r.panel.blocks > 0 && r.panel.due && r.panel.cut === 0 && r.back?.chev && r.back.w === 44 && r.formBack?.chev && r.formBack.h >= 44,
+      JSON.stringify({ panel: r.panel, back: r.back, formBack: r.formBack }))
+    step('390 px: "+" by the title is a plain icon button (no fill); tables are stacked blocks no wider than the screen',
+      /rgba\(0, 0, 0, 0\)|transparent/.test(r.plus.bg) && r.tables.length > 0 && r.tables.every((t) => t.block === 'block' && t.over <= 0), JSON.stringify({ plus: r.plus, tables: r.tables }))
     await context.close()
   }
 }
@@ -2761,13 +3642,17 @@ async function uxRound(browser) {
 const browser = await chromium.launch()
 let files = []
 try {
-  await setup(browser)
-  const only = process.env.WALK_ONLY // filters, linked, forms, spacing or v062 (with the review answer): setup and those checks only
+  // WALK_SETUP=done: against an app this run's setup has already filled (a second run of WALK_ONLY checks)
+  if (process.env.WALK_SETUP !== 'done') await setup(browser)
+  const only = process.env.WALK_ONLY // filters, linked, forms, spacing, ux, motion or v062 (with the review answer): setup and those checks only
   if (only === 'v062') { await v062(browser); await round5(browser) }
   else if (only === 'spacing') await spacing(browser)
   else if (only === 'linked') await linkedObjects(browser)
   else if (only === 'forms') await formPages(browser)
   else if (only === 'ux') await uxRound(browser)
+  else if (only === 'motion') await motionRound(browser)
+  else if (only === 'mobile') await mobileRound(browser)
+  else if (only === 'batch') await batchRound(browser)
   else await filters(browser)
   if (!only) {
     await linkedObjects(browser)
@@ -2790,6 +3675,9 @@ try {
     await round4(browser)
     await round5(browser)
     await uxRound(browser)
+    await motionRound(browser)
+    await mobileRound(browser)
+    await batchRound(browser)
     files = await screenshots(browser)
     files.push(...(await bigDashboard(browser)))
   }
