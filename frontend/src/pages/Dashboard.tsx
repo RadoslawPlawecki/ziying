@@ -450,9 +450,9 @@ export function mosaicCell(width: number | null, longest: number): number {
   return Math.ceil(longest / perLine) > 2 ? MOSAIC_CELL_SMALL : MOSAIC_CELL
 }
 /** What the magnifier shows: the tile's text and state class (with the in-review shade), a bold title and lines. */
-interface MagItem { key: string; el: HTMLElement; tile: string; cls: string; p?: number | null; title: string; sub: string[] }
+interface MagItem { key: string; el: HTMLElement; tile: string; cls: string; title: string; sub: string[] }
 const charMag = (el: HTMLElement, c: WallChar, days?: number): MagItem => ({
-  key: `c${c.id}`, el, tile: c.hanzi, cls: `w-${wallClass(c.status)}`, p: masteryShare(c, days), title: c.keyword ?? 'No keyword',
+  key: `c${c.id}`, el, tile: c.hanzi, cls: `w-${wallClass(c.status)}`, title: c.keyword ?? 'No keyword',
   sub: [c.pinyin ?? '', masteryDays(c, days) ?? ''].filter(Boolean),
 })
 /** The magnifier goes with any scroll (the page's or a box's): it is fixed on the screen. */
@@ -465,7 +465,6 @@ function useMagnifier(): [MagItem | null, (m: MagItem | null) => void] {
   }, [])
   return [mag, setMag]
 }
-const shade = (p: number | null | undefined): CSSProperties | undefined => (p == null ? undefined : ({ '--p': p.toFixed(3) } as CSSProperties))
 
 export function Mosaic({ wall, onOpen, page = 0, onPage }: {
   wall: Dashboard['wall']; onOpen: (c: WallChar) => void; page?: number; onPage?: (page: number, focus: 'first' | 'last') => void
@@ -547,7 +546,6 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
                   n += 1
                   return (
                     <button key={c.id} type="button" lang="zh-CN" className={`mq w-${wallClass(c.status)}`} data-i={n} tabIndex={n === tabStop ? 0 : -1}
-                            style={shade(masteryShare(c, days))}
                             aria-label={`${c.hanzi} ${c.keyword ?? ''}${c.pinyin ? `, ${c.pinyin}` : ''}, level ${g.level}: ${wallStateText(c, days)}`}>
                       {c.hanzi}
                     </button>
@@ -635,7 +633,7 @@ function Magnifier({ shown, size }: { shown: MagItem | null; size: number }) {
   return createPortal(
     <div className={`mq-mag${leaving && !shown ? ' leaving' : ''}`} aria-hidden="true" data-id={cur.key}
          style={{ left: x, top: y, ['--from' as string]: String(Math.max(0.1, Math.min(size, r.height) / MAG_SIZE)) }}>
-      <span key={cur.key} className={`mq-mag-tile ${cur.cls}`} lang="zh-CN" style={{ ...shade(cur.p), ...wide }}>{cur.tile}</span>
+      <span key={cur.key} className={`mq-mag-tile ${cur.cls}`} lang="zh-CN" style={wide}>{cur.tile}</span>
       <span className="mq-mag-label"><b>{cur.title}</b>{cur.sub.map((t) => <span key={t}>{t}</span>)}</span>
     </div>,
     document.body,

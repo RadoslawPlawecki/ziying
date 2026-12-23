@@ -186,80 +186,69 @@ describe('the Delete button of the edit dialogs (danger text, a danger tint on h
   })
 })
 
-/** The Characters mosaic (index.css, .mq.w-*): one ramp in the accent from New to Mastered, each state the accent
- *  fill mixed into the surface (new: the surface itself, with an outline), the hanzi in text. */
-export const MOSAIC_FILLS: { state: string; fill: Token; alpha: number; text: Token }[] = [
-  { state: 'new', fill: 'surface', alpha: 1, text: 'text-secondary' }, { state: 'learning', fill: 'accent-fill', alpha: 0.24, text: 'text' },
-  { state: 'in review', fill: 'accent-fill', alpha: 0.48, text: 'text' }, { state: 'mastered', fill: 'accent-fill', alpha: 1, text: 'on-accent' },
-]
+/** The learning states (themes.ts STATE tokens): an ordered ramp for the status dots, Progress and its legend, the
+ *  mosaic and the word tiles. Every pair, and each against the accent and the category colours, at least
+ *  STATE_GAP apart; In review and Mastered mainly by lightness; the hanzi on each fill 4.5:1; New an outline. */
+export const STATES = ['new', 'learning', 'in-review', 'mastered'] as const
+const STATE_GAP = 17
+/** CIE L* of a colour. */
+const lightness = (hex: string) => { const y = luminance(hex); return 116 * (y > 0.008856 ? Math.cbrt(y) : 7.787 * y + 16 / 116) - 16 }
 
-/** In review, shaded by the way to mastered (index.css .mq.w-review): from a 34 % tint to the 48 % of MOSAIC_FILLS. */
-export const REVIEW_SHADE = [0.34, 0.48] as const
-/** Neighbours on the ramp: at least this far apart (ΔE00). One hue leaves less room than the earlier hues did: more
- *  accent and the hanzi lose their 4.5:1 (Sky after rain night at 49 %). */
-const RAMP_STEP = 10
+describe('the learning states', () => {
+  const each = (f: (p: Palette, where: string) => string[]) => THEMES.flatMap((t) => (['light', 'dark'] as const).flatMap((v) => f(t[v], `${t.id} ${v}`)))
 
-describe('the Characters mosaic', () => {
-  it('in review shaded by the way to mastered: the hanzi keeps 4.5:1 on every shade, every shade between learning and mastered', () => {
-    const out: string[] = []
-    for (const t of THEMES)
-      for (const v of ['light', 'dark'] as const) {
-        const p = t[v]
-        const fill = (a: number) => over(p['accent-fill'], p.surface, a)
-        const learning = deltaE00(p.surface, fill(MOSAIC_FILLS[1].alpha))
-        let last = learning
-        for (let a = REVIEW_SHADE[0]; a <= REVIEW_SHADE[1] + 1e-9; a += 0.02) {
-          const r = contrast(p.text, fill(a))
-          if (r < 4.5) out.push(`${t.id} ${v}: hanzi on in review at ${Math.round(a * 100)} % = ${r.toFixed(2)}`)
-          // further from the surface at every step: a ramp, never back towards learning
-          const d = deltaE00(p.surface, fill(a))
-          if (d <= last) out.push(`${t.id} ${v}: in review at ${Math.round(a * 100)} % is not past the shade before it`)
-          last = d
-        }
-        const span = deltaE00(fill(REVIEW_SHADE[0]), fill(REVIEW_SHADE[1]))
-        if (span < 5) out.push(`${t.id} ${v}: the shades of in review = ${span.toFixed(1)} apart`)
-        const step = deltaE00(fill(MOSAIC_FILLS[1].alpha), fill(REVIEW_SHADE[0]))
-        if (step < 4) out.push(`${t.id} ${v}: learning and the first shade of in review = ${step.toFixed(1)} apart`)
-      }
-    expect(out).toEqual([])
+  it(`every pair of states is at least ΔE00 ${STATE_GAP} apart, in every theme x variant`, () => {
+    expect(each((p, w) => STATES.flatMap((a, i) => STATES.slice(i + 1).flatMap((b) => {
+      const d = deltaE00(p[`state-${a}`], p[`state-${b}`])
+      return d < STATE_GAP ? [`${w}: ${a} and ${b} = ${d.toFixed(1)}`] : []
+    })))).toEqual([])
   })
 
-  it(`neighbouring states on the ramp are at least ΔE00 ${RAMP_STEP} apart, the others further, in every theme x variant`, () => {
-    const out: string[] = []
-    for (const t of THEMES)
-      for (const v of ['light', 'dark'] as const) {
-        const fills = MOSAIC_FILLS.map((m) => ({ state: m.state, hex: over(t[v][m.fill], t[v].surface, m.alpha) }))
-        fills.forEach((a, i) => fills.slice(i + 1).forEach((b, j) => {
-          const d = deltaE00(a.hex, b.hex)
-          const min = j === 0 ? RAMP_STEP : 15
-          if (d < min) out.push(`${t.id} ${v}: ${a.state} and ${b.state} = ${d.toFixed(1)}`)
-        }))
-      }
-    expect(out).toEqual([])
+  it(`every state is at least ΔE00 ${STATE_GAP} from the accent and from each category colour`, () => {
+    expect(each((p, w) => STATES.flatMap((s) => (['accent', 'cat-guest', 'cat-place', 'cat-object'] as Token[]).flatMap((o) => {
+      const d = deltaE00(p[`state-${s}`], p[o])
+      return d < STATE_GAP ? [`${w}: ${s} and ${o} = ${d.toFixed(1)}`] : []
+    })))).toEqual([])
   })
 
-  it('the cells, the magnified one, the legend and the Progress bar take the same colours from index.css', () => {
+  it('a ramp: In review and Mastered at least 15 L* apart; New an outline of 3:1 on the surface', () => {
+    expect(each((p, w) => {
+      const out: string[] = []
+      const dl = Math.abs(lightness(p['state-in-review']) - lightness(p['state-mastered']))
+      if (dl < 15) out.push(`${w}: in review and mastered = ${dl.toFixed(1)} L*`)
+      const c = contrast(p['state-new'], p.surface)
+      if (c < 3) out.push(`${w}: the New outline on the surface = ${c.toFixed(2)}`)
+      return out
+    })).toEqual([])
+  })
+
+  it('the hanzi keeps 4.5:1 on every state, and New on the surface', () => {
+    expect(each((p, w) => STATES.flatMap((s) => {
+      const fill = s === 'new' ? p.surface : p[`state-${s}`]
+      const r = contrast(p[`on-state-${s}`], fill)
+      return r < 4.5 ? [`${w}: hanzi on ${s} = ${r.toFixed(2)}`] : []
+    }))).toEqual([])
+  })
+
+  it('the cells, the magnified one, the word tiles, the legend and the Progress bar take their colours from the state tokens', () => {
     const css = readFileSync(join(__dirname, '../index.css'), 'utf8')
-    for (const sel of ['.mq', '.mq-mag-tile', '.wall-swatch', '.state-bar > ']) {
-      const rule = (st: string) => css.split(/\r?\n/).find((l) => l.startsWith(`${sel}.w-${st} {`)) ?? ''
-      expect(rule('learning')).toContain('color-mix(in srgb, var(--accent-fill) 24%, var(--surface))')
-      // the cells shade in review by the way to mastered: 34 % to 48 % (48 % without --p, as the legend has it)
-      expect(rule('review')).toContain(sel.startsWith('.mq') ? 'color-mix(in srgb, var(--accent-fill) calc(34% + 14% * var(--p, 1)), var(--surface))'
-        : 'color-mix(in srgb, var(--accent-fill) 48%, var(--surface))')
-      expect(rule('mastered')).toContain('var(--accent-fill)')
-      if (sel.startsWith('.mq')) expect(rule('mastered')).toContain('color: var(--on-accent)') // the pair measured below
+    const rule = (sel: string, st: string) => css.split(/\r?\n/).find((l) => l.startsWith(`${sel}.w-${st} {`)) ?? ''
+    for (const [st, token] of [['learning', 'learning'], ['review', 'in-review'], ['mastered', 'mastered']]) {
+      for (const sel of ['.mq', '.mq-mag-tile', '.wcell', '.wall-swatch', '.state-bar > ']) {
+        expect(rule(sel, st), `${sel}.w-${st}`).toContain(`var(--state-${token})`)
+        expect(rule(sel, st), `${sel}.w-${st}`).not.toContain('accent')
+      }
+      for (const sel of ['.mq', '.mq-mag-tile', '.wcell']) expect(rule(sel, st), `${sel}.w-${st}`).toContain(`color: var(--on-state-${token})`)
     }
   })
+})
 
-  it('the hanzi keeps 4.5:1 on every state colour, the full accent of mastered included, in every theme x variant', () => {
+describe('accent text on tints', () => {
+  it('the Chosen box and the level in progress keep 4.5:1, in every theme x variant', () => {
     const out: string[] = []
     for (const t of THEMES)
       for (const v of ['light', 'dark'] as const) {
         const p = t[v]
-        for (const m of MOSAIC_FILLS) {
-          const r = contrast(p[m.text], over(p[m.fill], p.surface, m.alpha))
-          if (r < 4.5) out.push(`${t.id} ${v}: hanzi on ${m.state} = ${r.toFixed(2)}`)
-        }
         // the level in progress: its number in the accent colour on the surface-2 band
         // the Audio card's "Chosen" box: the accent on an 8 % accent tint of the surface
         // (the text: the accent mixed 80 % with the text colour)

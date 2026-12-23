@@ -23,6 +23,10 @@ export const TOKENS = [
   // (Xuan's is a touch brighter than its vermilion text), and the four rating colours with the text on them
   'surface-2', 'ink-strong', 'accent-fill',
   'rate-1', 'rate-2', 'rate-3', 'rate-4', 'rate-text', 'rate-track', 'rate-bar',
+  // since v0.7: the learning states, an ordered ramp (New grey, Learning amber-ochre, In review a mid green, Mastered
+  // a stronger one), each with the colour of a hanzi on it; for the status dots, Progress, the mosaic, the words
+  'state-new', 'state-learning', 'state-in-review', 'state-mastered',
+  'on-state-new', 'on-state-learning', 'on-state-in-review', 'on-state-mastered',
 ] as const
 export type Token = (typeof TOKENS)[number]
 export type Palette = Record<Token, string>
@@ -46,11 +50,15 @@ export const RATING_PASTELS = {
   'rate-1': '#f27b6f', 'rate-2': '#f4a85c', 'rate-3': '#c6e27a', 'rate-4': '#8fd694', 'rate-text': '#1a1a1a',
   'rate-track': 'rgba(0, 0, 0, 0.2)', 'rate-bar': 'rgba(0, 0, 0, 0.55)',
 } as const
-function extend(p: Omit<Palette, V6Token>): Palette {
+/** The state tokens (since v0.7): each family's in STATES below. */
+type StateToken = `${'' | 'on-'}state-${'new' | 'learning' | 'in-review' | 'mastered'}`
+function extend(p: Omit<Palette, V6Token | StateToken>): Omit<Palette, StateToken> {
   return { ...p, 'surface-2': p['surface-raised'], 'ink-strong': p.text, 'accent-fill': p.accent, ...RATING_PASTELS }
 }
 
-export const THEMES: Theme[] = [
+type BaseTheme = Omit<Theme, 'light' | 'dark'> & { light: Omit<Palette, StateToken>; dark: Omit<Palette, StateToken> }
+
+const BASE_THEMES: BaseTheme[] = [
   {
     id: 'xuan', name: 'Xuan paper', hanzi: '宣纸',
     description: 'Ink-and-vermilion posters: cream paper, black ink and a vermilion seal; ink at night.',
@@ -225,6 +233,57 @@ export const THEMES: Theme[] = [
     }),
   },
 ]
+
+/** The state colours of each family (contrast.test.ts: every pair, and each against the accent and the category
+ *  colours, at least ΔE00 17 apart; In review and Mastered 15 L* apart; the hanzi on each 4.5:1). */
+const STATES: Record<string, Record<ResolvedMode, Record<StateToken, string>>> = {
+  xuan: {
+    light: { 'state-new': '#848484', 'state-learning': '#e6b35d', 'state-in-review': '#7dad6c', 'state-mastered': '#407a3e',
+      'on-state-new': '#5A4E41', 'on-state-learning': '#1E1915', 'on-state-in-review': '#1E1915', 'on-state-mastered': '#FBF4E4' },
+    dark: { 'state-new': '#736c67', 'state-learning': '#a97f31', 'state-in-review': '#4a7147', 'state-mastered': '#70a26c',
+      'on-state-new': '#BCAE97', 'on-state-learning': '#1A1411', 'on-state-in-review': '#F3E9D6', 'on-state-mastered': '#1A1411' },
+  },
+  focus: {
+    light: { 'state-new': '#8e8b84', 'state-learning': '#e6b35d', 'state-in-review': '#7dad6c', 'state-mastered': '#407a3e',
+      'on-state-new': '#55585f', 'on-state-learning': '#1b1c1f', 'on-state-in-review': '#1b1c1f', 'on-state-mastered': '#ffffff' },
+    dark: { 'state-new': '#697774', 'state-learning': '#a97f31', 'state-in-review': '#4b6f3f', 'state-mastered': '#70a26c',
+      'on-state-new': '#b4b6bd', 'on-state-learning': '#17181c', 'on-state-in-review': '#f1f1f3', 'on-state-mastered': '#17181c' },
+  },
+  sky: {
+    light: { 'state-new': '#818790', 'state-learning': '#e5b35f', 'state-in-review': '#7cad6b', 'state-mastered': '#41793f',
+      'on-state-new': '#4c5b59', 'on-state-learning': '#1e2a2a', 'on-state-in-review': '#1e2a2a', 'on-state-mastered': '#ffffff' },
+    dark: { 'state-new': '#737578', 'state-learning': '#a97f31', 'state-in-review': '#4a7147', 'state-mastered': '#6ea369',
+      'on-state-new': '#a9bab6', 'on-state-learning': '#141b1b', 'on-state-in-review': '#e8efec', 'on-state-mastered': '#141b1b' },
+  },
+  ink: {
+    light: { 'state-new': '#818790', 'state-learning': '#e6b35d', 'state-in-review': '#7dad6c', 'state-mastered': '#407a3e',
+      'on-state-new': '#5e574c', 'on-state-learning': '#1c1a17', 'on-state-in-review': '#1c1a17', 'on-state-mastered': '#ffffff' },
+    dark: { 'state-new': '#75716f', 'state-learning': '#a97f31', 'state-in-review': '#4a7147', 'state-mastered': '#70a26c',
+      'on-state-new': '#b8afa2', 'on-state-learning': '#161514', 'on-state-in-review': '#efe9df', 'on-state-mastered': '#161514' },
+  },
+  dunhuang: {
+    light: { 'state-new': '#828786', 'state-learning': '#e6b35d', 'state-in-review': '#7dad6c', 'state-mastered': '#567630',
+      'on-state-new': '#65574a', 'on-state-learning': '#2a211b', 'on-state-in-review': '#2a211b', 'on-state-mastered': '#ffffff' },
+    dark: { 'state-new': '#7a7674', 'state-learning': '#a4822f', 'state-in-review': '#4a7147', 'state-mastered': '#7da064',
+      'on-state-new': '#c4b29b', 'on-state-learning': '#1f1a17', 'on-state-in-review': '#f3e9da', 'on-state-mastered': '#1f1a17' },
+  },
+  porcelain: {
+    light: { 'state-new': '#8e8b84', 'state-learning': '#e6b35d', 'state-in-review': '#7dad6c', 'state-mastered': '#407a3e',
+      'on-state-new': '#45536b', 'on-state-learning': '#0f1f3d', 'on-state-in-review': '#0f1f3d', 'on-state-mastered': '#ffffff' },
+    dark: { 'state-new': '#75716f', 'state-learning': '#a97f31', 'state-in-review': '#4d7449', 'state-mastered': '#73a56e',
+      'on-state-new': '#a9b6cf', 'on-state-learning': '#0e1424', 'on-state-in-review': '#e9eef8', 'on-state-mastered': '#0e1424' },
+  },
+  classic: {
+    light: { 'state-new': '#8e8b84', 'state-learning': '#e6b35d', 'state-in-review': '#7dad6c', 'state-mastered': '#407a3e',
+      'on-state-new': '#4b5563', 'on-state-learning': '#111827', 'on-state-in-review': '#111827', 'on-state-mastered': '#ffffff' },
+    dark: { 'state-new': '#767a80', 'state-learning': '#a97f31', 'state-in-review': '#4d7449', 'state-mastered': '#73a56e',
+      'on-state-new': '#9ca3af', 'on-state-learning': '#111827', 'on-state-in-review': '#f3f4f6', 'on-state-mastered': '#111827' },
+  },
+}
+
+export const THEMES: Theme[] = BASE_THEMES.map((t) => ({
+  ...t, light: { ...t.light, ...STATES[t.id].light }, dark: { ...t.dark, ...STATES[t.id].dark },
+}))
 
 export const THEME_IDS = THEMES.map((t) => t.id)
 export const DEFAULT_LIGHT_THEME = 'sky'

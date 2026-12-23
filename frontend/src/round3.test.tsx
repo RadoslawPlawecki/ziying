@@ -407,12 +407,12 @@ describe('the dashboard, feedback of 16 December', () => {
     expect(document.activeElement?.textContent).toBe(chars[4].hanzi)
   })
 
-  it('a last page of one level says "Level 11 of 11"; in review is shaded by the way to mastered and says it', async () => {
+  it('a last page of one level says "Level 11 of 11"; in review says how far it is to mastered (one colour, no shading)', async () => {
     const chars = Array.from({ length: 11 }, (_, i) => ({ ...wallChar(i + 1, String.fromCharCode(0x4e00 + i), i + 1, i === 10 ? 'review' : 'new'), interval: 7 }))
     await showDashboard(dashboard({ wall: { total: 11, learning_now: 11, previous: 10, characters: chars, mastered_days: 21 } }))
     expect(document.querySelector('.t-wall .mosaic-range')!.textContent).toBe('Level 11 of 11')
     const cell = document.querySelector<HTMLElement>('.mosaic .mq')!
-    expect(cell.style.getPropertyValue('--p')).toBe('0.333')
+    expect(cell.style.getPropertyValue('--p')).toBe('')
     expect(cell.getAttribute('aria-label')).toMatch(/: In review, 7 of 21 days$/)
     fireEvent.mouseOver(cell)
     expect(document.querySelector('.mq-mag-label')!.textContent).toContain('7 of 21 days')

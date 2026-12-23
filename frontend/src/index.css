@@ -1488,11 +1488,14 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 /* status chips: a dot in the rating colour (due 1, learning 2, mastered 3, in review 4; new: an empty dot) */
 .st-chip { display: inline-flex; align-items: center; gap: var(--space-2); padding: 1px var(--space-2) 1px var(--space-2); border: 1px solid var(--border); border-radius: var(--r-chip); font-size: 0.82rem; white-space: nowrap; color: var(--text); }
 .st-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--text-secondary); flex: none; }
-.st-due .st-dot { background: var(--rate-1); }
-.st-learning .st-dot { background: var(--rate-2); }
-.st-mastered .st-dot { background: var(--rate-3); }
-.st-review .st-dot { background: var(--rate-4); }
-.st-new .st-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-secondary); }
+/* the learning states by colour (the state tokens, as the mosaic and Progress) and by shape, so colour is never the
+   only cue: New hollow, Learning half filled, In review filled, Mastered filled with an outer ring; Due a diamond */
+.st-new .st-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--state-new); }
+.st-learning .st-dot { position: relative; overflow: hidden; background: transparent; box-shadow: inset 0 0 0 1.5px var(--state-learning); }
+.st-learning .st-dot::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: var(--state-learning); }
+.st-review .st-dot { background: var(--state-in-review); }
+.st-mastered .st-dot { background: var(--state-mastered); outline: 1.5px solid var(--state-mastered); outline-offset: 1.5px; }
+.st-due .st-dot { background: var(--rate-1); border-radius: 1px; transform: rotate(45deg) scale(0.85); }
 .st-attention, .st-locked { color: var(--warning); }
 .st-attention .st-dot, .st-locked .st-dot { background: transparent; box-shadow: inset 0 0 0 1.5px var(--warning); }
 .st-suspended { color: var(--text-secondary); }
@@ -1663,12 +1666,12 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .start-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* Progress: the colours of the mosaic and its legend on an empty track, an outline like New there; a 2 px gap in the tile's colour between segments,
    inside their widths, so these match the counts */
-.state-bar { display: flex; height: 10px; margin-top: var(--space-1); border-radius: var(--r-chip); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-muted) 70%, var(--surface)); overflow: hidden; }
+.state-bar { display: flex; height: 10px; margin-top: var(--space-1); border-radius: var(--r-chip); box-shadow: inset 0 0 0 1px var(--state-new); overflow: hidden; }
 .state-bar > span { flex: none; box-sizing: border-box; }
 .state-bar > span + span { border-left: 2px solid var(--surface); }
-.state-bar > .w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); }
-.state-bar > .w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); }
-.state-bar > .w-mastered { background: var(--accent-fill); }
+.state-bar > .w-learning { background: var(--state-learning); }
+.state-bar > .w-review { background: var(--state-in-review); }
+.state-bar > .w-mastered { background: var(--state-mastered); }
 /* Progress: a row per kind on one grid (the label column as wide as the longest label, the totals right-aligned),
    the rows spread over the tile's height; the legend under them in one row (wrapping only in a very narrow tile) */
 .progress-rows { flex: 1; display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-content: space-between; align-items: center; gap: var(--space-3); }
@@ -1727,11 +1730,12 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   font-family: var(--font-hanzi); font-weight: 700; font-size: 16px; line-height: 1; white-space: nowrap; color: var(--text);
   border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer;
 }
-.wcell.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-secondary); }
+.wcell.w-new { border: 1px solid var(--state-new); color: var(--on-state-new); }
 .wcell.w-locked { border: 1px dashed color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-muted); }
-.wcell.w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
-.wcell.w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
 .wcell:hover { outline: 1px solid var(--text); outline-offset: 1px; }
+.wcell.w-learning { background: var(--state-learning); border-color: var(--state-learning); color: var(--on-state-learning); }
+.wcell.w-review { background: var(--state-in-review); border-color: var(--state-in-review); color: var(--on-state-in-review); }
+.wcell.w-mastered { background: var(--state-mastered); border-color: var(--state-mastered); color: var(--on-state-mastered); }
 .wcell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .next-words { margin-top: var(--space-2); }
 .next-words h3 { margin: 0 0 var(--space-2); font-size: 0.875rem; font-weight: 600; color: var(--text-secondary); }
@@ -1796,11 +1800,11 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   transition: transform 120ms ease-out, opacity 120ms ease-out; transform-origin: center;
 }
 @starting-style { .mq-mag-tile { transform: scale(var(--from, 0.25)); } }
-.mq-mag-tile.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.mq-mag-tile.w-learning { background-color: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border: 2px solid color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
-.mq-mag-tile.w-review { background-color: color-mix(in srgb, var(--accent-fill) calc(34% + 14% * var(--p, 1)), var(--surface)); border: 2px solid color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
+.mq-mag-tile.w-new { border: 1px solid var(--state-new); color: var(--on-state-new); }
+.mq-mag-tile.w-learning { background-color: var(--state-learning); border: 2px solid var(--state-learning); color: var(--on-state-learning); }
+.mq-mag-tile.w-review { background-color: var(--state-in-review); border: 2px solid var(--state-in-review); color: var(--on-state-in-review); }
 .mq-mag-tile.w-locked { border: 1px dashed color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-muted); }
-.mq-mag-tile.w-mastered { background-color: var(--accent-fill); color: var(--on-accent); }
+.mq-mag-tile.w-mastered { background-color: var(--state-mastered); border: 2px solid var(--state-mastered); color: var(--on-state-mastered); }
 .mq-mag-label {
   position: absolute; top: 30px; left: 0; transform: translateX(-50%); display: inline-flex; gap: var(--space-2); white-space: nowrap;
   padding: var(--space-1) var(--space-2); border-radius: var(--r-control); background: var(--surface-raised); border: 1px solid var(--border);
@@ -1814,16 +1818,13 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .mq-mag.leaving .mq-mag-tile { transform: scale(var(--from, 0.25)); opacity: 0; transition-duration: 100ms; transition-timing-function: ease-in; }
 .mq-mag.leaving .mq-mag-label { opacity: 0; transition-duration: 100ms; transition-timing-function: ease-in; }
 @media (prefers-reduced-motion: reduce) { .mq-mag.leaving { display: none; } }
-/* the cells' state colours, one ramp in the accent from New to Mastered: an outline for new, a 24 % tint for
-   learning, 34 % to 48 % for in review, the full accent for mastered. Neighbours on the ramp at least ΔE00 10 apart,
-   and the hanzi keeps 4.5:1 on each (theme/contrast.test.ts, MOSAIC_FILLS). In review is shaded by the way to
-   mastered (--p, 0 to 1, from Dashboard.tsx masteryShare): 34 % just out of learning, up to the legend's 48 % near
-   mastered (REVIEW_SHADE in contrast.test.ts) */
-.mq.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); color: var(--text-secondary); }
-.mq.w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
-.mq.w-review { background: color-mix(in srgb, var(--accent-fill) calc(34% + 14% * var(--p, 1)), var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
-.mq.w-mastered { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 .mq:hover { outline: 1px solid var(--text); outline-offset: 1px; }
+/* the cells' state colours, the state tokens (an ordered ramp: New an outline, Learning amber-ochre, In review a mid
+   green, Mastered a stronger one), each with its hanzi colour; theme/contrast.test.ts checks every pair */
+.mq.w-new { border: 1px solid var(--state-new); color: var(--on-state-new); }
+.mq.w-learning { background: var(--state-learning); border-color: var(--state-learning); color: var(--on-state-learning); }
+.mq.w-review { background: var(--state-in-review); border-color: var(--state-in-review); color: var(--on-state-in-review); }
+.mq.w-mastered { background: var(--state-mastered); border-color: var(--state-mastered); color: var(--on-state-mastered); }
 .mq:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .float-tip .tip-head { display: flex; align-items: baseline; gap: var(--space-2); }
 .float-tip .tip-hanzi { font-family: var(--font-hanzi); font-size: 1.25rem; font-weight: 700; line-height: 1.1; }
@@ -1842,18 +1843,18 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .wall-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .w-new { border: 1px dashed var(--text-muted); }
 .w-plain { border: 1px solid var(--border); }
-.w-learning { background: color-mix(in srgb, var(--warning) 22%, transparent); }
-.w-review { background: color-mix(in srgb, var(--success) 22%, transparent); }
-.w-mastered { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.w-learning { background: var(--state-learning); }
+.w-review { background: var(--state-in-review); }
+.w-mastered { background: var(--state-mastered); }
 .wall-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); margin-top: var(--space-3); }
 .wall-key { display: inline-flex; align-items: center; gap: var(--space-2); }
 .wall-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid transparent; }
 /* the legend shows the mosaic's colours */
-.wall-swatch.w-new { border: 1px solid color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.wall-swatch.w-learning { background: color-mix(in srgb, var(--accent-fill) 24%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 45%, var(--surface)); }
-.wall-swatch.w-review { background: color-mix(in srgb, var(--accent-fill) 48%, var(--surface)); border-color: color-mix(in srgb, var(--accent-fill) 70%, var(--surface)); }
+.wall-swatch.w-new { border: 1px solid var(--state-new); }
+.wall-swatch.w-learning { background: var(--state-learning); border-color: var(--state-learning); }
+.wall-swatch.w-review { background: var(--state-in-review); border-color: var(--state-in-review); }
 .wall-swatch.w-locked { border: 1px dashed color-mix(in srgb, var(--text-muted) 70%, var(--surface)); }
-.wall-swatch.w-mastered { background: var(--accent-fill); border-color: var(--accent-fill); }
+.wall-swatch.w-mastered { background: var(--state-mastered); border-color: var(--state-mastered); }
 .new-week { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .new-more { font-size: 0.875rem; margin-left: var(--space-1); }
 /* hardest characters: a big hanzi, the keyword and the misses */
