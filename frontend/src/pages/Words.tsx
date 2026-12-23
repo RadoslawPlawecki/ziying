@@ -23,7 +23,7 @@ import { PeekPanel, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
 
 const STATUS: [WordStatus, string][] = [
-  ['locked', 'Locked'], ['new', 'New'], ['learning', 'Learning'], ['review', 'In review'], ['suspended', 'Suspended'],
+  ['locked', 'Locked'], ['new', 'New'], ['learning', 'Learning'], ['review', 'In review'], ['mastered', 'Mastered'], ['suspended', 'Suspended'],
 ]
 const statusLabel = (s: WordStatus) => STATUS.find(([k]) => k === s)?.[1] ?? s
 const navigate = (to: string) => { window.location.hash = `#${to}` }
@@ -56,7 +56,7 @@ function WordStatusPill({ w }: { w: Word }) {
 // ------------------------------------------------------------------------ list
 const FILTER_KEYS = ['level', 'status', 'missing']
 const DEFAULTS = { group: 'level', sort: 'level' }
-const STATUS_ORDER: WordStatus[] = ['learning', 'review', 'new', 'locked', 'suspended']
+const STATUS_ORDER: WordStatus[] = ['learning', 'review', 'mastered', 'new', 'locked', 'suspended']
 
 export default function WordsPage({ params }: { params: URLSearchParams }) {
   const L = useLabels()

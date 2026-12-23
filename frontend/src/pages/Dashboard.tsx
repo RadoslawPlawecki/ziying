@@ -810,9 +810,9 @@ function WordsColumn({ words, levels, onWord, onChar }: {
  *  longer word gets a smaller font. Hovering or focusing a cell magnifies it with its meaning and pinyin (no state
  *  word: the colours and the legend say it, the cell's label too); click or Enter opens it in the peek panel; arrow
  *  keys move. */
-const WORD_CLASS: Record<WordStatus, string> = { locked: 'locked', new: 'new', suspended: 'new', learning: 'learning', review: 'review' }
+const WORD_CLASS: Record<WordStatus, string> = { locked: 'locked', new: 'new', suspended: 'new', learning: 'learning', review: 'review', mastered: 'mastered' }
 // the state in the legend's words, for the cell's label (screen readers)
-const WORD_STATE: Record<WordStatus, string> = { locked: 'Locked', new: WALL_STATE.new, suspended: 'Suspended', learning: WALL_STATE.learning, review: WALL_STATE.review }
+const WORD_STATE: Record<WordStatus, string> = { locked: 'Locked', new: WALL_STATE.new, suspended: 'Suspended', learning: WALL_STATE.learning, review: WALL_STATE.review, mastered: WALL_STATE.mastered }
 export const WORD_CELL_CHARS = [2, 4] as const
 function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboard['words']['words']; onWord: (id: number) => void }) {
   const box = useRef<HTMLDivElement>(null)

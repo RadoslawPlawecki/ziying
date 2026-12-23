@@ -423,7 +423,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         w = content.word_row(conn, word_id)
         if w is None:
             raise HTTPException(404, "no such word")
-        w["status"] = content.word_status(w)
+        w["status"] = content.word_status(w, get_settings(conn))
         return w
 
     @app.post("/api/content/words")
@@ -545,9 +545,10 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         card_cols = "".join(
             f", (SELECT {field} FROM card c WHERE c.kind = '{kind}' AND c.{col} = t.id) AS {alias}"
             for field, alias in (("id", "card_id"), ("state", "card_state"), ("suspended", "card_suspended"),
-                                 ("due_at", "card_due_at"))
+                                 ("due_at", "card_due_at"), ("interval_days", "card_interval"))
         )
         settings = get_settings(conn)
+        days = content.mastered_days(settings)
         labels_c = category_labels(settings)
         strokes_dir = resources.root() / "strokes"
         strokes_installed = entity == "objects" and strokes_dir.is_dir() and any(strokes_dir.iterdir())
@@ -561,6 +562,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         for r in conn.execute(f"SELECT t.*, {extra}{card_cols} FROM {table} t ORDER BY {lesson} IS NULL, {lesson}, t.{key}"):
             d = dict(r)
             d["missing"] = json.loads(d["missing"]) if d["missing"] else []
+            d["status"] = content.item_status({"state": d["card_state"], "suspended": d["card_suspended"],
+                                               "interval_days": d.pop("card_interval")}, days, missing=bool(d["missing"]))
             if entity == "guests":
                 d["category_label"] = labels_c.get(d["category"]) if d["category"] else None
             if entity == "places":
@@ -595,9 +598,11 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
                     raise HTTPException(404, "not found")
                 col = {"guests": "guest_id", "places": "place_id", "objects": "object_id"}[entity]
                 row["used_by"] = content.characters_using(conn, col, item_id)
-                card = conn.execute(f"SELECT id, state, suspended, due_at FROM card WHERE {col} = ?", (item_id,)).fetchone()
+                card = conn.execute(f"SELECT id, state, suspended, due_at, interval_days FROM card WHERE {col} = ?", (item_id,)).fetchone()
                 row.update(card_id=card["id"] if card else None, card_state=card["state"] if card else None,
-                           card_suspended=card["suspended"] if card else None, card_due_at=card["due_at"] if card else None)
+                           card_suspended=card["suspended"] if card else None, card_due_at=card["due_at"] if card else None,
+                           status=content.item_status(dict(card) if card else None, content.mastered_days(get_settings(conn)),
+                                                      missing=bool(row.get("missing"))))
                 return row
 
             @app.post(f"/api/content/{entity}", name=f"create_{entity}")

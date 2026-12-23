@@ -582,14 +582,15 @@ def character_full(conn: sqlite3.Connection, char_id: int) -> dict[str, Any] | N
     out["words"] = []
     for r in conn.execute(
         "SELECT w.id, w.text, w.pinyin, w.meaning, w.level, c.state AS card_state, c.suspended AS card_suspended, "
-        "c.due_at AS card_due_at FROM word w LEFT JOIN card c ON c.word_id = w.id AND c.kind = 'word_read' "
+        "c.interval_days AS card_interval, c.due_at AS card_due_at FROM word w LEFT JOIN card c ON c.word_id = w.id AND c.kind = 'word_read' "
         "WHERE EXISTS (SELECT 1 FROM word_char wc WHERE wc.word_id = w.id AND wc.hanzi = ?) "
         "ORDER BY w.level, w.id",  # words within a level: in the order they were added
         (ch["hanzi"],),
     ):
         w = dict(r)
         lock = lock_status(char_chips(conn, w["text"], settings), settings)
-        w["status"] = word_status({"locked": lock["locked"], "card": {"state": w["card_state"], "suspended": w["card_suspended"]}})
+        w["status"] = word_status({"locked": lock["locked"], "card": {"state": w["card_state"], "suspended": w["card_suspended"],
+                                                                        "interval_days": w.pop("card_interval")}}, settings)
         out["words"].append(w)
     lvl = conn.execute("SELECT title FROM level WHERE number = ?", (ch["level"],)).fetchone()
     out["level_title"] = lvl["title"] if lvl else None
@@ -1167,15 +1168,33 @@ def word_row(conn, word_id: int, settings: dict[str, Any] | None = None) -> dict
     return out
 
 
-def word_status(row: dict[str, Any]) -> str:
-    """locked / new / learning / review / suspended, as the list shows it."""
-    card = row.get("card") or {}
+def mastered_days(settings: dict[str, Any] | None) -> float:
+    return float((settings or {}).get("mastered_interval_days", 21))
+
+
+def item_status(card: dict[str, Any] | None, days: float, *, missing: bool = False, locked: bool = False) -> str:
+    """The status of an item with one card of its own (a guest, place, object or word): the only definition, for
+    its list and filter, its panel and dialog, and the Dashboard's Progress and Words column. attention (a required
+    field is missing), suspended, locked (a word waiting for its characters), learning, mastered (in review at
+    `days` or more: a character's rule, which every one of its cards meets), review, new."""
+    card = card or {}
+    if missing:
+        return "attention"
     if card.get("suspended"):
         return "suspended"
-    if row.get("locked"):
+    if locked:
         return "locked"
     st = card.get("state") or "new"
-    return "learning" if st in ("learning", "relearning") else st
+    if st in ("learning", "relearning"):
+        return "learning"
+    if st == "review":
+        return "mastered" if float(card.get("interval_days") or 0) >= days else "review"
+    return "new"
+
+
+def word_status(row: dict[str, Any], settings: dict[str, Any] | None) -> str:
+    """A word's status (item_status), as the list shows it: locked, new, learning, review, mastered, suspended."""
+    return item_status(row.get("card"), mastered_days(settings), locked=bool(row.get("locked")))
 
 
 def list_words(conn) -> list[dict[str, Any]]:
@@ -1183,7 +1202,7 @@ def list_words(conn) -> list[dict[str, Any]]:
     rows = []
     for (wid,) in conn.execute("SELECT id FROM word ORDER BY level, id").fetchall():
         w = word_row(conn, wid, settings)
-        w["status"] = word_status(w)
+        w["status"] = word_status(w, settings)
         rows.append(w)
     return rows
 
@@ -1195,23 +1214,23 @@ def words_summary(conn, settings: dict[str, Any], shown: int = 3) -> dict[str, A
     cond = _UNLOCK_CONDITION[unlock_rule(settings)]
     words: dict[int, dict[str, Any]] = {}
     for r in conn.execute(
-        f"SELECT w.id, w.text, w.pinyin, w.meaning, w.level, c.state, c.suspended, wc.hanzi, ch.id AS char_id, ch.keyword, ({cond}) AS ok FROM word w "
+        f"SELECT w.id, w.text, w.pinyin, w.meaning, w.level, c.state, c.suspended, c.interval_days, wc.hanzi, ch.id AS char_id, ch.keyword, ({cond}) AS ok FROM word w "
         "LEFT JOIN card c ON c.word_id = w.id AND c.kind = 'word_read' LEFT JOIN word_char wc ON wc.word_id = w.id "
         "LEFT JOIN character ch ON ch.hanzi = wc.hanzi LEFT JOIN card sc ON sc.character_id = ch.id AND sc.kind = 'scene_read' "
         "ORDER BY w.level, w.id, wc.position"
     ):
         w = words.setdefault(r["id"], {"id": r["id"], "text": r["text"], "pinyin": r["pinyin"], "meaning": r["meaning"], "level": r["level"], "missing": {},
-                                       "card": {"state": r["state"], "suspended": r["suspended"]}})
+                                       "card": {"state": r["state"], "suspended": r["suspended"], "interval_days": r["interval_days"]}})
         if r["hanzi"] and not (r["char_id"] and r["ok"]):
             w["missing"][r["hanzi"]] = {"hanzi": r["hanzi"], "id": r["char_id"], "keyword": r["keyword"]}
     by_status: dict[str, list[dict[str, Any]]] = {}
     for w in words.values():
-        w["status"] = word_status({"locked": bool(w["missing"]), "card": w["card"]})
+        w["status"] = word_status({"locked": bool(w["missing"]), "card": w["card"]}, settings)
         by_status.setdefault(w["status"], []).append(w)
     locked = by_status.get("locked", [])
     nearest = sorted(locked, key=lambda w: len(w["missing"]))[:shown]  # a stable sort: then in the list's order
     return {
-        "total": len(words), "learned": len(by_status.get("review", [])), "ready": len(by_status.get("new", [])), "locked": len(locked),
+        "total": len(words), "learned": len(by_status.get("review", [])) + len(by_status.get("mastered", [])), "ready": len(by_status.get("new", [])), "locked": len(locked),
         "next": [{"id": w["id"], "text": w["text"], "meaning": w["meaning"], "missing": list(w["missing"].values())} for w in nearest],
         "words": [{k: w[k] for k in ("id", "text", "pinyin", "meaning", "level", "status")} for w in words.values()],
     }

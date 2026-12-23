@@ -19,6 +19,8 @@ export const CATEGORIES: Category[] = ['male', 'female', 'fictional', 'custom']
 
 interface CardCols {
   card_id?: number | null; card_state?: string | null; card_suspended?: number | null; used_by?: number
+  /** its status (content.item_status() on the server): Mastered is a card in review at the mastered interval or more */
+  status?: 'new' | 'learning' | 'review' | 'mastered' | 'suspended' | 'attention' | null
   /** when its own card is due (null while it is new) */
   card_due_at?: string | null
   /** the level its card is reviewed with (own, or the lowest of its characters) */
@@ -507,7 +509,7 @@ export const isHanzi = (s: string) => /[⺀-鿿豈-﫿\u{20000}-\u{2FA1F}]/u.tes
 
 // ------------------------------------------------------------------ words
 export type WordUnlock = 'introduced' | 'review' | 'mastered'
-export type WordStatus = 'locked' | 'new' | 'learning' | 'review' | 'suspended'
+export type WordStatus = 'locked' | 'new' | 'learning' | 'review' | 'mastered' | 'suspended'
 /** One character of a word: the character card (keyword) or missing from the database. */
 export interface WordChip {
   hanzi: string; character_id: number | null; keyword: string | null; missing: boolean; unlocks: boolean

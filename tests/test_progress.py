@@ -401,3 +401,40 @@ def test_progress_has_a_row_per_kind_matching_the_sidebar(loaded):
         assert rows[kind]["review"] == sum(c[0] == "review" and (c[1] or 0) < 21 for c in active)
         assert rows[kind]["mastered"] == sum(c[0] == "review" and (c[1] or 0) >= 21 for c in active)
     assert sum(r["learning"] + r["review"] + r["mastered"] for r in rows.values()) >= 2
+
+
+# ------------------------------------------------------------------ one status for Progress and the lists
+def test_progress_counts_per_state_equal_the_list_statuses_per_kind(loaded):
+    """A guest, place, object or word is mastered by a character's rule: its card in review at
+    mastered_interval_days (21) or more. Progress counts exactly the statuses the lists show and filter."""
+    from contextlib import closing
+
+    from ziying import db
+
+    with closing(db.connect(loaded.home / "ziying.db")) as c:
+        guests = [r[0] for r in c.execute("SELECT id FROM card WHERE kind = 'guest' ORDER BY id")]
+        objects = [r[0] for r in c.execute("SELECT id FROM card WHERE kind = 'object' ORDER BY id")]
+        words = [r[0] for r in c.execute("SELECT id FROM card WHERE kind = 'word_read' ORDER BY id")]
+        places = [r[0] for r in c.execute("SELECT id FROM card WHERE kind = 'place' ORDER BY id")]
+        assert len(guests) >= 2 and len(objects) >= 2 and places
+        set_card = "UPDATE card SET state = ?, interval_days = ?, introduced_at = '2026-01-01T00:00:00+00:00' WHERE id = ?"
+        c.execute(set_card, ("review", 30, guests[0]))   # mastered
+        c.execute(set_card, ("review", 21, guests[1]))   # mastered, at the threshold
+        c.execute(set_card, ("review", 5, places[0]))    # in review
+        c.execute(set_card, ("learning", 0, objects[0]))
+        c.execute(set_card, ("review", 25, objects[1]))
+        c.execute("UPDATE card SET suspended = 1 WHERE id = ?", (objects[1],))  # suspended: not mastered
+        if words:
+            c.execute(set_card, ("review", 40, words[0]))
+    progress = {p["kind"]: p for p in loaded.get("/api/dashboard").json()["progress"]}
+    lists = {k: [r["status"] for r in loaded.get(f"/api/content/{k}").json()] for k in ("characters", "words", "guests", "places", "objects")}
+    for kind, statuses in lists.items():
+        p = progress[kind]
+        assert [p["learning"], p["review"], p["mastered"], p["total"]] == [
+            statuses.count("learning"), statuses.count("review"), statuses.count("mastered"), len(statuses)], kind
+    assert progress["guests"]["mastered"] == 2 and progress["places"]["review"] >= 1
+    assert progress["objects"]["mastered"] == 0 and "suspended" in lists["objects"]
+    # one item's own route says the same
+    g = loaded.get("/api/content/guests").json()
+    mastered = [r for r in g if r["status"] == "mastered"]
+    assert loaded.get(f"/api/content/guests/{mastered[0]['id']}").json()["status"] == "mastered"

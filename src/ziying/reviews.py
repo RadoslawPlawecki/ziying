@@ -9,7 +9,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from . import labels as labels_mod
-from .content import CHARACTER_STATUS_SQL, LEVEL_SQL, OBJECT_CHARACTERS_SQL, answer_payload, card_label, card_level, card_parts, iso, prompt_payload, ready_sql, words_summary
+from .content import (CHARACTER_STATUS_SQL, LEVEL_SQL, OBJECT_CHARACTERS_SQL, answer_payload, card_label, card_level, card_parts, iso,
+                      item_status, list_words, mastered_days, prompt_payload, ready_sql, words_summary)
 from .db import Tx
 from .scheduler import CardState, Rating, ReviewContext, make_scheduler
 from .settings import get_settings, scheduler_from_settings
@@ -859,22 +860,20 @@ PROGRESS_KINDS = (("characters", None, None), ("words", "word", "word_read"), ("
 
 def progress_by_kind(conn: sqlite3.Connection, settings: dict[str, Any], wall: dict[str, Any]) -> list[dict[str, Any]]:
     """The Progress tile: for characters, words, guests, places and objects, how many there are (the sidebar's
-    counts) and how many are learning, in review and mastered; `new` is the rest (new, suspended, incomplete, locked).
-    A character's state is the wall's; the others have one card each, mastered once it is in review at
-    `mastered_interval_days` or more, as every card of a mastered character is."""
-    days = float(settings["mastered_interval_days"])
+    counts) and how many are learning, in review and mastered, by the status their lists show and filter
+    (CHARACTER_STATUS_SQL, content.item_status()); `new` is the rest (new, suspended, needing attention, locked)."""
+    days = mastered_days(settings)
     out = []
     for name, table, kind in PROGRESS_KINDS:
         if table is None:
             st = [c["status"] for c in wall["characters"]]
-            total, learning, review, mastered = len(st), st.count("learning"), st.count("review"), st.count("mastered")
+        elif table == "word":
+            st = [w["status"] for w in list_words(conn)]
         else:
-            total = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            learning, review, mastered = conn.execute(
-                "SELECT COALESCE(SUM(state IN ('learning', 'relearning')), 0), "
-                "COALESCE(SUM(state = 'review' AND COALESCE(interval_days, 0) < ?), 0), "
-                "COALESCE(SUM(state = 'review' AND COALESCE(interval_days, 0) >= ?), 0) "
-                "FROM card WHERE kind = ? AND suspended = 0", (days, days, kind)).fetchone()
+            st = [item_status(None if r["state"] is None else dict(r), days, missing=bool(json.loads(r["missing"] or "[]")))
+                  for r in conn.execute(f"SELECT t.missing, c.state, c.suspended, c.interval_days FROM {table} t "
+                                        f"LEFT JOIN card c ON c.kind = ? AND c.{table}_id = t.id", (kind,))]
+        total, learning, review, mastered = len(st), st.count("learning"), st.count("review"), st.count("mastered")
         out.append({"kind": name, "total": total, "learning": learning, "review": review, "mastered": mastered,
                     "new": total - learning - review - mastered})
     return out

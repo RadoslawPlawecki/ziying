@@ -28,7 +28,7 @@ function partRow(it: Part, L: Labels) {
 }
 
 
-const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', learning: 'Learning', review: 'In review', suspended: 'Suspended' }
+const WORD_STATUS: Record<string, string> = { locked: 'Locked', new: 'New', learning: 'Learning', review: 'In review', mastered: 'Mastered', suspended: 'Suspended' }
 
 function LevelList({ levels, items, L, goTo }: { levels: LevelRow[]; items: Map<number, Item[]>; L: Labels; goTo?: number | null }) {
   const fold = useFoldState(null, () => levels.filter((r) => r.due_now === 0 && r.number !== goTo).map((r) => String(r.number)))
