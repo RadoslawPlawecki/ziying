@@ -32,7 +32,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 
 - Make an empty scratch folder and copy into it the `resources` folder of a data folder where `setup` has run
 - From the root: `uv run ziying --data <scratch folder> run --no-browser --port 8716`
-- From `frontend/`: `node tools/ui-walkthrough.mjs http://127.0.0.1:8716 [output folder outside the repository]`
+- From `frontend/` (`WALK_ONLY=layers,ux`: some rounds, one scratch app a part): `node tools/ui-walkthrough.mjs http://127.0.0.1:8716 [output folder outside the repository]`
 
 ## Where things live
 
@@ -47,6 +47,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/pages/`: one file per page, routed in `frontend/src/App.tsx`
 - `frontend/src/components/`: shared parts. Dialogs: `Modal` in `Pickers.tsx` on `DialogFrame.tsx`; `CreateDialog.tsx`,
   `ItemDialog.tsx`, `Select.tsx`, `Field.tsx`, `Toast.tsx`, `GroupedList.tsx`, `Peek.tsx`
+- `frontend/src/components/anchor.ts`: popovers on `<body>` beside the control that opened them
 - `frontend/src/theme/`: colours (`themes.ts`), fonts (`fonts.ts`), background patterns (`patterns.ts`)
 - `frontend/src/entry.ts`: history entries (where a page was opened from);
   `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages

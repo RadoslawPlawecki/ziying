@@ -1,11 +1,13 @@
 /* Searchable pickers backed by /api/lookup. They only ever pick existing items; creating one
    always goes through a small form the user confirms. Keyboard: ↑/↓ move, Enter picks, Esc closes. */
 import Field from './Field'
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { api, CATEGORIES, isHanzi, type Category, type Match } from '../api'
 import { useLabels, useSettings } from '../settings'
 import Icon from './Icon'
 import { DialogFrame } from './DialogFrame'
+import { FLOATING, useAnchored } from './anchor'
 import { Presence } from './Presence'
 import Select from './Select'
 import { CLOSE_TITLE } from '../shortcuts'
@@ -71,15 +73,17 @@ export function Modal({ title, heading, onClose, children, size = 'edit', classN
 }
 
 function ListBox({
-  id, matches, active, setActive, onPick, createLabel, onCreate, hint,
+  id, anchor, onClose, matches, active, setActive, onPick, createLabel, onCreate, hint,
 }: {
-  id: string; matches: Match[]; active: number; setActive: (i: number) => void; onPick: (m: Match) => void
+  id: string; anchor: RefObject<HTMLElement | null>; onClose: () => void; matches: Match[]; active: number; setActive: (i: number) => void; onPick: (m: Match) => void
   createLabel: string | null; onCreate: () => void; hint?: string
 }) {
   const items = matches.length + (createLabel ? 1 : 0)
+  const list = useRef<HTMLUListElement>(null)
+  useAnchored(list, { anchor, onClose, width: 'same' })
   if (items === 0 && !hint) return null
-  return (
-    <ul className="combo-list" id={id} role="listbox" onMouseDown={(e) => e.preventDefault()}>
+  return createPortal(
+    <ul ref={list} className="combo-list" id={id} role="listbox" {...{ [FLOATING]: '' }} onMouseDown={(e) => e.preventDefault()}>
       {hint && <li className="hint" aria-disabled="true">{hint}</li>}
       {matches.map((m, i) => (
         <li key={m.id} role="option" aria-selected={i === active} className={i === active ? 'active' : ''}
@@ -93,8 +97,7 @@ function ListBox({
           {createLabel}
         </li>
       )}
-    </ul>
-  )
+    </ul>, document.body)
 }
 
 export function MatchLabel({ m }: { m: Match }) {
@@ -136,6 +139,7 @@ export function EntityPicker({
   const [creating, setCreating] = useState<string | null>(null)
   const matches = useLookup(type, text, open)
   const listId = useId()
+  const combo = useRef<HTMLDivElement>(null)
   const exact = matches.some((m) => m.rank === 0)
   const createLabel = text.trim() && !exact ? `Create ${L.lc(type)} “${text.trim()}”…` : null
   const count = matches.length + (createLabel ? 1 : 0)
@@ -151,7 +155,7 @@ export function EntityPicker({
   const created = (m: Match) => { onChange(m); setCreating(null); setText('') }
 
   return (
-    <div className="combo">
+    <div className="combo" ref={combo}>
       {value && !open ? (
         <div className="combo-picked">
           {/* one line at a fixed height: a long name is cut with an ellipsis, the whole label is in the tooltip */}
@@ -173,7 +177,7 @@ export function EntityPicker({
         />
       )}
       {open && (
-        <ListBox id={listId} matches={matches} active={active} setActive={setActive} onPick={(m) => choose(matches.indexOf(m))}
+        <ListBox id={listId} anchor={combo} onClose={() => setOpen(false)} matches={matches} active={active} setActive={setActive} onPick={(m) => choose(matches.indexOf(m))}
                  createLabel={createLabel} onCreate={() => setCreating(text.trim())}
                  hint={ambiguous(matches) ? 'Several match: pick one' : undefined} />
       )}
@@ -197,6 +201,7 @@ export function ObjectTokens({ value, onChange, invalid, level }: { value: Match
   const [creating, setCreating] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
+  const combo = useRef<HTMLDivElement>(null)
   const raw = useLookup('object', text, open && text.trim() !== '')
   const matches = text.trim() ? raw.filter((m) => !value.some((v) => v.id === m.id)) : []
   const exact = matches.some((m) => m.rank === 0)
@@ -219,7 +224,7 @@ export function ObjectTokens({ value, onChange, invalid, level }: { value: Match
   }
 
   return (
-    <div className="combo">
+    <div className="combo" ref={combo}>
       <div className={`tokens${invalid ? ' invalid' : ''}`} onClick={() => input.current?.focus()}>
         {value.map((p, i) => (
           <span key={p.id} className="token">
@@ -243,7 +248,7 @@ export function ObjectTokens({ value, onChange, invalid, level }: { value: Match
         />
       </div>
       {open && text.trim() && (
-        <ListBox id={listId} matches={matches} active={active} setActive={setActive} onPick={(m) => choose(matches.indexOf(m))}
+        <ListBox id={listId} anchor={combo} onClose={() => setOpen(false)} matches={matches} active={active} setActive={setActive} onPick={(m) => choose(matches.indexOf(m))}
                  createLabel={createLabel} onCreate={() => setCreating(text.trim())}
                  hint={ambiguous(matches) ? `Several ${L.lc('objects')} have this meaning: pick one` : undefined} />
       )}

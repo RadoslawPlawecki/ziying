@@ -304,3 +304,31 @@ def test_the_spacing_tokens_are_the_scale():
     css = (SRC / "index.css").read_text(encoding="utf-8")
     scale = dict(re.findall(r"--space-(\d):\s*(\d+)px", css))
     assert scale == {"1": "4", "2": "8", "3": "12", "4": "16", "5": "24", "6": "32", "7": "48"}
+
+
+# What lies over what: the named --z-* tokens (index.css), at most a step or so beside one, never a raw number.
+LAYERS = ["base", "sticky", "panel", "overlay", "popover", "toast", "tooltip"]
+Z_VALUE = re.compile(r"(?:z-index\s*:|\bzIndex\s*[:=])\s*([^;}\n]+)")
+Z_TOKEN = re.compile(rf"var\(--z-({'|'.join(LAYERS)})\)|calc\(var\(--z-({'|'.join(LAYERS)})\) [+-] \d\)")
+
+
+def _raw_layers(text: str) -> list[str]:
+    return [v for v in (m.group(1).strip() for m in Z_VALUE.finditer(text)) if not Z_TOKEN.fullmatch(v)]
+
+
+def test_z_index_uses_only_the_tokens():
+    bad = [f"{p.relative_to(ROOT)}: {v}" for p in sources() for v in _raw_layers(without_comments(p.read_text(encoding="utf-8")))]
+    assert bad == []
+
+
+def test_the_z_index_scan_catches_raw_values():
+    assert _raw_layers(".x { z-index: 25; }") == ["25"] and _raw_layers("style={{ zIndex: 3 }}") == ["3"]
+    assert _raw_layers(".x { z-index: var(--z-popover); } .y { z-index: calc(var(--z-panel) - 1); }") == []
+
+
+def test_the_z_index_tokens_are_the_scale_in_order():
+    css = (SRC / "index.css").read_text(encoding="utf-8")
+    scale = [(name, int(value)) for name, value in re.findall(r"--z-(\w+):\s*(\d+)", css)]
+    assert [name for name, _ in scale] == LAYERS
+    values = [value for _, value in scale]
+    assert all(b - a >= 10 for a, b in zip(values, values[1:]))  # room for the steps beside a token

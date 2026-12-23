@@ -1,7 +1,8 @@
 /* A custom tooltip that stays in view. It sits above its anchor, centred; it moves sideways to stay inside
    `bounds` (a chart's own box), the window and never over the sidebar, and flips below the anchor when there
-   is no room above. Fixed position, so a tile's overflow never cuts it off. */
+   is no room above. Fixed, on <body> (a portal), so no tile covers it or cuts it off. */
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 
 const MARGIN = 8
 const GAP = 6
@@ -51,10 +52,9 @@ export default function Tip({ anchor, bounds, id, children }: {
     return () => { window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place) }
   }, [anchor, bounds, children])
   if (!anchor) return null
-  return (
+  return createPortal(
     <div ref={ref} id={id} role="tooltip" className={`float-tip${box?.below ? ' below' : ''}`}
          style={box ? { left: box.left, top: box.top } : { left: 0, top: 0, visibility: 'hidden' }}>
       {children}
-    </div>
-  )
+    </div>, document.body)
 }

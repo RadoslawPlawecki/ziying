@@ -36,6 +36,10 @@
   --r-tile: 6px; --r-control: 4px; --r-chip: 999px;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px; --space-7: 48px;
   --chevron-size: 12px; --clear-size: 30px; --peek-w: 420px;
+  /* what lies over what, the only z-index values (tests/test_design_rules.py): inside a page or a box; its sticky
+     headers; the sidebar, the bottom bar and the peek panel; dialogs on their backdrop; menus, popovers, lists;
+     toasts; tooltips. Popovers and tooltips are children of <body> (components/anchor.ts, Tip.tsx) */
+  --z-base: 0; --z-sticky: 10; --z-panel: 20; --z-overlay: 30; --z-popover: 40; --z-toast: 50; --z-tooltip: 60;
   --bar-h: 64px; --fab-size: 56px; --tap: 44px; /* the bottom bar on phones, its raised Review button, a touch target */
 }
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); }
@@ -74,7 +78,8 @@ textarea { resize: vertical; }
 .select-sizer { display: grid; height: 0; overflow: hidden; visibility: hidden; }
 .select-sizer > span::before { content: attr(data-label); white-space: nowrap; }
 .select-pop {
-  position: fixed; z-index: 50; box-sizing: border-box; display: flex; padding: var(--space-1); background: var(--surface); color: var(--text);
+  /* 8 rows, then it scrolls */
+  position: fixed; z-index: var(--z-popover); max-height: calc(8 * 32px + 2 * var(--space-1) + 2px); box-sizing: border-box; display: flex; padding: var(--space-1); background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--r-tile); box-shadow: 0 2px 6px var(--shadow); font-size: 0.92rem; font-weight: 400;
 }
 .select-list { flex: 1; min-width: 0; overflow-y: auto; }
@@ -251,7 +256,7 @@ textarea { resize: vertical; }
 .rate-key { position: absolute; top: 5px; right: 6px; margin: 0; font-size: 0.75rem; }
 .never { display: block; margin: var(--space-3) auto 0; background: none; border: none; color: var(--danger); font: inherit; font-weight: 600; cursor: pointer; }
 .done-box { text-align: center; margin-top: var(--space-7); }
-.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--surface-raised); color: var(--text); border: 1px solid var(--border); padding: var(--space-3) var(--space-4); border-radius: var(--r-control); z-index: 40; }
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--surface-raised); color: var(--text); border: 1px solid var(--border); padding: var(--space-3) var(--space-4); border-radius: var(--r-control); z-index: var(--z-toast); }
 .quick-edit { margin-top: var(--space-5); background: var(--surface); border: 2px solid var(--border); border-radius: var(--r-tile); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-4); }
 .quick-edit label, .form-grid label, .stack-label { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-secondary); }
 
@@ -361,7 +366,7 @@ details[open] > summary::before { transform: none; }
 .import-box input[type='file'] { width: auto; }
 .report.applied { border-color: var(--success); }
 .changes { max-height: 300px; overflow: auto; background: var(--input-bg); padding: var(--space-3); border-radius: var(--r-tile); font-family: var(--font-ui); white-space: pre-wrap; }
-.modal-backdrop { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 30; }
+.modal-backdrop { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: var(--z-overlay); }
 /* every dialog: a header (title, close), a body that scrolls on its own, a footer; 480 px (confirmations) or
    720 px (edit dialogs), at most 85vh high */
 .modal {
@@ -384,7 +389,7 @@ details[open] > summary::before { transform: none; }
 /* pickers */
 .combo { position: relative; }
 .combo-list {
-  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; margin: 0; padding: var(--space-1); list-style: none;
+  position: fixed; z-index: var(--z-popover); margin: 0; padding: var(--space-1); list-style: none;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); max-height: 300px; overflow: auto;
   box-shadow: 0 1px 0 var(--shadow);
 }
@@ -426,7 +431,7 @@ details[open] > summary::before { transform: none; }
 [data-patterns='subtle'] { --pattern-strength: 0.5; }
 .pattern-surface { position: relative; isolation: isolate; }
 .pattern-surface::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit;
+  content: ''; position: absolute; inset: 0; z-index: calc(var(--z-base) - 1); pointer-events: none; border-radius: inherit;
   background-color: var(--pattern-colour, var(--accent));
   opacity: calc(var(--pattern-opacity, 0) * var(--pattern-strength));
   -webkit-mask-image: var(--pattern-tile);
@@ -496,7 +501,7 @@ details[open] > summary::before { transform: none; }
 .app.app-review { --shell-side: 0px; }
 .app.app-review .sidebar { display: none; }
 .sidebar {
-  position: fixed; top: 0; left: 0; bottom: 0; z-index: 20; width: var(--side-cur); background: var(--surface); border-right: 1px solid var(--border);
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: calc(var(--z-panel) + 1); width: var(--side-cur); background: var(--surface); border-right: 1px solid var(--border);
   overflow: hidden auto; padding: var(--space-3) var(--space-3); display: flex; flex-direction: column; gap: var(--space-2);
 }
 .sidebar .nav-text, .sidebar .nav-count { transition: opacity 80ms linear 120ms; white-space: nowrap; }
@@ -556,7 +561,7 @@ details[open] > summary::before { transform: none; }
 /* the current page: a 10 % tint that switches at once on a click (no sliding mark here: segmented controls only) */
 .nav-item.active { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--ink-strong); font-weight: 600; }
 @media (hover: hover) { .nav-item.active:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--ink-strong); font-weight: 600; } }
-.slide-mark { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
+.slide-mark { position: absolute; inset: 0; z-index: calc(var(--z-base) - 1); border-radius: inherit; pointer-events: none; }
 .nav-item.active .icon { color: var(--accent); }
 .side-section { margin-top: var(--space-3); display: flex; flex-direction: column; gap: 1px; }
 .side-section-head {
@@ -871,10 +876,10 @@ button.heat:focus { outline: none; }
 .chev.open { transform: rotate(90deg); }
 
 /* ------------------------------------------------------------------ ⋯ menu */
-.more-menu { position: relative; display: inline-flex; }
+.more-menu { display: inline-flex; }
 .more-menu .icon-btn { width: 30px; height: 30px; }
 .menu-pop {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 25; min-width: 190px; padding: var(--space-1);
+  position: fixed; z-index: var(--z-popover); min-width: 190px; max-width: calc(100vw - 16px); overflow-y: auto; padding: var(--space-1);
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-tile); box-shadow: 0 1px 0 var(--shadow);
 }
 .menu-item {
@@ -948,7 +953,7 @@ button.heat:focus { outline: none; }
    sit on the title line (--toast-line high, each centred on it); the muted 13 px line under the title, starting
    with the title text */
 .toast-host {
-  position: fixed; right: 16px; bottom: 16px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2);
+  position: fixed; right: 16px; bottom: 16px; z-index: var(--z-toast); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2);
   width: min(360px, calc(100vw - 32px)); pointer-events: none;
 }
 .toast-box {
@@ -1393,7 +1398,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .lib-more { display: inline-flex; align-items: center; height: var(--tap); padding: 0; font: inherit; font-size: 0.95rem; font-weight: 600; color: var(--text); background: none; border: none; cursor: pointer; text-decoration: underline; text-decoration-color: var(--text-secondary); text-underline-offset: 3px; }
 /* phones: the five lists as tabs across the top, sticky, scrolling sideways when they do not fit (LibraryTabs.tsx) */
 .lib-tabs {
-  position: sticky; top: 0; z-index: 6; display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  position: sticky; top: 0; z-index: calc(var(--z-sticky) + 4); display: flex; gap: var(--space-1); overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
   padding: 0 var(--space-4); background: var(--bg); border-bottom: 1px solid var(--border);
 }
 .lib-tabs::-webkit-scrollbar { display: none; }
@@ -1422,9 +1427,8 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .toolbar-actions .more-menu .icon-btn { width: 32px; height: 32px; padding: 0; justify-content: center; }
 .toolbar-new kbd, .modal-foot .btn kbd, .form-save kbd, .peek-edit kbd { margin-left: var(--space-1); padding: 0 var(--space-1); font-size: 0.7rem; line-height: 15px; border-color: color-mix(in srgb, currentColor 45%, transparent); opacity: 0.85; }
 .toolbar-count { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
-.pop { position: relative; }
 .popover {
-  position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; background: var(--surface); color: var(--text);
+  position: fixed; z-index: var(--z-popover); overflow-y: auto; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--r-tile); box-shadow: 0 2px 6px var(--shadow);
   /* Filter and Display: 12 px padding, an 80 px label column and a 220 px control column, the same width each time */
   box-sizing: border-box; width: calc(80px + 220px + 3 * var(--space-3) + 2px); padding: var(--space-3);
@@ -1482,7 +1486,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   .toolbar-new-label, .pop-trigger-label, .toolbar-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .lib-head-actions .toolbar-new kbd { display: none; }
   .list-toolbar {
-    position: sticky; top: var(--page-top, 0px); z-index: 5; margin: 0 calc(-1 * var(--space-4)) var(--space-3); padding: var(--space-2) var(--space-4);
+    position: sticky; top: var(--page-top, 0px); z-index: calc(var(--z-sticky) + 3); margin: 0 calc(-1 * var(--space-4)) var(--space-3); padding: var(--space-2) var(--space-4);
     background: var(--bg); border-bottom: 1px solid var(--border);
   }
   .toolbar-row, .toolbar-tools { flex-wrap: nowrap; }
@@ -1527,7 +1531,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   /* the global search: a button at the top right of every page's header (App.tsx), centred on the title's line;
      it opens as a sheet over the whole screen, above the keyboard (viewport.ts) */
   .page-frame { position: relative; }
-  .page-search { position: absolute; top: var(--space-5); right: var(--space-4); z-index: 4; width: var(--tap); height: var(--tap); }
+  .page-search { position: absolute; top: var(--space-5); right: var(--space-4); z-index: calc(var(--z-sticky) + 2); width: var(--tap); height: var(--tap); }
   .page-frame:has(> .page > .lib-tabs:first-child) .page-search { top: calc(var(--tabs-h) + var(--space-5)); }
   .page-frame h1 { padding-right: calc(var(--tap) + var(--space-2)); }
   .lib-head-actions { margin-right: calc(var(--tap) + var(--space-2)); }
@@ -1549,7 +1553,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 /* the grouped list */
 .glist { border-top: 1px solid var(--border); margin-bottom: var(--space-4); }
 .glist-head {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--space-2); min-height: 38px;
+  position: sticky; top: 0; z-index: var(--z-sticky); display: flex; align-items: center; gap: var(--space-2); min-height: 38px;
   background: var(--surface-2); border-bottom: 1px solid var(--border); padding-right: var(--space-3);
 }
 .glist-toggle {
@@ -1589,7 +1593,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 /* hover: a rounded tint inset 4 px from the sides (the text colour at 5 %), in over 80 ms and out over 160 ms;
    the keyboard focus: the same shape at 9 % with the focus ring */
 .glist-row::before {
-  content: ''; position: absolute; inset: 2px 4px; z-index: -1; border-radius: 6px; pointer-events: none;
+  content: ''; position: absolute; inset: 2px 4px; z-index: calc(var(--z-base) - 1); border-radius: 6px; pointer-events: none;
   background: color-mix(in srgb, var(--text) 5%, transparent); opacity: 0; transition: opacity 160ms ease-out;
 }
 @media (hover: hover) { .glist-row:hover::before { opacity: 1; transition-duration: 80ms; } }
@@ -1618,7 +1622,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .cell-spot { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
 .cell-spot .spot-tone { color: var(--text-muted); margin-right: var(--space-1); font-variant-numeric: tabular-nums; }
 .glist.virtual .glist-row, .glist.virtual .glist-head { box-sizing: border-box; }
-.glist-sticky { position: sticky; top: 0; z-index: 3; height: 0; }
+.glist-sticky { position: sticky; top: 0; z-index: calc(var(--z-sticky) + 1); height: 0; }
 /* a phone: the group headers stick under the list's toolbar (ListToolbar.tsx measures --toolbar-h) */
 @media (max-width: 759px) { .glist-head, .glist-sticky { top: calc(var(--page-top, 0px) + var(--toolbar-h, 0px)); } }
 /* a group's rows slide open and shut; over 100 rows they fade in instead (FoldBody) */
@@ -1817,7 +1821,13 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 
 /* menus */
 .menu-item { display: flex; align-items: center; gap: var(--space-2); }
-.menu-count { margin-left: auto; padding-left: var(--space-4); color: var(--text-secondary); font-weight: 400; font-size: 0.85rem; white-space: nowrap; }
+/* Today's: a label and two columns of numbers, Due and New, shared by every row */
+.today-menu { display: grid; grid-template-columns: 1fr auto auto; column-gap: var(--space-4); min-width: 280px; }
+.today-menu > * { grid-column: 1 / -1; }
+.today-menu > .menu-item, .menu-head { display: grid; grid-template-columns: subgrid; column-gap: var(--space-4); align-items: baseline; white-space: nowrap; }
+.menu-head { padding: var(--space-1) var(--space-3); font-size: 12px; line-height: 1.4; color: var(--text-secondary); text-align: right; }
+.menu-count { text-align: right; font-variant-numeric: tabular-nums; }
+.menu-count.is-zero { color: var(--text-secondary); }
 
 /* dashboard */
 .dash-head { margin: var(--space-5) 0; }
@@ -2005,7 +2015,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 }
 .mosaic-scroll.scrolls::-webkit-scrollbar { width: 6px; }
 .mosaic-scroll.scrolls::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-.mosaic-fade { display: block; position: sticky; z-index: 2; height: 4px; pointer-events: none; opacity: 0; transition: opacity 120ms ease-out; background: color-mix(in srgb, var(--surface) 88%, transparent); }
+.mosaic-fade { display: block; position: sticky; z-index: var(--z-sticky); height: 4px; pointer-events: none; opacity: 0; transition: opacity 120ms ease-out; background: color-mix(in srgb, var(--surface) 88%, transparent); }
 .mosaic-fade.top {
   top: 0; margin-bottom: calc(-1 * var(--space-1));
   box-shadow: 0 4px 0 color-mix(in srgb, var(--surface) 64%, transparent), 0 8px 0 color-mix(in srgb, var(--surface) 40%, transparent), 0 12px 0 color-mix(in srgb, var(--surface) 18%, transparent);
@@ -2029,7 +2039,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   border: 1px solid transparent; border-radius: 4px; background: transparent; cursor: pointer;
 }
 /* the magnified square: a 48 px tile with the hanzi over the square, its keyword and pinyin under it */
-.mq-mag { position: fixed; z-index: 60; width: 0; height: 0; pointer-events: none; }
+.mq-mag { position: fixed; z-index: var(--z-tooltip); width: 0; height: 0; pointer-events: none; }
 .mq-mag-tile {
   position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; box-sizing: border-box; display: grid; place-items: center;
   font-family: var(--font-hanzi); font-weight: 700; font-size: 28px; line-height: 1; color: var(--text);
@@ -2122,7 +2132,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .sessions-table .num { text-align: right; }
 /* custom tooltips (components/Tip.tsx): fixed, placed by script inside the window, right of the sidebar */
 .float-tip {
-  position: fixed; z-index: 60; pointer-events: none; max-width: 280px; display: flex; flex-direction: column; gap: 1px;
+  position: fixed; z-index: var(--z-tooltip); pointer-events: none; max-width: 280px; display: flex; flex-direction: column; gap: 1px;
   padding: var(--space-1) var(--space-2); font-size: 0.8rem; line-height: 1.4; border-radius: var(--r-control); background: var(--surface-raised); color: var(--text);
   border: 1px solid var(--border); box-shadow: 0 1px 3px var(--shadow); font-variant-numeric: tabular-nums;
 }
@@ -2134,7 +2144,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 
 /* nothing to review: a small message beside the control that was used */
 .nothing-pop {
-  position: fixed; z-index: 40; width: max-content; min-width: 240px; max-width: min(360px, calc(100vw - 16px)); box-sizing: border-box;
+  position: fixed; z-index: var(--z-popover); width: max-content; min-width: 240px; max-width: min(360px, calc(100vw - 16px)); box-sizing: border-box;
   padding: var(--space-3); font-size: 0.9rem; line-height: 1.4; display: flex; flex-direction: column; gap: var(--space-1);
   color: var(--text); background: var(--surface-raised); border: 1px solid var(--border); border-radius: var(--r-control);
   box-shadow: 0 2px 8px var(--shadow);
@@ -2147,10 +2157,10 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
    page's column makes room for it (peekRoom.ts sets data-peek-room, the shell's panel column takes its width, and the
    tiles move); narrower, it lies over the page behind a light scrim */
 @media (min-width: 1280px) { .app[data-peek-room] { --shell-peek: var(--peek-w); } }
-.peek-scrim { position: fixed; inset: 0; z-index: 14; background: color-mix(in srgb, var(--overlay) 45%, transparent); }
+.peek-scrim { position: fixed; inset: 0; z-index: calc(var(--z-panel) - 1); background: color-mix(in srgb, var(--overlay) 45%, transparent); }
 .peek-scrim.is-leaving { pointer-events: none; }
 .peek {
-  position: fixed; top: 0; right: 0; bottom: 0; z-index: 15; max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border);
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: var(--z-panel); max-width: 100vw; background: var(--surface); border-left: 1px solid var(--border);
   display: flex; flex-direction: column; box-shadow: 0 2px 8px var(--shadow);
 }
 .peek.is-leaving { pointer-events: none; }
@@ -2281,7 +2291,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   /* the panel: a screen of its own over the bar, from the right; a back arrow (and the browser's Back) closes it
      (Peek.tsx). One column: the stroke box centred, 240 px (--peek-scale for the word's hanzi), the text under it */
   .peek {
-    z-index: 30; width: 100vw; border-left: none; box-shadow: none; --peek-scale: 1.5;
+    z-index: var(--z-overlay); width: 100vw; border-left: none; box-shadow: none; --peek-scale: 1.5;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   .peek-bar { padding: 0 var(--space-4) 0 var(--space-2); height: var(--bar-h); }
@@ -2303,7 +2313,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .peek > .sheet-handle { margin: var(--space-2) auto 0; }
 .sheet-grab { touch-action: none; }
 .bottom-bar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 25; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch;
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: calc(var(--z-panel) + 1); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch;
   height: calc(var(--bar-h) + env(safe-area-inset-bottom)); padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--surface); border-top: 1px solid var(--border);
 }

@@ -30,21 +30,20 @@ paths:
 - Controls (buttons, inputs, chips, key caps) have a fixed height; only their horizontal padding is a token
 - A fixed-size element's room is that size, named in `index.css` (`--peek-w`), not a gap; chart marks exempt (`BAR_GAP`)
 - Alignment: one row shares a baseline or a centre line, repeated rows one column grid; same kind, same gap
+- Layers: only the `--z-*` tokens (sticky, panel, overlay with its scrim, popover, toast, tooltip; `--z-base` inside a box),
+  a step beside one with `calc()`; never a raw `z-index` (`test_design_rules.py`)
 - Verify layout changes by measuring gaps in Playwright (bounding boxes, within 1px), not only by screenshots
 
 ## Themes
 
-- `frontend/src/theme/themes.ts` is the only place for colours. Components use `var(--token)`; a hex, `rgb()` or
-  `hsl()` value anywhere else fails `frontend/src/theme/registry.test.ts`
+- `frontend/src/theme/themes.ts` is the only place for colours: components use `var(--token)` (`registry.test.ts`)
 - To add a theme:
   - an entry in `THEMES`, light and dark variants defining every token in `TOKENS` (`extend()` fills in v0.6 ones)
-  - its motif in `THEME_PATTERNS` (`frontend/src/theme/patterns.ts`)
-  - its id in `THEMES` of `src/ziying/settings.py`, and in the lists of `registry.test.ts` and `patterns.test.tsx`
+  - its motif in `THEME_PATTERNS` (`patterns.ts`), its id in `THEMES` of `settings.py` and in `registry.test.ts`, `patterns.test.tsx`
   - `contrast.test.ts` must pass: 7:1 for text, 4.5:1 for secondary text, accent, category, rating and status
 - The default theme is Sky after rain 雨过天青 (`sky`), light or dark by the mode (default System)
 - Sky after rain roles: `bg` is pale celadon (a deep green-black at night), `surface` the cards, `surface-raised` and
-  `surface-2` header rows and raised fills, `border` hairlines, `text` a green-black ink, `accent` celadon green for
-  links, focus and primary buttons (`accent-fill`), `accent-soft` its tint
+  `surface-2` header rows and raised fills, `border` hairlines, `text` a green-black ink, `accent` celadon (`accent-soft` its tint)
 - The other families are optional: Xuan, Focus, Ink and seal, Dunhuang, Blue and white, Classic. Xuan gives the same
   roles rice paper, ink and vermilion, names its dark variant Ink night, and sets its own rating colours
 - Category colours mark guests, places and objects everywhere: `cat-guest` is rouge in every family, then `cat-place`
@@ -75,13 +74,13 @@ paths:
   - Save is Ctrl/Cmd+Enter, Save and add next adds Shift; caps on the buttons (`.form-save`). Saving goes where Esc does
   - fields filled in automatically are no change; a control closing on Esc calls `preventDefault()` (the page stays)
 - Select: `Select.tsx`, a themed listbox, no native select (a test checks). Tooltip with layout: `Tip.tsx`; popover or
-  menu box: `PopPanel` in `Presence.tsx`; empty page: `EmptyState.tsx`
+  menu box: `PopPanel` in `Presence.tsx`, on `<body>` (`anchor.ts`): it follows its control on scroll and resize, flips and
+  shifts to stay 8 px inside the window, closes when the control scrolls out of view, gives the focus back; empty page: `EmptyState.tsx`
 - Field: `Field.tsx`: label 4 px above, helper and error 8 px under; groups 16 px apart on pages, fields 12 in dialogs;
   "optional" alone beside a label; Level 80 px wide; a failed Create or Save shakes and focuses (`invalidFields()`)
 - Toast: `showToast()` (`Toast.tsx`), 360 px; plain confirmations go in 4 s, with an action (Open) 5 s and a bar;
   errors stay; saves confirm in one. Suspend, Never show again: `showUndoToast()` (8 s, Ctrl/Cmd+Z); Delete: a dialog
-- List: `GroupedList.tsx`, one column grid for header and rows; 40 px rows; group headers on `surface-2`, the count in a
-  chip; hover a rounded tint 4 px in; virtual over 300
+- List: `GroupedList.tsx`, one column grid for header and rows; 40 px rows; group headers on `surface-2`; virtual over 300
 - Peek panel: `Peek.tsx`, 420 px on `<body>` (a phone: full screen), in `<Presence>`, its header in at once (a skeleton
   until its data: 100 ms hover or press); first element on the 16 px body padding. Character, word and day share one
   panel, swapping its content (120 ms); the page never moves, the list keeps the focus (`usePeeked()`)
@@ -96,7 +95,8 @@ paths:
   count only while filtering; its state in the address (`useListView()`). Characters open their page, a word's is in ⋯
 - A linked object (also a character): no mark in the list (a filter) or the peek panel; the character form shows the
   link, the object's dialogs "Also a character: 日" (`ObjectLink.tsx`; never link or unlink), its glyph read-only
-- Dashboard tile: a title, an optional right side, link or ⋯ menu, then the content; no icon. Dividers between rows
+- Dashboard tile: a title, an optional right side, link or ⋯ menu, then the content; no icon. Dividers between rows. Today's
+  menu: 280 px at least, plain numbers under Due and New, a 0 muted
 - One 12-column grid, rows on it (subgrid): Today 6 | Progress 6 (one height); Characters | Words 12 on their
   columns, the divider mid-gutter, the headings over Today's and Progress's (stacked under 1200 px); then
   6 | 6: Next N days, Activity; Hardest, New this week; This week, Milestones; Recent sessions 12. Under 760 px one

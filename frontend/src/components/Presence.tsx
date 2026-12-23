@@ -11,9 +11,11 @@
    stopped giving them, and only then unmounts them (Motion's AnimatePresence):
      <Presence>{open && <Modal …/>}</Presence>
    The element that moves calls usePopMotion(ref, …) and adds `is-leaving` while it leaves. */
-import { AnimatePresence, animate, usePresence } from 'motion/react'
+import { AnimatePresence, animate, useIsPresent, usePresence } from 'motion/react'
 import { useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { EASE_IN, EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, reducedTween, tween } from '../motion'
+import { FLOATING, useAnchored, usePopFocus, type Anchoring } from './anchor'
 
 export function Presence({ children }: { children: ReactNode }) {
   return <AnimatePresence>{children}</AnimatePresence>
@@ -47,10 +49,11 @@ function timing(kind: PopKind, dir: 'in' | 'out') {
 
 /** For the element that moves (`panel`, inside `root`, which fades as the backdrop when it is another element):
  *  moves it in once it is `ready` (until then it waits where it comes from) and, once it is leaving, moves it out
- *  and only then lets <Presence> unmount it. A `pop` scales from the control that had the focus when it opened.
+ *  and only then lets <Presence> unmount it. A `pop` scales from its `anchor`, or else from the control that had
+ *  the focus when it opened.
  *  Returns whether it is leaving. */
 export function usePopMotion(root: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null> = root,
-  kind: PopKind = 'pop', ready = true): boolean {
+  kind: PopKind = 'pop', ready = true, anchor?: RefObject<HTMLElement | null>): boolean {
   const [isPresent, safeToRemove] = usePresence()
   const leaving = !isPresent
   // the control that opened it: the focused element while it first renders
@@ -60,8 +63,9 @@ export function usePopMotion(root: RefObject<HTMLElement | null>, panel: RefObje
   wanted.current = isPresent
   useLayoutEffect(() => {
     const el = panel.current
-    if (!el || kind !== 'pop' || !(trigger instanceof HTMLElement) || trigger === document.body || el.contains(trigger)) return
-    const t = trigger.getBoundingClientRect()
+    const from = anchor?.current ?? trigger
+    if (!el || kind !== 'pop' || !(from instanceof HTMLElement) || from === document.body || el.contains(from)) return
+    const t = from.getBoundingClientRect()
     const p = el.getBoundingClientRect()
     if (!p.width || !t.width) return
     el.style.transformOrigin = `${Math.round(t.left + t.width / 2 - p.left)}px ${Math.round(t.top + t.height / 2 - p.top)}px`
@@ -93,13 +97,16 @@ export function usePopMotion(root: RefObject<HTMLElement | null>, panel: RefObje
   return leaving
 }
 
-/** A popover or menu box with the open and close motion. */
-export function PopPanel({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+/** A popover, menu or list box with the open and close motion, over the page (a child of <body>) and beside its
+ *  control (anchor.ts). `focus`: it takes the focus while open and gives it back to the control. */
+export function PopPanel({ className, children, anchoring, focus = false, ...rest }: HTMLAttributes<HTMLDivElement> & { anchoring: Anchoring; focus?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
-  const leaving = usePopMotion(ref)
-  return (
-    <div ref={ref} {...rest} className={`${className ?? ''} pop-anim${leaving ? ' is-leaving' : ''}`} inert={leaving || undefined}>
+  const present = useIsPresent()
+  useAnchored(ref, anchoring, present) // before the motion, which measures where the box is
+  const leaving = usePopMotion(ref, ref, 'pop', true, anchoring.anchor)
+  usePopFocus(ref, focus ? anchoring.anchor : undefined, leaving)
+  return createPortal(
+    <div ref={ref} {...rest} {...{ [FLOATING]: '' }} className={`${className ?? ''} pop-anim${leaving ? ' is-leaving' : ''}`} inert={leaving || undefined}>
       {children}
-    </div>
-  )
+    </div>, document.body)
 }

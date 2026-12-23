@@ -37,6 +37,8 @@
 //     Suspend shows an Undo toast and Undo restores the card; Enter twice on a rating records one answer; at
 //     390 px on a touch screen with a 34 px home indicator, the bar clears it, and Library, More and the peek panel
 //     close with a swipe (a short drag springs back, a drag in the body leaves the sheet).
+//   - layers: with a ⋯ menu, Filter, Display, a Select or a picker's list open, the element at each choice's centre is the
+//     choice itself (1440, 1024, 390 px); Today's menu grid; following on scroll and resize, flipping, the focus.
 // Any console error, page error or failed request fails the run. Then screenshots in Xuan paper, Ink night and
 // Focus dark at 1440×900: the sidebar expanded and collapsed (one item hovered), Dashboard with the sidebar
 // expanded and collapsed, Levels, Characters with one row hovered and with the peek panel, Guests, Places, the
@@ -467,6 +469,7 @@ const box = (sel) => (page) => page.locator(sel).evaluate((e) => { const r = e.g
 const opacityOf = (page, sel) => page.locator(sel).evaluate((e) => Number(getComputedStyle(e).opacity))
 
 async function sidebarChrome(browser) {
+  await put('/api/settings', { appearance_mode: 'light' })
   const { context, page } = await newPage(browser, { width: 1440, height: 900 })
   await go(page, '#/')
   // expanded: logo link and « apart; the footer: Import, Settings, the mode and Source code, rows of one size
@@ -3757,48 +3760,176 @@ async function batchRound(browser) {
   }
 }
 
+// ------------------------------------------------------------------ popovers over everything
+/** Every item of the open box `sel` that is not itself at its own centre point (something covers it there). */
+const covered = (page, sel, items) => page.evaluate(([s, i]) => [...document.querySelectorAll(`${s} ${i}`)].filter((e) => {
+  const r = e.getBoundingClientRect()
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+  return !(hit && (e === hit || e.contains(hit)))
+}).map((e) => e.textContent), [sel, items])
+
+async function layers(browser) {
+  const boxOf = (page, sel) => page.locator(sel).first().evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width } })
+  for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+    const { context, page } = await newPage(browser, { width, height })
+    await go(page, '#/')
+    const today = page.getByRole('button', { name: 'More for today' })
+    await today.click()
+    await pause(300)
+    const bad = await covered(page, '.menu-pop', '.menu-item')
+    const m = await page.evaluate(() => {
+      const menu = document.querySelector('.menu-pop')
+      const rect = (e) => e.getBoundingClientRect()
+      const text = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect() }
+      const rows = [...menu.querySelectorAll('.menu-item')]
+      const heads = [...menu.querySelector('.menu-head').children].slice(1)
+      const spread = (xs) => Math.max(...xs) - Math.min(...xs)
+      const column = (i) => spread([text(heads[i]).right, ...rows.map((r) => r.querySelectorAll('.menu-count')[i]).filter((c) => c.textContent).map((c) => text(c).right)])
+      const line = (e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((r) => Math.round(r.top))).size }
+      const counts = [...menu.querySelectorAll('.menu-count')].filter((c) => c.textContent)
+      const ink = getComputedStyle(menu.querySelector('.menu-item:not(:disabled)')).color
+      return {
+        n: rows.length, parent: menu.parentElement.tagName, width: rect(menu).width, inside: rect(menu).left >= 8 && rect(menu).right <= innerWidth - 8,
+        lines: Math.max(...rows.map((r) => line(r.firstElementChild))), heights: spread(rows.map((r) => rect(r).height)), due: column(0), fresh: column(1),
+        numbers: counts.every((c) => /^[\d,.\s]+$/.test(c.textContent) && getComputedStyle(c).fontVariantNumeric === 'tabular-nums'),
+        tones: counts.every((c) => (getComputedStyle(c).color === ink) === (c.textContent !== '0')),
+        divider: menu.querySelector('hr')?.previousElementSibling === rows[4] && menu.querySelector('hr').nextElementSibling === rows[5],
+        focus: document.activeElement === rows.find((r) => !r.disabled), headFocusable: menu.querySelector('.menu-head').matches('[tabindex], button, a'),
+      }
+    })
+    step(`${width} px: Today's ⋯ menu lies over everything: at each item's centre is the item itself`, bad.length === 0 && m.n === 8 && m.parent === 'BODY', JSON.stringify({ bad, n: m.n, parent: m.parent }))
+    step(`${width} px: Today's ⋯ menu: 280 px at least, one line a label, Due and New right-aligned in columns, 0 muted, a divider after the card types`,
+      m.width >= 280 && m.inside && m.lines === 1 && m.heights < 1 && m.due <= 1 && m.fresh <= 1 && m.numbers && m.tones && m.divider && m.focus && !m.headFocusable, JSON.stringify(m))
+    if (width === 1440) await page.screenshot({ path: join(out, 'today-menu.png') })
+
+    // it follows its button on scroll, closes once the button is out of view, and gives the focus back
+    const gap = async () => { const [b, p] = [await today.evaluate((e) => e.getBoundingClientRect().toJSON()), await boxOf(page, '.menu-pop')]; return { y: p.top - b.bottom, x: p.right - b.right } }
+    await page.evaluate(() => window.__pageTo(30))
+    await pause(100)
+    const scrolled = await gap()
+    await page.evaluate(() => window.__pageTo(700))
+    await pause(400)
+    const gone = await page.locator('.menu-pop').count() === 0
+    const back = await today.evaluate((e) => document.activeElement === e)
+    step(`${width} px: the menu follows its button on scroll, closes when it scrolls out of view, and the button has the focus again`,
+      Math.abs(scrolled.y - 4) <= 1 && gone && back, JSON.stringify({ scrolled, gone, back }))
+
+    // the other boxes: nothing covers their choices either
+    const over = {}
+    if (width >= 760) {
+      await page.evaluate(() => window.__pageTo(0))
+      await page.getByRole('button', { name: /^More for next/ }).click()
+      await pause(300)
+      over.forecast = await covered(page, '.menu-pop', '.menu-item')
+      await page.keyboard.press('Escape')
+      await go(page, '#/library/characters')
+      for (const [name, sel, items] of [['Filter', '.filter-pop', '.pick-option'], ['Display', '.display-pop', '.pop-label, .pop-actions .btn']]) {
+        await page.getByRole('button', { name, exact: true }).click()
+        await pause(300)
+        over[name] = await covered(page, sel, items)
+        if (name === 'Display') {
+          await page.locator('.display-pop .select-btn').first().click()
+          await pause(300)
+          over.select = await covered(page, '.select-pop', '.select-option')
+          await page.keyboard.press('Escape')
+        }
+        await page.keyboard.press('Escape')
+        await pause(250)
+        over[`${name} focus`] = await page.getByRole('button', { name, exact: true }).evaluate((e) => (document.activeElement === e ? [] : ['lost']))
+      }
+    }
+    await go(page, '#/characters/new')
+    await page.getByRole('combobox', { name: 'Guest' }).click()
+    await page.waitForSelector('.combo-list')
+    await pause(200)
+    const combo = await page.evaluate(() => {
+      const [c, l] = [document.querySelector('.combo-list'), document.activeElement.closest('.combo')].map((e) => e.getBoundingClientRect())
+      return Math.abs(c.width - l.width) <= 1 && Math.abs(c.left - l.left) <= 1
+    })
+    // (only the rows in the list's own view: the rest are scrolled out)
+    over.picker = await page.evaluate(() => {
+      const b = document.querySelector('.combo-list').getBoundingClientRect()
+      return [...document.querySelectorAll('.combo-list li')].filter((e) => {
+        const r = e.getBoundingClientRect(); const y = r.top + r.height / 2
+        return y > b.top && y < b.bottom && !e.contains(document.elementFromPoint(r.left + r.width / 2, y))
+      }).map((e) => e.textContent)
+    })
+    step(`${width} px: Filter, Display, Select, the other ⋯ menu and a picker's list are covered by nothing`, Object.values(over).every((v) => v.length === 0) && combo, JSON.stringify({ over, combo }))
+    await context.close()
+  }
+
+  // keyboard, a resize while open, and flipping above the button where there is no room under it
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+  await go(page, '#/')
+  const today = page.getByRole('button', { name: 'More for today' })
+  const at = () => page.evaluate(() => document.activeElement.textContent)
+  await today.focus()
+  await page.keyboard.press('Enter')
+  await pause(250)
+  const keys = [await at()]
+  for (const k of ['ArrowDown', 'End', 'ArrowDown', 'ArrowUp', 'Home']) { await page.keyboard.press(k); keys.push(await at()) }
+  await page.keyboard.press('Escape')
+  await pause(250)
+  const esc = await today.evaluate((e) => document.activeElement === e)
+  await page.keyboard.press('Enter')
+  await pause(250)
+  await page.keyboard.press('Tab')
+  await pause(250)
+  const tab = { closed: await page.locator('.menu-pop').count() === 0, inPage: await page.evaluate(() => !!document.activeElement.closest('main')) }
+  await today.click()
+  await pause(250)
+  await page.getByRole('menuitem', { name: /^Review by level/ }).click()
+  await page.waitForSelector('.modal')
+  await pause(300)
+  await page.keyboard.press('Escape')
+  await pause(350)
+  const dialog = await today.evaluate((e) => document.activeElement === e)
+  step('the ⋯ menu from the keyboard: arrows, Home and End move and wrap, Esc gives the focus back, Tab goes on; so does a dialog opened from it',
+    keys[0] === keys[3] && keys[0] === keys[5] && keys[2] === keys[4] && keys[1] !== keys[0] && esc && tab.closed && tab.inPage && dialog, JSON.stringify({ keys, esc, tab, dialog }))
+
+  await today.click()
+  await pause(250)
+  const inside = async () => page.evaluate(() => {
+    const [p, b] = [document.querySelector('.menu-pop'), document.querySelector('[aria-label="More for today"]')].map((e) => e.getBoundingClientRect())
+    return { x: Math.round(p.right - b.right), under: Math.round(p.top - b.bottom), over: Math.round(b.top - p.bottom), fits: p.left >= 8 && p.top >= 8 && p.bottom <= innerHeight - 8 && p.right <= innerWidth - 8 }
+  })
+  await page.setViewportSize({ width: 1100, height: 700 })
+  await pause(500)
+  const resized = await inside()
+  await page.keyboard.press('Escape')
+  await go(page, '#/')
+  // the last ⋯ button of the page, put at the bottom of a low window
+  await page.setViewportSize({ width: 1440, height: 500 })
+  const next = page.getByRole('button', { name: /^More for next/ })
+  await next.evaluate((e) => window.__pageTo(window.__pageY() + e.getBoundingClientRect().bottom - innerHeight + 20))
+  await pause(200)
+  await next.click()
+  await pause(300)
+  const flipped = await page.evaluate(() => {
+    const [p, b] = [document.querySelector('.menu-pop'), document.querySelector('[aria-label^="More for next"]')].map((e) => e.getBoundingClientRect())
+    return { over: Math.round(b.top - p.bottom), top: p.top }
+  })
+  step('the menu follows its button through a resize, inside the window, and opens above it where there is no room below',
+    resized.fits && Math.abs(resized.x) <= 1 && resized.under === 4 && flipped.over === 4 && flipped.top >= 8, JSON.stringify({ resized, flipped }))
+  await context.close()
+}
+
 const browser = await chromium.launch()
 let files = []
 try {
   // WALK_SETUP=done: against an app this run's setup has already filled (a second run of WALK_ONLY checks)
   if (process.env.WALK_SETUP !== 'done') await setup(browser)
-  const only = process.env.WALK_ONLY // filters, linked, forms, spacing, ux, motion or v062 (with the review answer): setup and those checks only
-  if (only === 'v062') { await v062(browser); await round5(browser) }
-  else if (only === 'spacing') await spacing(browser)
-  else if (only === 'linked') await linkedObjects(browser)
-  else if (only === 'forms') await formPages(browser)
-  else if (only === 'ux') await uxRound(browser)
-  else if (only === 'motion') await motionRound(browser)
-  else if (only === 'mobile') await mobileRound(browser)
-  else if (only === 'batch') await batchRound(browser)
-  else await filters(browser)
-  if (!only) {
-    await linkedObjects(browser)
-    await formPages(browser)
-    await spacing(browser)
-    await sidebarFold(browser)
-    await round6(browser)
-    await foldRealtime(browser)
-    await round8(browser)
-    await round9(browser)
-    await v062(browser)
-    await navigation(browser)
-    await levels(browser)
-    await characters(browser)
-    await columns(browser)
-    await review(browser)
-    await sidebarChrome(browser)
-    await popovers(browser)
-    await round3(browser)
-    await round4(browser)
-    await round5(browser)
-    await uxRound(browser)
-    await motionRound(browser)
-    await mobileRound(browser)
-    await batchRound(browser)
-    files = await screenshots(browser)
-    files.push(...(await bigDashboard(browser)))
+  const ROUNDS = {
+    filters, linked: linkedObjects, forms: formPages, spacing, sidebarFold, round6, foldRealtime, round8, round9, v062, navigation,
+    levels, characters, columns, review, sidebarChrome, popovers, layers, round3, round4, round5, ux: uxRound, motion: motionRound,
+    mobile: mobileRound, batch: batchRound,
+    screenshots: async (b) => { files = await screenshots(b); files.push(...(await bigDashboard(b))) },
   }
+  // WALK_ONLY=layers,ux: setup and those rounds only (each part of a split run needs an app of its own)
+  const only = process.env.WALK_ONLY?.split(',') ?? Object.keys(ROUNDS)
+  const unknown = only.filter((n) => !ROUNDS[n])
+  if (unknown.length) throw new Error(`WALK_ONLY: no round called ${unknown.join(', ')}; there are ${Object.keys(ROUNDS).join(', ')}`)
+  for (const n of only) await ROUNDS[n](browser)
 } finally {
   await browser.close()
 }

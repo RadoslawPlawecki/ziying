@@ -2,10 +2,8 @@
    The focus stays on the button; the list is read through aria-activedescendant.
    Keyboard: ↑/↓, Home/End, a typed letter jumps to the option that starts with it, Enter, Space or Tab picks, Esc
    closes the list only (the dialog or popover around it stays; the next Esc is theirs). The list is drawn over the
-   page (a portal, fixed position), so a dialog's scrolling body never cuts it off, and opens upwards when there is
-   no room below. It opens and closes with the animation of every popover. */
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { createPortal } from 'react-dom'
+   page (anchor.ts), so a dialog's scrolling body never cuts it off. It opens and closes with the animation of every popover. */
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import Icon from './Icon'
 import { PopPanel, Presence } from './Presence'
 
@@ -15,29 +13,9 @@ export type SelectOption = [string, string]
 /** The tone of a character: 1 to 5, or not chosen yet. */
 export const TONE_OPTIONS: SelectOption[] = [['', 'Choose…'], ...['1', '2', '3', '4', '5'].map((t): SelectOption => [t, t === '5' ? '5 (neutral)' : t])]
 
-const ROW = 32 // .select-option
-const PAD = 5 // .select-pop: its padding and border
-const MAX_ROWS = 8
-const MARGIN = 8
-
-/** True while a select's list is open: Esc belongs to it, not to the dialog or popover it sits in. */
-export const selectOpen = () => !!document.querySelector('.select-pop:not(.is-leaving)')
-
-/** Where the list goes: under the button, or above it when there is more room there. Every row has the same
- *  height, so nothing needs measuring. */
-function place(btn: HTMLElement, rows: number): CSSProperties {
-  const r = btn.getBoundingClientRect()
-  const want = Math.min(rows, MAX_ROWS) * ROW + 2 * PAD
-  const below = window.innerHeight - r.bottom - 4 - MARGIN
-  const above = r.top - 4 - MARGIN
-  const up = below < want && above > below
-  return {
-    // the width the button is laid out at: opened while its dialog still grows in, its box is scaled down
-    left: r.left, minWidth: btn.offsetWidth || r.width, maxWidth: Math.max(btn.offsetWidth || r.width, window.innerWidth - r.left - MARGIN),
-    maxHeight: Math.max(ROW + 2 * PAD, Math.min(want, up ? above : below)),
-    ...(up ? { bottom: window.innerHeight - r.top + 4 } : { top: r.bottom + 4 }),
-  }
-}
+/** True while a select's list, a picker's list or a ⋯ menu is open: Esc belongs to it, not to the dialog, popover or
+ *  page it sits in. */
+export const selectOpen = () => !!document.querySelector('.select-pop:not(.is-leaving), .menu-pop:not(.is-leaving), .combo-list')
 
 export default function Select({
   id, value, options, onChange, label, placeholder = 'Choose…', className, invalid, 'aria-describedby': describedBy,
@@ -58,17 +36,15 @@ export default function Select({
   const btn = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
-  const [style, setStyle] = useState<CSSProperties>({})
   // the option Enter picks, and whether the mouse put it there (a hover tint) or the keyboard (with the ring)
   const [at, setAt] = useState({ i: 0, mouse: false })
   const typed = useRef({ text: '', time: 0 })
   const current = options.findIndex(([v]) => v === value)
 
   const show = useCallback((i: number, mouse = false) => {
-    if (btn.current) setStyle(place(btn.current, options.length))
     setAt({ i: Math.max(0, i), mouse })
     setOpen(true)
-  }, [options.length])
+  }, [])
   const pick = (i: number) => {
     setOpen(false)
     if (options[i] && options[i][0] !== value) onChange(options[i][0])
@@ -76,25 +52,13 @@ export default function Select({
 
   useEffect(() => {
     if (!open) return
-    const follow = (e: Event) => {
-      if (e.target instanceof Node && list.current?.contains(e.target)) return // the list's own scrolling
-      if (btn.current) setStyle(place(btn.current, options.length))
-    }
     const outside = (e: MouseEvent) => {
       const path = e.composedPath()
       if (!path.includes(btn.current!) && !path.includes(list.current!)) setOpen(false)
     }
-    window.addEventListener('scroll', follow, true)
-    window.addEventListener('resize', follow)
-    window.addEventListener('animationend', follow, true) // opened while its dialog was still growing in
     document.addEventListener('mousedown', outside, true)
-    return () => {
-      window.removeEventListener('scroll', follow, true)
-      window.removeEventListener('resize', follow)
-      window.removeEventListener('animationend', follow, true)
-      document.removeEventListener('mousedown', outside, true)
-    }
-  }, [open, options.length])
+    return () => document.removeEventListener('mousedown', outside, true)
+  }, [open])
   useEffect(() => {
     if (open && !at.mouse) list.current?.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' })
   }, [open, at])
@@ -149,23 +113,22 @@ export default function Select({
         {/* as wide as its longest option, so choosing another never moves what is next to it */}
         <span className="select-sizer" aria-hidden="true">{[...new Set([...options.map(([, l]) => l), placeholder])].map((l) => <span key={l} data-label={l} />)}</span>
       </button>
-      {createPortal(
-        <Presence>
-          {open && (
-            <PopPanel className="select-pop" style={style} onMouseDown={(e) => e.preventDefault() /* the focus stays on the button */}>
-              <div ref={list} role="listbox" id={`${uid}-list`} aria-label={label} className="select-list">
-                {options.map(([v, l], i) => (
-                  <div key={v} id={`${uid}-${i}`} role="option" aria-selected={i === current} data-value={v}
-                       className={`select-option${i === at.i ? ` is-active${at.mouse ? '' : ' by-key'}` : ''}${v === '' ? ' is-empty' : ''}`}
-                       onMouseMove={() => { if (at.i !== i || !at.mouse) setAt({ i, mouse: true }) }} onClick={() => pick(i)}>
-                    <span className="select-option-text">{l}</span>
-                    {i === current && <Icon name="check" size={14} />}
-                  </div>
-                ))}
-              </div>
-            </PopPanel>
-          )}
-        </Presence>, document.body)}
+      <Presence>
+        {open && (
+          <PopPanel className="select-pop" anchoring={{ anchor: btn, onClose: () => setOpen(false), width: 'min' }} onMouseDown={(e) => e.preventDefault() /* the focus stays on the button */}>
+            <div ref={list} role="listbox" id={`${uid}-list`} aria-label={label} className="select-list">
+              {options.map(([v, l], i) => (
+                <div key={v} id={`${uid}-${i}`} role="option" aria-selected={i === current} data-value={v}
+                     className={`select-option${i === at.i ? ` is-active${at.mouse ? '' : ' by-key'}` : ''}${v === '' ? ' is-empty' : ''}`}
+                     onMouseMove={() => { if (at.i !== i || !at.mouse) setAt({ i, mouse: true }) }} onClick={() => pick(i)}>
+                  <span className="select-option-text">{l}</span>
+                  {i === current && <Icon name="check" size={14} />}
+                </div>
+              ))}
+            </div>
+          </PopPanel>
+        )}
+      </Presence>
     </>
   )
 }

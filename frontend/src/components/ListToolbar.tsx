@@ -6,12 +6,13 @@
    On a phone the toolbar stays under the lists' tab strip (sticky): the search across the width, Filter and Display
    as icon buttons opening a bottom sheet with the same choices, the active filters in one row that scrolls
    sideways, and the page's New button and ⋯ menu beside its title (LibraryHeader's slot). */
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ListView } from '../listState'
 import { formatNumber } from '../format'
 import Icon, { BackIcon } from './Icon'
 import { PopPanel, Presence } from './Presence'
+import { focusables, inFloating } from './anchor'
 import Select, { selectOpen } from './Select'
 import Checkbox from './Checkbox'
 import { PHONE, useMedia } from './media'
@@ -26,6 +27,7 @@ export interface Choice { id: string; label: string }
 function usePopover(phone: boolean) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
+  const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open || phone) return
     // a press outside closes it. Checked in the capture phase and on the event's path: a choice inside it may
@@ -33,18 +35,17 @@ function usePopover(phone: boolean) {
     // pressed option is then no longer in the document by the time the press bubbles up here
     const click = (e: MouseEvent) => {
       const el = box.current
-      // (the list of a select inside it is drawn over the page, outside its box)
-      const path = e.composedPath()
-      if (el && !path.includes(el) && !path.some((n) => n instanceof Element && n.classList.contains('select-pop'))) setOpen(false)
+      // (its box, and the list of a select in it, are drawn over the page, outside the button's element)
+      if (el && !e.composedPath().includes(el) && !inFloating(e)) setOpen(false)
     }
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !selectOpen()) { e.stopPropagation(); setOpen(false); (box.current?.querySelector('.pop-trigger') as HTMLElement | null)?.focus() }
+      if (e.key === 'Escape' && !selectOpen()) { e.stopPropagation(); setOpen(false) } // the focus goes back to its button (PopPanel)
     }
     document.addEventListener('mousedown', click, true)
     document.addEventListener('keydown', key, true)
     return () => { document.removeEventListener('mousedown', click, true); document.removeEventListener('keydown', key, true) }
   }, [open, phone])
-  return { open, setOpen, box }
+  return { open, setOpen, box, btn }
 }
 
 /** A command list: a field that narrows the choices under it; ↑/↓ move, Enter or a click picks. In a value list
@@ -104,7 +105,7 @@ function FilterButton({ fields, view, setView, editing, setEditing }: {
   const f = fields.find((x) => x.key === field)
   return (
     <div className="pop" ref={pop.box}>
-      <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} aria-label="Filter" onClick={() => pop.setOpen(!pop.open)}>
+      <button ref={pop.btn} type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} aria-label="Filter" onClick={() => pop.setOpen(!pop.open)}>
         <Icon name="filter" /><span className="pop-trigger-label">Filter</span>
       </button>
       <Presence>
@@ -113,7 +114,7 @@ function FilterButton({ fields, view, setView, editing, setEditing }: {
             ? <PickList key="fields" label="Filter field" placeholder="Filter by…" items={fields.map((x) => [x.key, x.label])} onPick={setField} focus={!phone} />
             : <PickList key={f.key} label={f.label} title={f.label} placeholder={`${f.label}…`} items={f.values} onBack={() => setField(null)} focus={!phone}
                         onPick={(v) => { setView({ filters: { ...view.filters, [f.key]: v } }); pop.setOpen(false) }} />
-          return <ToolPanel phone={phone} label={f ? `Filter by ${f.label}` : 'Filter'} className="filter-pop" onClose={() => pop.setOpen(false)}>{body}</ToolPanel>
+          return <ToolPanel phone={phone} anchor={pop.btn} label={f ? `Filter by ${f.label}` : 'Filter'} className="filter-pop" onClose={() => pop.setOpen(false)}>{body}</ToolPanel>
         })()}
       </Presence>
     </div>
@@ -132,12 +133,12 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
   const toggleCol = (id: string) => setView({ cols: cols.includes(id) ? cols.filter((c) => c !== id) : columns.map((c) => c.id).filter((c) => c === id || cols.includes(c)) })
   return (
     <div className="pop" ref={pop.box}>
-      <button type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} aria-label="Display" onClick={() => pop.setOpen(!pop.open)}>
+      <button ref={pop.btn} type="button" className="btn small pop-trigger" aria-haspopup="dialog" aria-expanded={pop.open} aria-label="Display" onClick={() => pop.setOpen(!pop.open)}>
         <Icon name="display" /><span className="pop-trigger-label">Display</span>
       </button>
       <Presence>
         {pop.open && (
-          <ToolPanel phone={phone} label="Display" className="display-pop" onClose={() => pop.setOpen(false)}>
+          <ToolPanel phone={phone} anchor={pop.btn} label="Display" className="display-pop" onClose={() => pop.setOpen(false)}>
             <div className="pop-grid">
               {groups.length > 1 && (
                 <>
@@ -183,10 +184,19 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
 }
 
 /** Filter's or Display's box: a popover under its button, or on a phone a sheet at the bottom of the screen. */
-function ToolPanel({ phone, label, className, onClose, children }: { phone: boolean; label: string; className: string; onClose: () => void; children: ReactNode }) {
+function ToolPanel({ phone, anchor, label, className, onClose, children }: { phone: boolean; anchor: RefObject<HTMLButtonElement | null>; label: string; className: string; onClose: () => void; children: ReactNode }) {
+  // Tab past either end closes it and goes on from its button, as if the box still stood beside it
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || e.defaultPrevented) return
+    const items = focusables(e.currentTarget)
+    if (document.activeElement !== (e.shiftKey ? items[0] : items[items.length - 1])) return
+    if (e.shiftKey) e.preventDefault() // back onto the button itself
+    anchor.current?.focus({ preventScroll: true })
+    onClose()
+  }
   return phone
     ? <Sheet label={label} className="tool-sheet" onClose={onClose}>{children}</Sheet>
-    : <PopPanel className={`popover ${className}`} role="dialog" aria-label={label}>{children}</PopPanel>
+    : <PopPanel className={`popover ${className}`} role="dialog" aria-label={label} anchoring={{ anchor, onClose }} focus onKeyDown={onKeyDown}>{children}</PopPanel>
 }
 
 export default function ListToolbar({

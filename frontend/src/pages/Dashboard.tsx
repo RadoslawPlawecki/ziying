@@ -295,24 +295,35 @@ export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; ra
  *  PeekFrame): the date as its title, then a row per card in the order they fall due: the item (hanzi, initial or
  *  final), its name and the card type. A character's or a word's row opens it in the peek panel. J and K move
  *  through the rows that open, Enter opens one; Esc closes and the focus goes back to the day's bar. */
+/** An item of Today's ⋯ menu: its label, then its numbers under the menu's Due and New headings (a 0 muted). */
+function CountItem({ label, due, fresh, disabled, onClick }: { label: string; due?: number; fresh?: number; disabled?: boolean; onClick: () => void }) {
+  const said = [label, due != null && `${formatNumber(due)} due`, fresh != null && `${formatNumber(fresh)} new`].filter(Boolean).join(', ')
+  const count = (n?: number) => <span className={`menu-count${n ? '' : ' is-zero'}`}>{n != null && formatNumber(n)}</span>
+  return (
+    <button type="button" role="menuitem" className="menu-item" aria-label={said} disabled={disabled} onClick={onClick}>
+      <span>{label}</span>{count(due)}{count(fresh)}
+    </button>
+  )
+}
+
 /** A tile's title, its quiet link (named after the title for screen readers) and its ⋯ menu. */
-function TileHead({ title, link, menu, extra }: { title: string; link?: { href: string; label: string }; menu?: ReactNode; extra?: ReactNode }) {
+function TileHead({ title, link, menu, menuClass, extra }: { title: string; link?: { href: string; label: string }; menu?: ReactNode; menuClass?: string; extra?: ReactNode }) {
   return (
     <div className="tile-head">
       <h2 className="tile-title">{title}</h2>
       {extra}
       {link && <a className="tile-link" href={link.href} aria-label={link.label === 'Open' ? `Open ${title}` : undefined}>{link.label}</a>}
-      {menu && <MoreMenu label={`More for ${title.toLowerCase()}`}>{menu}</MoreMenu>}
+      {menu && <MoreMenu label={`More for ${title.toLowerCase()}`} className={menuClass}>{menu}</MoreMenu>}
     </div>
   )
 }
 
 /** A dashboard tile: a header row (title, something on its right, an optional quiet link or ⋯ menu), then its
  *  content. `span` is its share of a row of 12; a row shares out the width of tiles it does not show. */
-function Tile({ title, link, menu, extra, className, children, pattern, span }: {
-  title: string; link?: { href: string; label: string }; menu?: ReactNode; extra?: ReactNode; className?: string; children: ReactNode; pattern?: boolean; span?: number
+function Tile({ title, link, menu, menuClass, extra, className, children, pattern, span }: {
+  title: string; link?: { href: string; label: string }; menu?: ReactNode; menuClass?: string; extra?: ReactNode; className?: string; children: ReactNode; pattern?: boolean; span?: number
 }) {
-  const head = <TileHead title={title} link={link} menu={menu} extra={extra} />
+  const head = <TileHead title={title} link={link} menu={menu} menuClass={menuClass} extra={extra} />
   const style = span ? ({ '--span': span } as CSSProperties) : undefined
   return pattern
     ? <PatternSurface as="section" className={`dtile ${className ?? ''}`} aria-label={title} style={style}>{head}{children}</PatternSurface>
@@ -1059,6 +1070,7 @@ export default function DashboardPage() {
     if (el?.isConnected) el.focus({ preventScroll: true })
   }
   const kindCount = (ks: Kind[], key: 'due' | 'new') => ks.reduce((s, k) => s + (d.by_kind[k]?.[key] ?? 0), 0)
+  const newToday = d.new_today + d.new_words_today
   const dismiss = async (key: string) => { await api.post(`/api/milestones/${key}/dismiss`); load() }
   const sessionTypes: [string, Kind[], string][] = [
     ['guest', ['guest'], L.kind('guest')],
@@ -1104,19 +1116,16 @@ export default function DashboardPage() {
       <div className="dash-rows">
         <Row className="dash-row-top">{[
           <Tile key="today" title="Today" className="t-today" pattern span={6}
-            menu={<>
+            menuClass="today-menu" menu={<>
+              {/* the numbers' headings: seen only, each item says its numbers itself */}
+              <div className="menu-head" aria-hidden="true"><span /><span>Due</span><span>New</span></div>
               {sessionTypes.map(([kinds, ks, label]) => (
-                <button key={kinds} type="button" role="menuitem" className="menu-item" onClick={() => startReview({ mode: 'due', kinds })}>
-                  {label}<span className="menu-count parts"><span>{formatNumber(kindCount(ks, 'due'))} due</span><span>{formatNumber(kindCount(ks, 'new'))} new</span></span>
-                </button>
+                <CountItem key={kinds} label={label} due={kindCount(ks, 'due')} fresh={kindCount(ks, 'new')} onClick={() => startReview({ mode: 'due', kinds })} />
               ))}
-              <button type="button" role="menuitem" className="menu-item" disabled={d.overdue === 0} onClick={() => startReview({ mode: 'overdue' })}>
-                Overdue only<span className="menu-count">{formatNumber(d.overdue)}</span>
-              </button>
-              <button type="button" role="menuitem" className="menu-item" disabled={d.new_today + d.new_words_today === 0} onClick={() => startReview({ mode: 'new' })}>
-                New cards only<span className="menu-count">{formatNumber(d.new_today + d.new_words_today)}</span>
-              </button>
-              <button type="button" role="menuitem" className="menu-item" onClick={() => setByLevel(true)}>Review by level…</button>
+              <hr className="pop-sep" />
+              <CountItem label="Overdue only" due={d.overdue} disabled={d.overdue === 0} onClick={() => startReview({ mode: 'overdue' })} />
+              <CountItem label="New cards only" fresh={newToday} disabled={newToday === 0} onClick={() => startReview({ mode: 'new' })} />
+              <CountItem label="Review by level…" onClick={() => setByLevel(true)} />
             </>}>
             {/* the ring: the reviews done today, filling by done over done and left; the figures beside it, top-aligned */}
             <div className="today-body">

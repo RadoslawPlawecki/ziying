@@ -1,13 +1,14 @@
 /* Taking an item out of review instead of deleting it. "Suspend from review" is the visible action;
    deleting sits behind the ⋯ menu and asks for the item's key typed by hand, because it also
    removes the review history. */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { api, type LinkedObject } from '../api'
 import { showUndoToast } from './Toast'
 import { useLabels } from '../settings'
 import Icon from './Icon'
 import { Modal } from './Pickers'
 import { PopPanel, Presence } from './Presence'
+import { focusables, inFloating } from './anchor'
 
 export type ItemEntity = 'characters' | 'guests' | 'places' | 'objects' | 'words'
 
@@ -54,24 +55,47 @@ export function SuspendButton({
   )
 }
 
-/** A small ⋯ menu for rarely used actions. */
-export function MoreMenu({ label, children }: { label: string; children: ReactNode }) {
+/** A small ⋯ menu for rarely used actions. Its first item has the focus when it opens; ↑/↓, Home and End move, Enter
+ *  or Space picks, Esc closes it and Tab goes on from the ⋯ button, which gets the focus back. */
+export function MoreMenu({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
+  const btn = useRef<HTMLButtonElement>(null)
+  const close = () => setOpen(false)
   useEffect(() => {
     if (!open) return
-    const click = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const click = (e: MouseEvent) => { if (!inFloating(e) && !btn.current?.contains(e.target as Node)) setOpen(false) }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); setOpen(false) } } // this Esc is the menu's, not the page's
     document.addEventListener('mousedown', click)
     document.addEventListener('keydown', key)
     return () => { document.removeEventListener('mousedown', click); document.removeEventListener('keydown', key) }
   }, [open])
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Tab') { btn.current?.focus({ preventScroll: true }); close(); return } // the browser then moves on from the button
+    const items = focusables(e.currentTarget)
+    const i = items.indexOf(document.activeElement as HTMLElement)
+    const to = e.key === 'ArrowDown' ? (i + 1) % items.length : e.key === 'ArrowUp' ? (i <= 0 ? items.length : i) - 1
+      : e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : null
+    if (to === null || e.ctrlKey || e.metaKey || e.altKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    items[to]?.focus()
+  }
   return (
-    <div className="more-menu" ref={box}>
-      <button type="button" className="btn ghost icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <div className="more-menu">
+      <button ref={btn} type="button" className="btn ghost icon-btn" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="more" />
       </button>
-      <Presence>{open && <PopPanel className="menu-pop" role="menu" onClick={() => setOpen(false)}>{children}</PopPanel>}</Presence>
+      <Presence>
+        {open && (
+          <PopPanel className={`menu-pop${className ? ` ${className}` : ''}`} role="menu" aria-label={label} anchoring={{ anchor: btn, onClose: close, align: 'end' }} focus
+                    onKeyDown={onKeyDown}
+                    // before the item acts: a dialog it opens then gives the focus back to the ⋯ button
+                    onClickCapture={(e) => { if ((e.target as Element).closest('.menu-item')) btn.current?.focus({ preventScroll: true }) }}
+                    onClick={(e) => { if ((e.target as Element).closest('.menu-item')) close() }}>
+            {children}
+          </PopPanel>
+        )}
+      </Presence>
     </div>
   )
 }
