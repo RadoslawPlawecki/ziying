@@ -982,21 +982,27 @@ def media_folder(kind: str) -> Path:
 
 
 def suggest_palace(conn: sqlite3.Connection, pinyin: str) -> dict[str, Any]:
-    """The existing guest and place a syllable points to (its initial and final), or None. Only ever
-    suggests items you created; never creates one."""
-    from .pinyin import fold, palace_candidates
+    """The existing guest and place a syllable points to, or None. Only ever suggests items you created; never
+    creates one. The initial is the longest one among your guests that starts the syllable (ti- before t- for
+    tǐ); the final is the rest, and an empty rest is the -Ø place. A syllable no guest of yours starts (ài, or
+    shì without an sh- guest) is split the standard way, with its usual spellings (palace_candidates())."""
+    from .pinyin import ZERO, fold, palace_candidates, split_initial, split_tone
 
     try:
         inits, finals = palace_candidates(pinyin)
+        base = fold(split_tone(pinyin)[0])
     except ValueError:
         return {"guest": None, "place": None}
-
-    def find(table: str, col: str, wanted: list[str]) -> int | None:
-        rows = {fold(r[col]).strip("-").strip(): r["id"] for r in conn.execute(f"SELECT id, {col} FROM {table}")}
-        return next((rows[w] for w in wanted if w in rows), None)
-
-    g = find("guest", "initial", inits)
-    p = find("place", "final", finals)
+    guests = {fold(r["initial"]).strip("-").strip(): r["id"] for r in conn.execute("SELECT id, initial FROM guest")}
+    places = {fold(r["final"]).strip("-").strip(): r["id"] for r in conn.execute("SELECT id, final FROM place")}
+    standard = fold(split_initial(split_tone(pinyin)[0])[0])
+    # your own initials that start the syllable, longest first; the standard one keeps its usual final spellings
+    own = sorted((i for i in guests if i not in ZERO and base.startswith(i)), key=len, reverse=True)
+    if own and own[0] != standard:
+        rest = base[len(own[0]):]
+        inits, finals = [own[0]], (list(ZERO) if not rest else [rest])
+    g = next((guests[w] for w in inits if w in guests), None)
+    p = next((places[w] for w in finals if w in places), None)
     return {"guest": guest_row(conn, g) if g else None, "place": place_row(conn, p) if p else None}
 
 

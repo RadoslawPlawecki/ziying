@@ -344,3 +344,17 @@ def test_suggest_palace_only_picks_existing_items(client):
     r = client.get("/api/suggest/palace", params={"pinyin": "ài"}).json()
     assert r["guest"]["initial"] == "Ø-" and r["place"] is None
     assert client.get("/api/suggest/palace", params={"pinyin": "x y"}).json() == {"guest": None, "place": None}
+
+
+def test_suggest_palace_takes_the_longest_initial_among_your_guests(client):
+    for g in ({"initial": "t-", "name": "Tom", "category": "male"}, {"initial": "ti-", "name": "Tina", "category": "female"}):
+        assert client.post("/api/content/guests", json=g).status_code == 200
+    for p in ({"final": "-Ø", "name": "Void"}, {"final": "-an", "name": "Bank"}, {"final": "-a", "name": "Attic"},
+              {"final": "-i", "name": "Igloo"}, {"final": "-ian", "name": "Inn"}):
+        assert client.post("/api/content/places", json=p).status_code == 200
+    pair = lambda py: (lambda r: (r["guest"] and r["guest"]["initial"], r["place"] and r["place"]["final"]))(
+        client.get("/api/suggest/palace", params={"pinyin": py}).json())
+    assert pair("tǐ") == ("ti-", "-Ø")  # ti- before t-, the empty rest is -Ø (not t- with -i)
+    assert pair("tiān") == ("ti-", "-an")  # the rest, not the standard final -ian
+    assert pair("tā") == ("t-", "-a")
+    assert pair("ti3") == ("ti-", "-Ø")  # tone numbers too
