@@ -17,7 +17,9 @@ import { EASE_IN_OUT, MOTION, prefersReducedMotion, tween } from './motion'
 
 /** From this width the panel pushes the page; under it, it lies over the page. */
 export const PUSH = '(min-width: 1280px)'
-const ROOM = 'peek-room'
+/** On .app: the shell's panel column takes the panel's width (index.css). An attribute, not a class: React rewrites
+ *  .app's className whenever the sidebar folds or a review starts, and would take a class away. */
+const ROOM = 'data-peek-room'
 const TILES = 'main .dtile'
 
 interface Box { x: number; y: number; w: number; h: number }
@@ -51,8 +53,8 @@ function keeper(): () => void {
 }
 
 const app = () => document.querySelector<HTMLElement>('.app')
-const roomOn = () => !!app()?.classList.contains(ROOM)
-const setRoom = (on: boolean) => { app()?.classList.toggle(ROOM, on) }
+const roomOn = () => !!app()?.hasAttribute(ROOM)
+const setRoom = (on: boolean) => { app()?.toggleAttribute(ROOM, on) }
 
 /** Where it is seen (a running move included), in the same coordinates. */
 function seen(el: HTMLElement): Box {

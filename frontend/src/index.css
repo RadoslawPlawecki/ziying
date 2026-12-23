@@ -464,9 +464,19 @@ details[open] > summary::before { transform: none; }
    Folding: the labels fade out over the first 80 ms, then the width moves; unfolding: the width moves first and
    the labels fade in over its last 80 ms. The page follows the width as it moves (layoutMove.ts for the parts
    laid out in code). */
-.app { --side-w: 236px; --side-w-collapsed: 56px; --side-cur: var(--side-w); min-height: 100vh; }
+/* The shell is one grid, sidebar | main | panel: <main> is the middle column and always gets the width the other two
+   leave, whatever the sidebar's state and whether the panel is open. The sidebar and the side panel stay fixed
+   (the panel on <body>, Peek.tsx) and lie over their columns: --shell-side is the sidebar's room (its moving width,
+   the folded width under 1100 px, none in a review or on a phone), --shell-peek the panel's (its width at 1280 px
+   and wider while it is open, peekRoom.ts: data-peek-room, an attribute React never rewrites). */
+.app {
+  --side-w: 236px; --side-w-collapsed: 56px; --side-cur: var(--side-w); min-height: 100vh;
+  --shell-side: var(--side-cur); --shell-peek: 0px;
+  display: grid; grid-template-columns: var(--shell-side) minmax(0, 1fr) var(--shell-peek);
+}
 .app.side-collapsed { --side-cur: var(--side-w-collapsed); }
-.app > main { position: relative; margin-left: var(--side-cur); min-width: 0; }
+.app > main { position: relative; grid-column: 2; grid-row: 1; min-width: 0; }
+.app > :not(main) { grid-column: 1 / -1; }
 /* From 760 px up the window never scrolls: <main> is the scroll area, as high as the window, with a thin scrollbar
    in --scrollbar and its room kept (a revealed answer never shifts the page). The sidebar, the side panel and the
    toasts stay where they are; on a phone the window scrolls. Every script reads the position through scroll.ts. */
@@ -480,10 +490,10 @@ details[open] > summary::before { transform: none; }
 }
 /* below 1100 px the sidebar starts folded; opened there, it lies over the page instead of pushing it */
 @media (max-width: 1099px) {
-  .app > main, .app.side-collapsed > main { margin-left: var(--side-w-collapsed); }
+  .app { --shell-side: var(--side-w-collapsed); }
   .app:not(.side-collapsed) .sidebar { box-shadow: 1px 0 0 var(--border), 0 2px 8px var(--shadow); }
 }
-.app.app-review > main { margin-left: 0; }
+.app.app-review { --shell-side: 0px; }
 .app.app-review .sidebar { display: none; }
 .sidebar {
   position: fixed; top: 0; left: 0; bottom: 0; z-index: 20; width: var(--side-cur); background: var(--surface); border-right: 1px solid var(--border);
@@ -2131,9 +2141,9 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 
 /* ------------------------------------------------------------------ v0.6.1: peek panel and row audio */
 /* the panel at the right slides in and out through Motion (Presence.tsx, `slide-x`). At 1280 px and wider the
-   page's column makes room for it (peekRoom.ts sets .peek-room and moves the tiles); narrower, it lies over the
-   page behind a light scrim */
-@media (min-width: 1280px) { .app.peek-room > main { margin-right: var(--peek-w); } }
+   page's column makes room for it (peekRoom.ts sets data-peek-room, the shell's panel column takes its width, and the
+   tiles move); narrower, it lies over the page behind a light scrim */
+@media (min-width: 1280px) { .app[data-peek-room] { --shell-peek: var(--peek-w); } }
 .peek-scrim { position: fixed; inset: 0; z-index: 14; background: color-mix(in srgb, var(--overlay) 45%, transparent); }
 .peek-scrim.is-leaving { pointer-events: none; }
 .peek {
@@ -2255,7 +2265,8 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
    sheet standing on the bar. */
 @media (max-width: 759px) {
   /* room under the page for the bar, the Review button standing a quarter of its size out of it, and the home indicator */
-  .app > main, .app.side-collapsed > main { margin-left: 0; padding-bottom: calc(var(--bar-h) + var(--fab-size) / 4 + env(safe-area-inset-bottom)); }
+  .app { --shell-side: 0px; --shell-peek: 0px; }
+  .app > main { padding-bottom: calc(var(--bar-h) + var(--fab-size) / 4 + env(safe-area-inset-bottom)); }
   .app.app-review > main { padding-bottom: 0; }
   .page { padding: var(--space-2) var(--space-4) var(--space-6); }
   h1 { font-size: 1.75rem; }

@@ -3518,6 +3518,57 @@ async function batchRound(browser) {
       JSON.stringify(r))
   }
 
+  // 3d. the shell is one grid, sidebar | main | panel: for every combination of the sidebar (expanded, collapsed) and
+  // the panel (open, closed), at 1440 and 1920 px, <main> takes exactly the width the two leave and no tile's box meets
+  // the panel's; folding or unfolding the sidebar with the panel open moves only <main>'s left edge, on every frame
+  {
+    const shell = () => {
+      const main = document.querySelector('.app > main').getBoundingClientRect(), side = document.querySelector('.sidebar').getBoundingClientRect()
+      const p = document.querySelector('aside.peek'), pb = p && p.getBoundingClientRect()
+      const panel = pb && pb.left < innerWidth - 1 ? pb : null
+      const tiles = [...document.querySelectorAll('main .dtile')].map((t) => t.getBoundingClientRect())
+      return { open: !!panel, side: Math.round(side.width), mainLeft: Math.round(main.left - side.right), mainRight: Math.round(innerWidth - main.right - (panel ? panel.width : 0)),
+        panelLeft: panel ? Math.round(panel.left) : null, under: panel ? tiles.filter((t) => t.right > panel.left + 0.5).length : 0, tiles: tiles.length }
+    }
+    const res = {}
+    for (const width of [1440, 1920]) {
+      const { context, page } = await clockPage(browser, { width, height: 900 })
+      await go(page, '#/')
+      await page.waitForSelector('.t-today .review-all')
+      await pause(600)
+      const r = { combos: {}, moves: {} }
+      r.combos['expanded, closed'] = await page.evaluate(shell)
+      await page.locator('.mosaic .mq').first().click()
+      await page.waitForSelector('aside.peek .peek-content')
+      await pause(700)
+      r.combos['expanded, open'] = await page.evaluate(shell)
+      for (const name of ['fold', 'unfold']) {
+        await freeze(page)
+        await page.keyboard.press('[')
+        r.moves[name] = await frames(page, 24, shell)
+        await thaw(page)
+        await pause(300)
+        if (name === 'fold') r.combos['collapsed, open'] = await page.evaluate(shell)
+      }
+      await page.keyboard.press('[')
+      await pause(700)
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => !document.querySelector('aside.peek'), null, { timeout: 5000 }).catch(() => {})
+      await pause(300)
+      r.combos['collapsed, closed'] = { ...(await page.evaluate(shell)), left: await page.evaluate(() => { const p = document.querySelector('aside.peek'); return p ? { opacity: getComputedStyle(p).opacity, transform: getComputedStyle(p).transform, focus: document.activeElement?.className } : null }) }
+      await context.close()
+      res[width] = r
+    }
+    const okBox = (v) => v.tiles > 0 && Math.abs(v.mainLeft) <= 1 && Math.abs(v.mainRight) <= 1 && v.under === 0
+    const okMove = (fs) => fs.length > 0 && fs.every((f) => f.open && okBox(f)) && new Set(fs.map((f) => f.panelLeft)).size === 1 && new Set(fs.map((f) => f.side)).size > 2
+    const sides = (r) => [r.combos['expanded, closed'].side, r.combos['expanded, open'].side, r.combos['collapsed, open'].side, r.combos['collapsed, closed'].side]
+    step('the shell at 1440 and 1920 px, sidebar expanded or collapsed and the panel open or closed: <main> takes exactly the width left, no tile lies under the panel; folding and unfolding with the panel open move only <main>\'s left edge, on every frame',
+      Object.values(res).every((r) => Object.values(r.combos).every(okBox) && r.combos['expanded, open'].open && r.combos['collapsed, open'].open
+        && !r.combos['expanded, closed'].open && !r.combos['collapsed, closed'].open && sides(r)[0] === sides(r)[1] && sides(r)[2] === sides(r)[3] && sides(r)[0] > sides(r)[2]
+        && okMove(r.moves.fold) && okMove(r.moves.unfold)),
+      JSON.stringify(Object.fromEntries(Object.entries(res).map(([w, r]) => [w, { combos: r.combos, fold: r.moves.fold.filter((f) => !okBox(f)).slice(0, 3), unfold: r.moves.unfold.filter((f) => !okBox(f)).slice(0, 3), frames: r.moves.fold.length }]))))
+  }
+
   // 4. a phone: search in the header, the Settings tabs and the swipes, rows, tables, the panel's Status
   {
     const width = 390, height = 800

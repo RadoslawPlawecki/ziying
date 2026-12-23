@@ -80,15 +80,16 @@ paths:
   "optional" alone beside a label; Level 80 px wide; a failed Create or Save shakes and focuses (`invalidFields()`)
 - Toast: `showToast()` (`Toast.tsx`), 360 px; plain confirmations go in 4 s, with an action (Open) 5 s and a bar;
   errors stay; saves confirm in one. Suspend, Never show again: `showUndoToast()` (8 s, Ctrl/Cmd+Z); Delete: a dialog
-- List: `GroupedList.tsx`; one column grid for header and rows
-  - 40 px rows; group headers on `surface-2` with the count in a chip; hover a rounded tint 4 px in; virtual over 300
+- List: `GroupedList.tsx`, one column grid for header and rows; 40 px rows; group headers on `surface-2`, the count in a
+  chip; hover a rounded tint 4 px in; virtual over 300
 - Peek panel: `Peek.tsx`, 420 px at the right on `<body>` (a phone: the whole screen), in `<Presence>`; it slides in at
   once with its header (a skeleton until its data, loaded on a 100 ms hover or a press). A character, a word and a day's
   cards share one panel: another swaps its content (120 ms), the page never moves; the list keeps the focus. `usePeeked()`
 
 ## Layout
 
-- From 760 px up only `<main>` scrolls (thin scrollbar), a phone the window; scroll positions only via `scroll.ts`
+- The shell is one grid, sidebar | main | panel (`.app`): `<main>` gets the rest; sidebar and panel lie fixed over their
+  columns (`data-peek-room`, not a class React rewrites). From 760 px only `<main>` scrolls, a phone the window (`scroll.ts`)
 - Every page header (`.edit-head`, `.page-band`, `.lib-head`, `.dash-head`): 32 px above it, 24 px to the content;
   8 px between a back link and the title, 12 px under a list's toolbar, 24 px between Dashboard tiles
 - Library toolbar: search, Filter, Display, New (`N`; a dialog: Create, Create and add another), the ⋯ menu; a result
@@ -125,8 +126,7 @@ paths:
 - Peek panel and edit dialogs fill the screen (dialogs over the keyboard: `viewport.ts`); back a 44 px chevron; the
   panel has a history entry (Back closes it), Status a block a card. Confirmations stay cards. No key caps; ratings 2 by 2
 - 44 px targets (`--tap`); under 32 px a `::before` hit area (`--hit`), at most halfway to its neighbours. Sheets close
-  with a swipe down on handle or header (`useSwipeDismiss.ts`). Hover only in `@media (hover: hover)`; a 500 ms long
-  press shows the magnifier or tooltip (`useLongPress.ts`)
+  with a swipe down (`useSwipeDismiss.ts`). Hover only in `@media (hover: hover)`; a 500 ms long press (`useLongPress.ts`)
 
 ## Sidebar
 
