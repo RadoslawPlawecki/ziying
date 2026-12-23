@@ -915,35 +915,48 @@ button.heat:focus { outline: none; }
 .auto > input, .auto > .select-btn, .auto .combo-picked .picked { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 
 /* ------------------------------------------------------------------ toast */
-/* bottom right, 16 px from the edges, up to three stacked upwards; left-aligned: an icon column (20 px, on
-   the first line), the title (600) and a muted line, the action as a text button, a close button */
+/* bottom right, 16 px from the edges, up to three stacked upwards; compact and calm: at most 360 px, 12 px padding,
+   a hairline border. One alignment rule: the 16 px icon, the title's first line (14 px, 600), the action and × all
+   sit on the title line (--toast-line high, each centred on it); the muted 13 px line under the title, starting
+   with the title text */
 .toast-host {
   position: fixed; right: 16px; bottom: 16px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2);
-  width: min(420px, calc(100vw - 32px)); pointer-events: none;
+  width: min(360px, calc(100vw - 32px)); pointer-events: none;
 }
 .toast-box {
-  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; align-items: start; column-gap: var(--space-2); width: 100%; box-sizing: border-box;
-  pointer-events: auto; text-align: left; background: var(--surface-raised); color: var(--text);
+  --toast-line: 20px;
+  display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; align-items: start; column-gap: var(--space-2); width: 100%; box-sizing: border-box;
+  pointer-events: auto; text-align: left; background: var(--surface-raised); color: var(--text); font-size: 0.875rem;
   border: 1px solid var(--border); border-radius: var(--r-tile); padding: var(--space-3); box-shadow: 0 2px 8px var(--shadow);
-  animation: toast-in 0.18s ease-out;
+  animation: toast-in 0.18s ease-out; position: relative; overflow: hidden;
 }
-.toast-icon { display: flex; align-items: center; height: 1.4em; color: var(--success); }
+/* the countdown, only where the time matters (an action): 2 px along the bottom edge, in the accent, from full
+   width to nothing over the toast's lifetime (its duration inline), by scaleX; paused with the timer (Toast.tsx) */
+.toast-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); transform-origin: left center;
+  animation: toast-count linear forwards; pointer-events: none;
+}
+@keyframes toast-count { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast-icon { grid-row: 1; display: flex; align-items: center; height: var(--toast-line); color: var(--success); }
 .toast-box.is-error .toast-icon { color: var(--danger); }
-.toast-text { min-width: 0; line-height: 1.4; }
-.toast-title { font-weight: 600; overflow-wrap: anywhere; }
-.toast-detail { font-size: 0.875rem; color: var(--text-secondary); margin-top: var(--space-1); overflow-wrap: anywhere; }
+.toast-text { display: contents; }
+.toast-title { grid-row: 1; grid-column: 2; min-width: 0; font-size: 0.875rem; font-weight: 600; line-height: var(--toast-line); overflow-wrap: anywhere; }
+.toast-detail { grid-row: 2; grid-column: 2 / -1; min-width: 0; font-size: 0.8125rem; line-height: 1.4; color: var(--text-secondary); margin-top: var(--space-1); overflow-wrap: anywhere; }
 .toast-action {
-  align-self: center; padding: var(--space-1) var(--space-2); font: inherit; font-weight: 600; font-size: 0.9rem; color: var(--text);
+  grid-row: 1; grid-column: 3; display: inline-flex; align-items: center; height: var(--toast-line); box-sizing: border-box; padding: 0 var(--space-2); font: inherit; font-weight: 600; font-size: 0.8125rem; color: var(--text);
   background: none; border: none; border-radius: var(--r-control); cursor: pointer; text-decoration: none; white-space: nowrap;
 }
 .toast-action:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .toast-close {
-  align-self: start; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  grid-row: 1; grid-column: 4; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0;
   color: var(--text-muted); background: none; border: none; border-radius: var(--r-control); cursor: pointer;
 }
 .toast-close:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .toast-box { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .toast-box { animation: none; }
+  .toast-bar { animation-timing-function: steps(var(--secs, 5), end); } /* a step a second, no gliding */
+}
 
 /* ------------------------------------------------------------------ levels table */
 .levels-table { table-layout: fixed; min-width: 940px; }
@@ -1030,7 +1043,7 @@ a[lang="zh-CN"]:hover, [lang="zh-CN"] a:hover, .hanzi-cell a:hover { color: var(
 .level-cell[aria-invalid='true']::placeholder { color: var(--warning); opacity: 0.9; }
 
 .objects-table .na { font-size: 0.9rem; cursor: help; padding-left: var(--space-1); }
-.toast-hanzi { font-size: 1.25em; font-weight: 400; margin-right: var(--space-1); vertical-align: -0.05em; }
+.toast-hanzi { font-size: 1em; font-weight: 400; }
 /* tick and link centred on the whole message, title and detail together */
 
 /* ------------------------------------------------------------------ words */
@@ -2126,16 +2139,18 @@ button.peek-row:hover { background: color-mix(in srgb, var(--text) 6%, transpare
 /* Hit areas: a small control keeps its look and place, and an invisible layer (::before) takes clicks and taps
    around it, at least --hit square (32 px; 44 px on a touch screen). Where neighbours sit closer than that, the
    layer only reaches halfway to them, so it never takes another control's taps: the token's arrows and ×
-   (24 px, 8 px apart: 32 px wide), mosaic squares (their 4 px gap shared), a filter chip's × (its own width) */
+   (24 px, 8 px apart: 32 px wide), mosaic squares (their 4 px gap shared), a filter chip's × (its own width), a
+   toast's action and × (20 px high, 8 px apart: 4 px each side) */
 :root { --hit: 32px; }
 @media (pointer: coarse) { :root { --hit: var(--tap); } }
-.token button, .filter-chip-x, .mq { position: relative; }
-.token button::before, .filter-chip-x::before, .dialog-replay::before, .mq::before {
+.token button, .filter-chip-x, .mq, .toast-action, .toast-close { position: relative; }
+.token button::before, .filter-chip-x::before, .dialog-replay::before, .mq::before, .toast-action::before, .toast-close::before {
   content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   width: max(100%, var(--hit-w, var(--hit))); height: max(100%, var(--hit-h, var(--hit)));
 }
 .token button { --hit-w: calc(100% + var(--space-2)); --hit-h: min(var(--hit), 40px); }
 .filter-chip-x { --hit-w: 100%; }
+.toast-action, .toast-close { --hit-w: calc(100% + var(--space-2)); }
 .mq { --hit-w: calc(100% + var(--space-1)); --hit-h: calc(100% + var(--space-1)); }
 
 /* Figures: any number that changes in place or sits in a column has tabular figures (the timer, counts, badges,

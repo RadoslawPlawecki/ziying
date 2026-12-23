@@ -26,6 +26,7 @@ const BOOLS: [keyof AppSettings, string][] = [
   ['free_drawing', 'Free drawing in writing reviews: draw without stroke checks, then compare with the numbered strokes'],
 ]
 import { SlideMark } from '../components/Moving'
+import { showToast } from '../components/Toast'
 
 const generalOf = (d: SettingsResponse) =>
   Object.fromEntries([...NUMBERS, ...BOOLS, ['word_unlock'] as const].map(([k]) => [k, d.settings[k]]))
@@ -42,7 +43,6 @@ export default function SettingsPage() {
   const [customLabel, setCustomLabel] = useState(first?.settings.guest_custom_category_label ?? '')
   const [labels, setLabels] = useState<Record<string, string>>(() => ({ ...first?.labels.labels }))
   const [res, setRes] = useState<ResourceStatus | null>(() => peek('/api/resources'))
-  const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
 
   const load = () =>
@@ -86,7 +86,7 @@ export default function SettingsPage() {
         scheduler: { name, params: parsed },
       }
       await saveSettings(body as Partial<AppSettings>)
-      setMsg('Saved. New settings apply to the next answer.')
+      showToast({ text: 'Settings saved', detail: 'They apply from the next answer' })
       load()
       reload()
     } catch (e) { setErr((e as Error).message) }
@@ -97,7 +97,7 @@ export default function SettingsPage() {
   const rebuild = async () => {
     if (!confirm('Recompute every card from its review history with the current scheduler settings? A backup is made first.')) return
     const r = await api.post<{ cards: number; reviews_replayed: number }>('/api/rebuild', { confirm: true })
-    setMsg(`Rebuilt ${r.cards} cards from ${r.reviews_replayed} reviews.`)
+    showToast({ text: 'Schedules rebuilt', detail: `${plural(r.cards, 'card')} from ${plural(r.reviews_replayed, 'review')}` })
   }
 
   const setup = async () => {
@@ -192,7 +192,6 @@ export default function SettingsPage() {
       </section>
 
       {err && <p className="error">{err}</p>}
-      {msg && <p className="ok" role="status">{msg}</p>}
       <div className="button-row end">
         <button className="btn" onClick={rebuild}>Rebuild schedules from history…</button>
         <button className="btn primary" onClick={save}>Save settings</button>

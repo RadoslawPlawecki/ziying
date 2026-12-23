@@ -10,7 +10,7 @@
    changes, the old and the new overlapping in a 120 ms crossfade, scrolled back to the top; the rows before and
    after the selected one are loaded ahead, so J/K never shows a loading state.
    Also the play button of a row: the character's recording, stopped by a second click. */
-import { matches } from '../shortcuts'
+import { CLOSE_TITLE, matches } from '../shortcuts'
 import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'

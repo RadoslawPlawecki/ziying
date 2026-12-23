@@ -121,12 +121,12 @@ describe('Used by', () => {
 })
 
 describe('toasts', () => {
-  it('bottom right, at most three, the newest last; left-aligned parts: icon, title, line, action, close', async () => {
+  it('bottom right, at most three, the newest last; left-aligned parts: icon, title, line, action, close, the countdown bar', async () => {
     render(<ToastHost ms={60_000} />)
     act(() => { for (const t of ['一', '二', '三', '四']) showToast({ text: `${t} added to Level 1`, detail: '2 cards ready for review', link: { label: 'Open', href: '#/' } }) })
     const boxes = [...document.querySelectorAll('.toast-box')]
     expect(boxes.map((b) => b.querySelector('.toast-title')!.textContent)).toEqual(['二 added to Level 1', '三 added to Level 1', '四 added to Level 1'])
-    expect([...boxes[2].children].map((c) => c.className)).toEqual(['toast-icon', 'toast-text', 'toast-action', 'toast-close'])
+    expect([...boxes[2].children].map((c) => c.className)).toEqual(['toast-icon', 'toast-text', 'toast-action', 'toast-close', 'toast-bar'])
     expect(boxes[2].getAttribute('role')).toBe('status')
     fireEvent.click(boxes[2].querySelector('.toast-close')!)
     expect(document.querySelectorAll('.toast-box')).toHaveLength(2)

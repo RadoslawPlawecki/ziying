@@ -8,6 +8,7 @@ import Icon from './Icon'
 import { DialogFrame } from './DialogFrame'
 import { Presence } from './Presence'
 import Select from './Select'
+import { CLOSE_TITLE } from '../shortcuts'
 
 export type LookupType = 'guest' | 'place' | 'object'
 
@@ -60,7 +61,7 @@ export function Modal({ title, heading, onClose, children, size = 'edit', classN
     <DialogFrame label={title} onClose={onClose} className={`modal modal-${size}${className ? ` ${className}` : ''}`}>
       <div className="modal-head">
         <h2>{heading ?? withGlyphs(title)}</h2>
-        <button type="button" className="btn ghost icon-btn modal-close" onClick={onClose} aria-label="Close" title="Close (Esc)">
+        <button type="button" className="btn ghost icon-btn modal-close" onClick={onClose} aria-label="Close" title={CLOSE_TITLE} aria-keyshortcuts="Escape">
           <Icon name="close" size={16} />
         </button>
       </div>

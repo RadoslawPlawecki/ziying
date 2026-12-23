@@ -131,7 +131,7 @@ describe('the peek panel', () => {
     await show(<PeekPanel item={{ kind: 'character', id: 1 }} onOpen={onOpen} onClose={() => {}} />)
     const panel = document.querySelector('aside.peek')!
     // the bar (v0.6.2): Edit first, Close last; the level as a label under the divider, above the card
-    expect(panel.querySelector('.peek-bar')!.textContent).toBe('EditE') // the E key cap inside Edit // v0.6.2: Edit on the left, Close on the right
+    expect(panel.querySelector('.peek-bar')!.textContent).toBe('EditE') // the E key cap inside Edit; Esc only in Close's tooltip // v0.6.2: Edit on the left, Close on the right
     expect(panel.querySelector('.peek-body > .peek-level-label')!.textContent).toBe('Level 8') // under the divider, above the card
     expect(panel.querySelector('.peek-bar .level-chip')).toBeNull()
     expect([...panel.querySelector('.peek-bar')!.children].map((c) => c.className.split(' ').pop())).toEqual(['peek-edit', 'spacer', 'peek-close'])
@@ -152,7 +152,7 @@ describe('the peek panel', () => {
     const onOpen = vi.fn()
     await show(<PeekPanel item={{ kind: 'word', id: 5 }} onOpen={onOpen} onClose={() => {}} />)
     const panel = document.querySelector('aside.peek')!
-    expect(panel.querySelector('.peek-bar')!.textContent).toBe('EditE') // the E key cap inside Edit // v0.6.2: Edit on the left, Close on the right
+    expect(panel.querySelector('.peek-bar')!.textContent).toBe('EditE') // the E key cap inside Edit; Esc only in Close's tooltip // v0.6.2: Edit on the left, Close on the right
     expect(panel.querySelector('.peek-body > .peek-level-label')!.textContent).toBe('Level 8') // under the divider, above the card
     expect(panel.querySelector('.peek-word-big')!.textContent).toBe('入口')
     expect(panel.querySelector('.peek-text')!.textContent).toBe('entrance; to importrùkǒu')

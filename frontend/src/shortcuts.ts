@@ -55,6 +55,10 @@ export const SHORTCUTS = {
 
 export type ShortcutId = keyof typeof SHORTCUTS
 
+/** The tooltip of every panel's, dialog's and sheet's close button: the key named after the action, with no cap
+ *  on the button itself (an en space between them, which a tooltip does not collapse). */
+export const CLOSE_TITLE = 'Close\u2002Esc'
+
 /** True when the key event is one of the shortcut's keys, with no other modifier (Alt never). Letters match in
  *  either case; Shift counts only where the combo names it (or the key is a symbol typed with it, as ?). */
 export function matches(e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, id: ShortcutId): boolean {
