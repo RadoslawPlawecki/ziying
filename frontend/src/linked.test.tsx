@@ -202,15 +202,12 @@ describe('deleting a linked character', () => {
 })
 
 describe('elsewhere', () => {
-  it('the Memory section of the peek panel links to the object', async () => {
+  it('the Memory section of the peek panel does not name the link: the character form and the object dialog do', async () => {
     mockFetch(() => ({}))
     const { MemoryGrid } = await import('./components/Details')
     await show(<MemoryGrid ch={character({ linked_object: { id: 3, glyph: '日', meaning: 'Sun', used_by_others: 0 } })} />)
-    expect(screen.getByText('Also an object')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Sun' }).getAttribute('href')).toBe('#/library/objects?open=3')
-    cleanup()
-    await show(<MemoryGrid ch={character()} />)
     expect(screen.queryByText('Also an object')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Sun' })).toBeNull()
   })
 
   it('Import and backup lists the candidates with nothing chosen and links only the chosen ones', async () => {

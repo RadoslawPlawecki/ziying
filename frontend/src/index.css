@@ -1521,6 +1521,9 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .item-dialog-fields > * { grid-column: 1 / -1; }
 .item-dialog-fields > .is-narrow { grid-column: 1; }
 .item-dialog-fields > .is-narrow + * { grid-column: 2; }
+/* the error of a narrow field's row: under both, across them; one message a line, never broken inside a word */
+.item-dialog-fields > .field-row-error { grid-column: 1 / span 2; margin: calc(var(--space-2) - var(--space-3)) 0 0; display: flex; flex-direction: column; } /* 8 px under the taller field of the pair: the rows' 12 px less 4 */
+.field-error { overflow-wrap: normal; word-break: normal; hyphens: none; }
 .item-dialog-fields > .is-narrow input, .item-dialog-fields > .is-narrow + .dialog-field input { height: 44px; box-sizing: border-box; }
 .item-dialog-fields > .is-narrow > .field-label { flex-wrap: nowrap; white-space: nowrap; } /* "Level optional" is a little wider than 80 px */
 /* Notes beside Level: as tall as Level while it holds one line */
@@ -1706,23 +1709,32 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
    760 px and up: Today 6 | Progress 6, one height (the taller content); Characters with Words 12 (above each other under
      1200 px); Next N days 6 | Activity 6; Hardest 6 | New 6; This week 6 | Milestones 6; Recent sessions 12
    under 760 px: one tile per row */
-.dash-rows { display: flex; flex-direction: column; gap: var(--space-5); margin-top: 0; }
-.dash-row { display: flex; gap: var(--space-5); align-items: stretch; }
-.dash-row > * { flex: var(--span, 1) 1 0; min-width: 0; }
+.dash-rows { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-5); margin-top: 0; }
+/* one 12-column grid for the page, each row on it (subgrid), a tile on its `--span` columns; a tile left alone in its
+   row takes the whole row */
+.dash-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: stretch; }
+.dash-row > * { grid-column: span var(--span, 12); min-width: 0; }
+.dash-row > :only-child { grid-column: 1 / -1; }
 @media (max-width: 759px) {
-  .dash-row, .dash-row-top { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .dash-rows { display: flex; flex-direction: column; }
+  .dash-row, .dash-row-top { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--space-5); }
   .dash-row > * { flex: none; }
 }
 .heat-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-4); margin-top: var(--space-1); }
 .heat-foot .heat-readout { margin: 0; min-height: 0; contain: none; }
-/* the Characters tile in two columns, 5 | 7 of its width (Words on the wider one); under each other below 1200 px.
-   The taller column sets the height; each keeps its own row spacing. A footer row across both columns: the legend,
-   the page of levels. */
-.dtile.t-wall { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0; }
+/* the Characters tile on the page's columns (subgrid): Characters on Today's, Words on Progress's, each column's
+   content where those tiles' content is (their padding and border), the divider in the middle of the gutter between
+   them; under each other below 1200 px. The taller column sets the height. A footer row across both: the legend, the
+   page of levels. */
+.dtile.t-wall { display: grid; grid-template-columns: subgrid; column-gap: var(--space-5); row-gap: 0; }
+.dtile.t-wall > * { grid-column: 1 / -1; }
+.dtile.t-wall > .wall-chars { grid-column: 1 / span 6; }
+.dtile.t-wall > .wall-words { grid-column: 7 / -1; }
 .wall-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--border); }
 .wall-foot .wall-legend { margin-top: 0; }
-.wall-chars { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-right: var(--space-5); }
-.wall-words { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: var(--space-5); border-left: 1px solid var(--border); }
+.wall-chars { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-right: calc(var(--space-5) + 1px); }
+.wall-words { position: relative; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: calc(var(--space-5) + 1px); }
+.wall-words::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--space-5) / -2 - 0.5px); width: 1px; background: var(--border); }
 /* the page of levels at the right of the tile's footer: "Levels 6–10 of 100", the previous and next page, 12 px from
    the range */
 .mosaic-pager { display: inline-flex; align-items: center; gap: var(--space-1); }

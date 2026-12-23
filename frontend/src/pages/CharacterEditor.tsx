@@ -399,7 +399,6 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
           ? <GifPlayer key={gif.url} src={gif.url} autoplay loop size={200} label={`Stroke order of ${glyph || ch?.hanzi}`} />
           : <span className="muted tiny stroke-frame-note">{gif.state === 'making' ? 'Making the stroke-order GIF…' : glyph ? 'No stroke GIF.' : 'Type a hanzi to make its stroke-order GIF.'}</span>}
       </div>
-      {gif.url && gif.state === 'ready' && <p className="tiny muted">Preview; stored on Save.</p>}
       {gif.state === 'missing' && <p className="tiny muted">No stroke data for {glyph}{dict && !dict.strokes_installed ? ' (stroke data not installed: Settings → Resources)' : ''}. You can upload a GIF.</p>}
       <div className="button-row card-actions">
         {glyph && gif.state === 'existing' && (

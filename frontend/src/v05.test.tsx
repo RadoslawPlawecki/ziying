@@ -398,13 +398,13 @@ describe('adding from a list: the create dialog (v0.6.2)', () => {
     {
       noun: 'object', first: 'Glyph', path: '/api/content/objects', page: async () => { const { default: P } = await import('./pages/Objects'); return <P params={new URLSearchParams()} /> },
       fill: { Glyph: '冫', Meaning: 'Ice', Level: '3' }, sticky: ['Level'], created: OBJ(9, '冫', 'Ice', 3), key: '冫',
-      body: { glyph: '冫', meaning: 'Ice', level: 3, notes: null }, dupField: 'glyph', rows: [OBJ(1, '口', 'Mouth', 1)], required: ['Glyph', 'Meaning'],
+      body: { glyph: '冫', meaning: 'Ice', level: 3, notes: null }, dupField: 'glyph', rows: [OBJ(1, '口', 'Mouth', 1)], required: ['Glyph', 'Meaning'], messages: ['Glyph and meaning are required'],
     },
     {
       noun: 'guest', first: 'Initial', path: '/api/content/guests', page: async () => { const { default: P } = await import('./pages/Guests'); return <P params={new URLSearchParams()} /> },
       fill: { Initial: 'f-', Name: 'Guest F', Category: 'male', Level: '2' }, sticky: ['Level', 'Category'],
       created: { id: 9, initial: 'f-', name: 'Guest F', category: 'male', notes: null, level: 2, level_effective: 2, missing: [], used_by: 0 },
-      body: { initial: 'f-', name: 'Guest F', category: 'male', level: 2, notes: null }, key: 'f-', dupField: 'initial', rows: [], required: ['Initial', 'Name', 'Category'],
+      body: { initial: 'f-', name: 'Guest F', category: 'male', level: 2, notes: null }, key: 'f-', dupField: 'initial', rows: [], required: ['Initial', 'Name', 'Category'], messages: ['Initial and name are required', 'Category is required'],
     },
     {
       noun: 'place', first: 'Final', path: '/api/content/places', page: async () => { const { default: P } = await import('./pages/Places'); return <P params={new URLSearchParams()} /> },
@@ -412,13 +412,13 @@ describe('adding from a list: the create dialog (v0.6.2)', () => {
       created: { id: 9, final: '-ei', name: 'Place EI', notes: null, level: 1, level_effective: 1, missing: [], spots: [] }, key: '-ei',
       body: { final: '-ei', name: 'Place EI', level: 1, notes: null,
         spots: [{ tone: 1, name: 'Gate' }, { tone: 2, name: null }, { tone: 3, name: null }, { tone: 4, name: null }, { tone: 5, name: 'Roof' }] },
-      dupField: 'final', rows: [], required: ['Final', 'Name'],
+      dupField: 'final', rows: [], required: ['Final', 'Name'], messages: ['Final and name are required'],
     },
     {
       noun: 'word', first: 'Word', path: '/api/content/words', page: async () => { const { default: P } = await import('./pages/Words'); return <P params={new URLSearchParams()} /> },
       fill: { Word: '人口', Pinyin: 'rénkǒu', Meaning: 'Population', Level: '4' }, sticky: ['Level'],
       created: { id: 9, text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: 4, chars: [], status: 'locked', card: null, locked: true },
-      body: { text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: 4, notes: null }, key: '人口', dupField: 'text', rows: [], required: ['Word', 'Pinyin', 'Meaning', 'Level'],
+      body: { text: '人口', pinyin: 'rénkǒu', meaning: 'Population', level: 4, notes: null }, key: '人口', dupField: 'text', rows: [], required: ['Word', 'Pinyin', 'Meaning', 'Level'], messages: ['Word is required', 'Pinyin is required', 'Meaning is required', 'Level is required'],
     },
   ]
   const server = (c: (typeof cases)[number]) => {
@@ -470,13 +470,18 @@ describe('adding from a list: the create dialog (v0.6.2)', () => {
       expect(screen.queryByRole('dialog')).toBeNull()
     })
 
-    it(`${c.noun}: Create with empty required fields says so under each and saves nothing`, async () => {
+    it(`${c.noun}: Create with empty required fields says so (a narrow field's row under the row, its fields together) and saves nothing`, async () => {
       const calls = server(c)
       await renderWithToasts(await c.page())
       const box = await openNew(c)
       expect(box.querySelector('[aria-invalid="true"]')).toBeNull()
       await act(async () => { fireEvent.click(within(box).getByRole('button', { name: 'Create' })) })
-      expect([...box.querySelectorAll('.field-error')].map((e) => e.textContent)).toEqual(c.required.map((l) => `${l} is required`))
+      expect([...box.querySelectorAll('.field-error')].map((e) => e.textContent)).toEqual(c.messages)
+      // a row's message describes each of its fields
+      for (const l of c.required) {
+        const ids = within(box).getByLabelText(l).getAttribute('aria-describedby')?.split(' ') ?? []
+        expect(ids.some((id) => document.getElementById(id)?.classList.contains('field-error'))).toBe(true)
+      }
       for (const l of c.required) expect(within(box).getByLabelText(l).getAttribute('aria-invalid')).toBe('true')
       expect(document.activeElement).toBe(within(box).getByLabelText(c.first))
       expect(posts(calls, c.path)).toHaveLength(0)

@@ -39,7 +39,7 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
   const [view, setView] = useListView('/library/objects', params, FILTER_KEYS, DEFAULTS)
   const fold = useFoldState(`objects-${view.group}`)
   const [editing, setEditing] = useState<number | null>(() => Number(params.get('open')) || null)
-  // the address can name another object while the page is open ("Also an object" in the peek panel)
+  // the address can name another object while the page is open (a link to the object, as the character form has)
   const opened = Number(params.get('open')) || null
   useEffect(() => { if (opened) { setPeeked(null); setEditing(opened) } }, [opened])
   // a character chip in the dialog opens that character's panel here

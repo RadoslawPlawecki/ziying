@@ -34,6 +34,16 @@ export interface DialogField {
 
 /** The fields of the edit dialog (ItemDialog) and of New … (CreateDialog). `errors` has the message of each
  *  wrong field; without it (editing) an empty required field is only marked. */
+/** What is wrong in a row of fields, in as few words as fit under it: the missing ones together ("Initial is
+ *  required", "Initial and name are required"), then any other message on its own line. */
+export function rowMessage(items: { label: string; error?: string }[]): string[] {
+  const failed = items.filter((x): x is { label: string; error: string } => !!x.error)
+  const missing = failed.filter((x) => / is required$/.test(x.error)).map((x, k) => (k ? x.label.toLowerCase() : x.label))
+  const other = failed.filter((x) => !/ is required$/.test(x.error)).map((x) => x.error)
+  const joined = missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]
+  return [...(missing.length ? [`${joined} ${missing.length > 1 ? 'are' : 'is'} required`] : []), ...other]
+}
+
 export function DialogFields({ fields, values, patch, errors, visual }: {
   fields: DialogField[]; values: DialogValues; patch: (p: Partial<DialogValues>) => void; errors?: Record<string, string>
   /** the right column (an object's strokes) */
@@ -45,8 +55,13 @@ export function DialogFields({ fields, values, patch, errors, visual }: {
       {fields.map((f, i) => {
         const value = values[f.key] ?? ''
         const set = (v: string) => patch({ [f.key]: v })
-        const error = errors?.[f.key]
-        const invalid = errors ? !!error : !!f.required && !value.trim()
+        // a narrow field and the one beside it say what is wrong under their row, across it (never in 80 px)
+        const paired = f.narrow ? i : fields[i - 1]?.narrow ? i - 1 : -1
+        const rowErrId = `${uid}-row-${paired}`
+        const rowError = paired >= 0 ? rowMessage([fields[paired], fields[paired + 1]].filter(Boolean)
+          .map((x) => ({ label: x.label, error: errors?.[x.key] }))) : []
+        const error = paired >= 0 ? undefined : errors?.[f.key]
+        const invalid = errors ? !!errors[f.key] : !!f.required && !value.trim()
         const input = f.render ? f.render(value, set, { values, patch, invalid })
           : f.kind === 'notes'
             ? <GrowingNotes id={`${uid}-${f.key}`} value={value} onChange={set} beside={!!fields[i - 1]?.narrow} />
@@ -58,9 +73,15 @@ export function DialogFields({ fields, values, patch, errors, visual }: {
           // required fields are plain; only "optional" sits beside a label
           <Fragment key={f.key}>
             <Field label={f.label} optional={!f.required} className={`dialog-field field-${f.key}${f.narrow ? ' is-narrow' : ''}`} error={error}
+                   errorId={rowError.length && errors?.[f.key] ? rowErrId : undefined}
                    hint={f.hint} controlId={f.render ? undefined : `${uid}-${f.key}`}>
               {input}
             </Field>
+            {paired === i - 1 && rowError.length > 0 && (
+              <p className="field-error field-row-error" id={rowErrId} role="alert">
+                {rowError.map((m) => <span key={m}>{m}</span>)}
+              </p>
+            )}
             {f.after?.({ values, patch })}
           </Fragment>
         )

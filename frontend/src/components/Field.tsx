@@ -11,7 +11,7 @@ const NATIVE = new Set(['input', 'textarea'])
 const isControl = (type: unknown) => (typeof type === 'string' ? NATIVE.has(type) : !!(type as { isControl?: boolean } | null)?.isControl)
 
 export default function Field({
-  label, optional, hint, error, className, children, controlId, as,
+  label, optional, hint, error, errorId, className, children, controlId, as,
 }: {
   label: ReactNode
   optional?: boolean
@@ -19,6 +19,8 @@ export default function Field({
   hint?: ReactNode
   /** what is wrong, under the control (after the hint) */
   error?: ReactNode
+  /** the id of an error shown elsewhere (under a row of narrow fields) that describes this control too */
+  errorId?: string
   className?: string
   children: ReactNode
   /** the id of the input inside the children, when it is not the child itself */
@@ -29,7 +31,7 @@ export default function Field({
   const auto = useId()
   const helpId = `${auto}-help`
   const errId = `${auto}-err`
-  const described = [hint ? helpId : '', error ? errId : ''].filter(Boolean).join(' ') || undefined
+  const described = [hint ? helpId : '', error ? errId : '', errorId ?? ''].filter(Boolean).join(' ') || undefined
   const native = as !== 'div' && isValidElement(children) && isControl(children.type)
   const child = children as ReactElement<{ id?: string; 'aria-describedby'?: string }>
   const id = native ? (child.props.id ?? `${auto}-control`) : controlId

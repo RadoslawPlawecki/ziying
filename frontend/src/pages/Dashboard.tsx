@@ -224,11 +224,12 @@ export function Heatmap({ days }: { days: HeatDay[] }) {
 /** Review cards due per day for the chosen range. No numbers on the bars: a bar shows its value in a tooltip
  *  above it on hover and on keyboard focus, kept inside the chart. A day's whole column is a button (`onDay`):
  *  it opens that day's cards in the side panel. 12 weeks, or a range too long for the
- *  tile, is shown per week. */
+ *  tile, is shown per week. One tab stop: the arrow keys (Home, End) move between the bars, Enter opens the day. */
 export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; range: number; onDay?: (offset: number, date: string) => void }) {
   const [days, setDays] = useState<ForecastDay[]>(initial.slice(0, range))
   const [ref, width] = useSettledWidth<HTMLDivElement>()
   const [tip, setTip] = useState<{ i: number; el: HTMLElement } | null>(null)
+  const [stop, setStop] = useState(0) // the bar the Tab key lands on: the last one moved to
   useEffect(() => {
     if (range <= initial.length) { setDays(initial.slice(0, range)); return }
     let live = true
@@ -245,21 +246,32 @@ export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; ra
   const show = (i: number) => (e: { currentTarget: HTMLElement }) => setTip({ i, el: e.currentTarget })
   // a day's button covers its column: the tooltip still stands above the bar, the button's sibling
   const showBar = (i: number) => (e: { currentTarget: HTMLElement }) => setTip({ i, el: e.currentTarget.previousElementSibling as HTMLElement })
+  const at = Math.min(stop, Math.max(0, bars.length - 1))
+  const move = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const i = Number((e.target as HTMLElement).dataset.fc)
+    if (Number.isNaN(i) || e.altKey || e.ctrlKey || e.metaKey) return
+    const next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? bars.length - 1 : null
+    if (next === null) return
+    e.preventDefault()
+    const to = Math.max(0, Math.min(bars.length - 1, next))
+    setStop(to)
+    ref.current?.querySelector<HTMLElement>(`[data-fc="${to}"]`)?.focus()
+  }
   return (
     <div className="forecast-wrap">
       <div ref={ref} className="forecast" role="group" aria-label="Reviews due" style={{ gap: BAR_GAP }}
-           onMouseLeave={() => setTip(null)}>
+           onMouseLeave={() => setTip(null)} onKeyDown={move}>
         {bars.map((b, i) => (
           <div key={b.key} className="fc-col" style={{ minWidth: BAR_MIN }}>
             <div className="fc-plot">
               {weekly || !onDay
-                ? <div className="fc-bar" tabIndex={0} aria-label={b.title} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
+                ? <div className="fc-bar" tabIndex={i === at ? 0 : -1} data-fc={i} aria-label={b.title} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
                        style={{ height: `${(b.count / max) * 100}%` }}
                        onMouseEnter={show(i)} onFocus={show(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
                 : <>
                     <div className="fc-bar" aria-hidden="true" style={{ height: `${(b.count / max) * 100}%` }} />
-                    <button type="button" className="fc-hit" aria-label={`${b.title}: show the cards`} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
-                            onClick={() => onDay(i, b.date)}
+                    <button type="button" className="fc-hit" tabIndex={i === at ? 0 : -1} data-fc={i} aria-label={`${b.title}: show the cards`} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
+                            onClick={() => { setStop(i); onDay(i, b.date) }}
                             onMouseEnter={showBar(i)} onFocus={showBar(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
                   </>}
             </div>
