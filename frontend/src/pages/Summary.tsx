@@ -20,21 +20,23 @@ export function editHref(c: IncorrectCard): string {
   return `#/library/objects?highlight=${c.object_id}`
 }
 
+/** The ratings as one stacked bar in the rating colours, a segment per rating in proportion to its count (an
+ *  empty rating has none), with a legend of the counts under it. */
 function RatingBreakdown({ counts, total }: { counts: Record<string, number>; total: number }) {
   const L = useLabels()
+  const ratings = [1, 2, 3, 4] as Rating[]
+  const n = (r: Rating) => counts[String(r)] ?? 0
   return (
-    <div className="rating-breakdown">
-      {([1, 2, 3, 4] as Rating[]).map((r) => {
-        const n = counts[String(r)] ?? 0
-        return (
-          <div key={r} className={`rb rate-${r}`}>
-            <div className="rb-count">{formatNumber(n)}</div>
-            <div className="rb-label">{L.rating(r)}</div>
-            <div className="rb-bar"><span style={{ width: `${(n / Math.max(1, total)) * 100}%` }} /></div>
-          </div>
-        )
-      })}
-    </div>
+    <section className="card-block rating-breakdown" aria-label="Ratings">
+      <div className="rating-stack" role="img" aria-label={ratings.map((r) => `${L.rating(r)} ${formatNumber(n(r))}`).join(', ')}>
+        {ratings.filter((r) => n(r) > 0).map((r) => <span key={r} className={`rate-${r}`} style={{ width: `${(n(r) / Math.max(1, total)) * 100}%` }} />)}
+      </div>
+      <ul className="plain-list rating-legend" aria-hidden="true">
+        {ratings.map((r) => (
+          <li key={r}><span className={`rate-dot rate-${r}`} />{L.rating(r)} <b>{formatNumber(n(r))}</b></li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -120,44 +122,41 @@ export default function SummaryPage({ id }: { id: number }) {
           <button className="btn ghost icon-btn" onClick={() => setMilestones([])} aria-label="Dismiss"><Icon name="close" /></button>
         </div>
       )}
-      <div className="summary-tiles">
-        <div className="tile"><div className="tile-value">{formatNumber(s.reviewed)}</div><div className="tile-label">reviews</div></div>
-        <div className="tile"><div className="tile-value">{formatNumber(s.unique_cards)}</div><div className="tile-label">different cards</div></div>
-        <div className="tile"><div className="tile-value">{formatPercent(correct / total)}</div><div className="tile-label">recalled</div></div>
-        <div className="tile"><div className="tile-value">{formatDuration(s.seconds)}</div><div className="tile-label">time spent</div></div>
-        <div className="tile">
-          <div className="tile-value">{s.avg_think_seconds != null ? `${formatNumber(s.avg_think_seconds, 1)} s` : '–'}</div>
-          <div className="tile-label">average thinking time</div>
-        </div>
-      </div>
+      <dl className="card-block summary-stats">
+        {([
+          [formatNumber(s.reviewed), 'reviews'],
+          [formatNumber(s.unique_cards), 'different cards'],
+          [formatPercent(correct / total), 'recalled'],
+          [formatDuration(s.seconds), 'time spent'],
+          [s.avg_think_seconds != null ? `${formatNumber(s.avg_think_seconds, 1)} s` : '–', 'average thinking time'],
+        ] as const).map(([value, label]) => (
+          <div key={label} className="summary-stat"><dt>{label}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
       <RatingBreakdown counts={s.counts} total={s.reviewed} />
       {phases.length > 1 && <PhaseTable phases={phases} />}
-      <section className="card-block incorrect-block">
-        <h2>Rated {L.rating(1)} this session</h2>
-        {s.incorrect_cards.length === 0 ? (
-          <p className="muted">No cards rated {L.rating(1)}. Nice.</p>
-        ) : (
-          <>
-            <p className="muted tiny">Worth a look at the {L.lc('scene')} or the mnemonic. Most often missed first.</p>
-            <ul className="incorrect-grid">
-              {s.incorrect_cards.map((c) => (
-                <li key={c.card_id} className="incorrect-tile">
-                  <div className="it-top">
-                    <span className={isHanzi(c.display) ? 'it-key hanzi' : 'it-key'} lang={isHanzi(c.display) ? 'zh-CN' : undefined}>{c.display}</span>
-                    <span className="it-count" title={`Rated ${L.rating(1)} ${plural(c.incorrect_count, 'time')} this session`}>×{c.incorrect_count}</span>
-                  </div>
-                  <div className="it-name" title={c.name ?? undefined}>{c.name ?? <span className="muted">no name yet</span>}</div>
-                  <div className="it-kind muted tiny">{L.kind(c.kind)}</div>
-                  <div className="it-actions">
-                    <a className="btn small" href={editHref(c)}>Edit</a>
-                    <button type="button" className="btn small ghost" onClick={() => setHistory(c.card_id)}>History</button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      {s.incorrect_cards.length > 0 && (
+        <section className="card-block incorrect-block">
+          <h2>Rated {L.rating(1)} this session</h2>
+          <p className="muted tiny">Worth a look at the {L.lc('scene')} or the mnemonic. Most often missed first.</p>
+          <ul className="incorrect-grid">
+            {s.incorrect_cards.map((c) => (
+              <li key={c.card_id} className="incorrect-tile">
+                <div className="it-top">
+                  <span className={isHanzi(c.display) ? 'it-key hanzi' : 'it-key'} lang={isHanzi(c.display) ? 'zh-CN' : undefined}>{c.display}</span>
+                  <span className="it-count" title={`Rated ${L.rating(1)} ${plural(c.incorrect_count, 'time')} this session`}>×{c.incorrect_count}</span>
+                </div>
+                <div className="it-name" title={c.name ?? undefined}>{c.name ?? <span className="muted">no name yet</span>}</div>
+                <div className="it-kind muted tiny">{L.kind(c.kind)}</div>
+                <div className="it-actions">
+                  <a className="btn small" href={editHref(c)}>Edit</a>
+                  <button type="button" className="btn small ghost" onClick={() => setHistory(c.card_id)}>History</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="button-row">
         <button className="btn primary big" onClick={() => navigate('/')}>Back to dashboard <kbd>Enter</kbd></button>
       </div>

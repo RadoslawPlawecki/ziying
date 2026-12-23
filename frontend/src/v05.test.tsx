@@ -311,10 +311,26 @@ describe('session summary', () => {
     expect(screen.queryByRole('region', { name: 'By phase' })).toBeNull()
   })
 
-  it('one short line when nothing was rated Incorrect', async () => {
+  it('no Incorrect section when nothing was rated Incorrect', async () => {
     await renderSummary([])
-    expect(screen.getByText('No cards rated Incorrect. Nice.')).toBeTruthy()
+    expect(screen.queryByText(/Rated Incorrect this session/)).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Nice/)
     expect(document.querySelector('.incorrect-grid')).toBeNull()
+    expect(screen.getByRole('button', { name: /Back to dashboard/ })).toBeTruthy()
+  })
+
+  it('one stats tile with the five numbers; the ratings as one stacked bar in the rating colours with a legend of counts', async () => {
+    await renderSummary([])
+    const stats = document.querySelector('dl.summary-stats')!
+    expect([...stats.querySelectorAll('.summary-stat')].map((d) => [d.querySelector('dt')!.textContent, d.querySelector('dd')!.textContent]))
+      .toEqual([['reviews', '12'], ['different cards', '10'], ['recalled', '75%'], ['time spent', '10:00'], ['average thinking time', '3.1 s']])
+    expect(document.querySelectorAll('.tile')).toHaveLength(0) // no separate tiles
+    const stack = document.querySelector('.rating-stack')!
+    expect([...stack.children].map((c) => c.className)).toEqual(['rate-1', 'rate-2', 'rate-3', 'rate-4'])
+    expect([...stack.children].map((c) => Math.round(parseFloat((c as HTMLElement).style.width) * 10) / 10)).toEqual([25, 8.3, 58.3, 8.3])
+    expect(stack.getAttribute('aria-label')).toBe('Incorrect 3, Too hard 1, Good 7, Too easy 1')
+    expect([...document.querySelectorAll('.rating-legend li')].map((l) => l.textContent)).toEqual(['Incorrect 3', 'Too hard 1', 'Good 7', 'Too easy 1'])
+    expect(document.querySelectorAll('.rb, .rb-count')).toHaveLength(0) // no solid colour tiles
   })
 
   it('cards rated Incorrect as tiles, most missed first: key, name, type, count, Edit and History', async () => {

@@ -22,7 +22,7 @@ export const TOKENS = [
   // since v0.6: hover and header rows, the strongest ink (titles, big numbers), the fill of primary buttons
   // (Xuan's is a touch brighter than its vermilion text), and the four rating colours with the text on them
   'surface-2', 'ink-strong', 'accent-fill',
-  'rate-1', 'rate-2', 'rate-3', 'rate-4', 'rate-text', 'rate-track', 'rate-bar',
+  'rate-1', 'rate-2', 'rate-3', 'rate-4', 'rate-text',
   // since v0.7: the learning states, an ordered ramp (New grey, Learning amber-ochre, In review a mid green, Mastered
   // a stronger one), each with the colour of a hanzi on it; for the status dots, Progress, the mosaic, the words
   'state-new', 'state-learning', 'state-in-review', 'state-mastered',
@@ -45,10 +45,9 @@ export interface Theme {
 /** Tokens added in v0.6. Families from before define only the others: extend() derives these, so they look
  *  exactly as before (hover = surface-raised, strongest ink = text, button fill = accent, the shared rating
  *  colours). Xuan sets them all itself. */
-type V6Token = 'surface-2' | 'ink-strong' | 'accent-fill' | 'rate-1' | 'rate-2' | 'rate-3' | 'rate-4' | 'rate-text' | 'rate-track' | 'rate-bar'
+type V6Token = 'surface-2' | 'ink-strong' | 'accent-fill' | 'rate-1' | 'rate-2' | 'rate-3' | 'rate-4' | 'rate-text'
 export const RATING_PASTELS = {
   'rate-1': '#f27b6f', 'rate-2': '#f4a85c', 'rate-3': '#c6e27a', 'rate-4': '#8fd694', 'rate-text': '#1a1a1a',
-  'rate-track': 'rgba(0, 0, 0, 0.2)', 'rate-bar': 'rgba(0, 0, 0, 0.55)',
 } as const
 /** The state tokens (since v0.7): each family's in STATES below. */
 type StateToken = `${'' | 'on-'}state-${'new' | 'learning' | 'in-review' | 'mastered'}`
@@ -73,7 +72,6 @@ const BASE_THEMES: BaseTheme[] = [
       'stroke-ink': '#1E1915', 'stroke-current': '#B0301A', 'stroke-outline': '#E3D5B8', 'grid-line': '#D8C6A2',
       'scrollbar': '#B5A281', 'selection': '#EBC3B0', 'overlay': 'rgba(30, 25, 21, 0.35)', 'shadow': 'rgba(30, 25, 21, 0.12)', 'rate-border': '#D8C6A2',
       'rate-1': '#B0301A', 'rate-2': '#94600F', 'rate-3': '#3B6B48', 'rate-4': '#2C5680', 'rate-text': '#FBF4E4',
-      'rate-track': 'rgba(251, 244, 228, 0.3)', 'rate-bar': 'rgba(251, 244, 228, 0.85)',
     },
     dark: {
       'bg': '#15110E', 'surface': '#1F1915', 'surface-raised': '#2A221C', 'surface-2': '#2A221C', 'border': '#3B3029', 'input-bg': '#15110E',
@@ -85,7 +83,6 @@ const BASE_THEMES: BaseTheme[] = [
       'stroke-ink': '#F3E9D6', 'stroke-current': '#E8603D', 'stroke-outline': '#463A31', 'grid-line': '#3B3029',
       'scrollbar': '#5E5046', 'selection': '#5B3126', 'overlay': 'rgba(0, 0, 0, 0.6)', 'shadow': 'rgba(0, 0, 0, 0.3)', 'rate-border': 'rgba(0, 0, 0, 0.2)',
       'rate-1': '#E8603D', 'rate-2': '#D9A245', 'rate-3': '#7DB58C', 'rate-4': '#7FA8D6', 'rate-text': '#1A1411',
-      'rate-track': 'rgba(26, 20, 17, 0.25)', 'rate-bar': 'rgba(26, 20, 17, 0.7)',
     },
   },
   {
