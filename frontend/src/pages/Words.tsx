@@ -19,7 +19,7 @@ import { showToast } from '../components/Toast'
 import { filledNote, formatDue } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
-import { PeekPanel, useListPeek } from '../components/Peek'
+import { PeekPanel, prefetchPeek, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
 import { ReadingList, ReadingRow } from '../components/ReadingRows'
 
@@ -130,6 +130,7 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
             { key: 'pinyin', width: 'minmax(6rem, 1fr)', label: 'Pinyin' }, { key: 'missing', width: '6rem', hideBelow: 760 },
             { key: 'due', width: 'var(--col-due)', label: 'Due' }, { key: 'status', width: 'var(--col-status)', label: 'Status' },
           ]} statusLabels={STATUS_ORDER.map((st) => statusLabel(st))} focusKey={focusKey} onFocusDone={() => setFocusKey(null)}
+          onHover={(w) => prefetchPeek({ kind: 'word', id: w.id })}
           rowKey={(w) => w.id} onOpen={(w) => openRow(w.id)} onActive={onActive} selected={peekId} rowClass={(w) => (w.card?.suspended ? 'is-suspended' : undefined)}
           renderRow={(w, show) => {
             const missing = w.chars.filter((c) => c.missing).length

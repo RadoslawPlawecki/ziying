@@ -16,7 +16,7 @@ import { compare, matches, useFoldState, useListView } from '../listState'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
 import { awaitingG, typing } from '../keyboard'
-import { AudioButton, PeekPanel, useAudioToggle, useListPeek } from '../components/Peek'
+import { AudioButton, PeekPanel, prefetchPeek, useAudioToggle, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
 
 export const STATUS: [CharacterRow['status'], string][] = [
@@ -169,6 +169,7 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
       {shown.length > 0 && (
         <GroupedList label="Characters" groups={groups} grouped={view.group !== 'none'} fold={fold} columns={columns}
           statusLabels={STATUS.map(([, l]) => l)} rowKey={(r) => r.id} onOpen={(r) => openRow(r.id)} onActive={onActive} selected={peekId}
+          onHover={(r) => prefetchPeek({ kind: 'character', id: r.id })}
           rowClass={(r) => (r.status === 'suspended' ? 'is-suspended' : undefined)}
           renderRow={(r, show) => (
             <>

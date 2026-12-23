@@ -97,6 +97,7 @@ const SUMMARY_H = 48
 
 export default function GroupedList<T>({
   groups, grouped, fold, rowKey, renderRow, href, onOpen, rowClass, label, columns, focusKey, onFocusDone, statusLabels, onActive, selected,
+  onHover,
 }: {
   groups: ListGroup<T>[]
   grouped: boolean
@@ -118,6 +119,8 @@ export default function GroupedList<T>({
   onActive?: (r: T | null) => void
   /** the row shown in the peek panel (marked) */
   selected?: string | number | null
+  /** a row hovered or focused (to load what opening it shows ahead) */
+  onHover?: (r: T) => void
   /** a row or group header ("g:<key>") to scroll to and focus once rendered */
   focusKey?: string | null
   onFocusDone?: () => void

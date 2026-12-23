@@ -13,7 +13,7 @@ import { formatDate, formatDayMonth, formatDayRange, formatDayOfMonth, formatDur
 import { useLabels, type Labels } from '../settings'
 import { Presence } from '../components/Presence'
 import { openReview } from '../components/NothingToReview'
-import { PeekFrame, PeekPanel, hanziColumn, useAudioToggle, usePeeked, type PeekItem } from '../components/Peek'
+import { PeekPanel, prefetchCancel, prefetchPeek, prefetchSoon, useAudioToggle, usePeeked, type PeekItem } from '../components/Peek'
 import Swap from '../components/Swap'
 import { animate, cubicBezier } from 'motion/react'
 import { EASE_OUT, MOTION, firstInTab, prefersReducedMotion, tween } from '../motion'
@@ -274,6 +274,8 @@ export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; ra
                     <div className="fc-bar" aria-hidden="true" style={{ height: `${(b.count / max) * 100}%` }} />
                     <button type="button" className="fc-hit" tabIndex={i === at ? 0 : -1} data-fc={i} aria-label={`${b.title}: show the cards`} aria-describedby={tip?.i === i ? 'fc-tip' : undefined}
                             onClick={() => { setStop(i); onDay(i, b.date) }}
+                            onPointerEnter={() => prefetchSoon({ kind: 'day', id: i, date: b.date })} onPointerLeave={prefetchCancel}
+                            onPointerDown={() => prefetchPeek({ kind: 'day', id: i, date: b.date })}
                             onMouseEnter={showBar(i)} onFocus={showBar(i)} onBlur={() => setTip((t) => (t?.i === i ? null : t))} />
                   </>}
             </div>
@@ -290,54 +292,8 @@ export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; ra
 
 /** The cards due on one day of Next N days, in the right side panel where the peek panel opens (Peek.tsx
  *  PeekFrame): the date as its title, then a row per card in the order they fall due: the item (hanzi, initial or
- *  final), its name and the card type. A character's or a word's row opens it in the peek panel. Esc closes. */
-interface DueCard { id: number; kind: Kind; due_at: string; item_id: number; item_key: string; item_name: string | null }
-function DayPanel({ offset, date, onClose, onOpen }: { offset: number; date: string; onClose: () => void; onOpen: (item: PeekItem) => void }) {
-  const L = useLabels()
-  const [cards, setCards] = useState<DueCard[] | null>(null)
-  const [err, setErr] = useState('')
-  useEffect(() => {
-    let live = true
-    setCards(null)
-    api.get<{ cards: DueCard[] }>(`/api/forecast/day?offset=${offset}`)
-      .then((r) => { if (live) setCards(r.cards) }).catch((e) => { if (live) setErr(String(e.message)) })
-    return () => { live = false }
-  }, [offset])
-  const title = `${offset === 0 ? 'Due today' : 'Due on'} ${formatWeekday(date)} ${formatDayMonth(date)}`
-  const opens = (c: DueCard): PeekItem | null =>
-    c.kind === 'word_read' ? { kind: 'word', id: c.item_id } : c.kind.startsWith('scene') ? { kind: 'character', id: c.item_id } : null
-  return (
-    <PeekFrame title={title} onClose={onClose} heading={<h2 className="peek-title">{title}</h2>}>
-      {err && <p className="error">{err}</p>}
-      {!cards && !err && <div className="peek-skeleton" aria-hidden="true"><span /><span /><span /></div>}
-      {cards && (
-        <section className="peek-section" aria-label="Cards">
-          <h3>{plural(cards.length, 'card')}</h3>
-          {cards.length === 0 ? <p className="muted tiny">No cards due.</p> : (
-            <ul className="plain-list peek-rows" style={hanziColumn(cards.map((c) => c.item_key))}>
-              {cards.map((c) => {
-                const to = opens(c)
-                const body = (
-                  <>
-                    <span className="peek-row-hanzi" lang="zh-CN">{c.item_key}</span>
-                    <span className="peek-row-text"><span>{c.item_name ?? ''}</span><span className="muted">{L.kind(c.kind)}</span></span>
-                  </>
-                )
-                return (
-                  <li key={c.id}>
-                    {to ? <button type="button" className="peek-row" onClick={() => onOpen(to)}>{body}</button>
-                      : <div className="peek-row is-missing">{body}</div>}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </section>
-      )}
-    </PeekFrame>
-  )
-}
-
+ *  final), its name and the card type. A character's or a word's row opens it in the peek panel. J and K move
+ *  through the rows that open, Enter opens one; Esc closes and the focus goes back to the day's bar. */
 /** A tile's title, its quiet link (named after the title for screen readers) and its ⋯ menu. */
 function TileHead({ title, link, menu, extra }: { title: string; link?: { href: string; label: string }; menu?: ReactNode; extra?: ReactNode }) {
   return (
@@ -519,15 +475,25 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
     const c = wall.characters[Number(el.dataset.i)]
     return { c, m: charMag(el, c, days) }
   }
+  // touch: a long press shows the magnifier, a tap opens
+  const press = useLongPress((t) => { const h = at(t); if (h) setMag(h.m) }, () => setMag(null))
   return (
     <>
     <div ref={scroller} className={`mosaic-scroll${scrolls ? ' scrolls' : ''}${edges.top ? ' more-above' : ''}${edges.bottom ? ' more-below' : ''}`}
          style={{ ['--mq' as string]: `${size}px` }} data-rows={levels.length} data-size={size}
          onScroll={() => { setMag(null); measure() }}>
       {scrolls && <span className="mosaic-fade top" aria-hidden="true" />}
-      <div className="mosaic" role="group" aria-label="Characters by level"
-           onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h.m) }} onMouseLeave={() => setMag(null)}
-           onFocus={(e) => { const h = at(e.target); if (h) { setActive(Number(h.m.el.dataset.i)); if (h.m.el.matches(':focus-visible')) setMag(h.m) } }}
+      <div className="mosaic" role="group" aria-label="Characters by level" {...press}
+           onMouseOver={(e) => { const h = at(e.target); if (h) { if (!byTouch()) setMag(h.m); prefetchSoon({ kind: 'character', id: h.c.id }) } }}
+           onMouseLeave={() => { setMag(null); prefetchCancel() }}
+           onPointerDown={(e) => { press.onPointerDown(e); const h = at(e.target); if (h) prefetchPeek({ kind: 'character', id: h.c.id }) }}
+           onFocus={(e) => {
+             const h = at(e.target)
+             if (!h) return
+             setActive(Number(h.m.el.dataset.i))
+             prefetchPeek({ kind: 'character', id: h.c.id })
+             if (h.m.el.matches(':focus-visible')) setMag(h.m)
+           }}
            onBlur={() => setMag(null)}
            onClick={(e) => { const h = at(e.target); if (h) { setMag(null); onOpen(h.c) } }}
            onKeyDown={(e) => {
@@ -816,7 +782,9 @@ function WordsColumn({ words, levels, onWord, onChar }: {
               <ul className="plain-list">
                 {words.next.map((w) => (
                   <li key={w.id}>
-                    <button type="button" className="next-word" title={w.meaning} onClick={() => onWord(w.id)}>
+                    <button type="button" className="next-word" title={w.meaning} onClick={() => onWord(w.id)}
+                            onPointerEnter={() => prefetchSoon({ kind: 'word', id: w.id })} onPointerLeave={prefetchCancel}
+                            onPointerDown={() => prefetchPeek({ kind: 'word', id: w.id })}>
                       <span className="next-word-hanzi" lang="zh-CN">{w.text}</span>
                       <span className="next-word-meaning">{w.meaning}</span>
                     </button>
@@ -862,11 +830,14 @@ function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboar
     const w = flat[Number(el.dataset.i)]
     return { w, m: { key: `w${w.id}`, el, tile: w.text, cls: `w-${WORD_CLASS[w.status]}`, title: w.meaning, sub: [w.pinyin] } }
   }
+  const press = useLongPress((t) => { const h = at(t); if (h) setMag(h.m) }, () => setMag(null))
   let n = -1
   return (
-    <div ref={box} className="word-rows" role="group" aria-label="Words by level" style={{ '--wl': wl } as CSSProperties}
-         onMouseOver={(e) => { const h = at(e.target); if (h) setMag(h.m) }} onMouseLeave={() => setMag(null)}
-         onFocus={(e) => { const h = at(e.target); if (h) { setActive(Number(h.m.el.dataset.i)); if (h.m.el.matches(':focus-visible')) setMag(h.m) } }}
+    <div ref={box} className="word-rows" role="group" aria-label="Words by level" style={{ '--wl': wl } as CSSProperties} {...press}
+         onMouseOver={(e) => { const h = at(e.target); if (h) { if (!byTouch()) setMag(h.m); prefetchSoon({ kind: 'word', id: h.w.id }) } }}
+         onMouseLeave={() => { setMag(null); prefetchCancel() }}
+         onPointerDown={(e) => { press.onPointerDown(e); const h = at(e.target); if (h) prefetchPeek({ kind: 'word', id: h.w.id }) }}
+         onFocus={(e) => { const h = at(e.target); if (h) { setActive(Number(h.m.el.dataset.i)); prefetchPeek({ kind: 'word', id: h.w.id }); if (h.m.el.matches(':focus-visible')) setMag(h.m) } }}
          onBlur={() => setMag(null)}
          onClick={(e) => { const h = at(e.target); if (h) { setMag(null); onWord(h.w.id) } }}
          onKeyDown={(e) => { const to = moveFocus(box.current, '.wcell', e); if (to != null) setActive(to) }}>
@@ -1018,8 +989,8 @@ export default function DashboardPage() {
   const [err, setErr] = useState('')
   const [range, setRange] = useForecastRange()
   const [byLevel, setByLevel] = useState(false)
+  // one panel for a character, a word and a day's cards: going from one to another swaps its content (Peek.tsx)
   const [peeked, setPeeked] = usePeeked()
-  const [day, setDay] = useState<{ offset: number; date: string } | null>(null)
   const audio = useAudioToggle()
   const opener = useRef<HTMLElement | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -1047,16 +1018,12 @@ export default function DashboardPage() {
   const shows = (t: DashTile) => d.tiles.includes(t)
 
   const openPeek = (item: PeekItem) => {
-    if (!day) opener.current = document.activeElement as HTMLElement | null // from the day panel, Esc goes back to its bar
-    setDay(null)
+    // what opened the panel gets the focus back; from inside the panel (a day's card) it stays the day's bar
+    const at = document.activeElement as HTMLElement | null
+    if (!at?.closest('aside.peek')) opener.current = at
     setPeeked(item)
   }
-  const openDay = (offset: number, date: string) => { opener.current = document.activeElement as HTMLElement | null; setPeeked(null); setDay({ offset, date }) }
-  const closeDay = () => {
-    setDay(null)
-    const el = opener.current
-    if (el?.isConnected) el.focus({ preventScroll: true })
-  }
+  const openDay = (offset: number, date: string) => openPeek({ kind: 'day', id: offset, date })
   const open = (c: WallChar) => openPeek({ kind: 'character', id: c.id })
   const closePeek = () => {
     setPeeked(null)
@@ -1224,10 +1191,8 @@ export default function DashboardPage() {
         </Modal>
       )}</Presence>
       {/* one panel at a time, sliding in and out (Presence): an item's, or a day's of Next N days */}
-      <Presence>{peeked
-        ? <PeekPanel item={peeked} onOpen={setPeeked} onClose={closePeek} audio={audio} />
-        : day ? <DayPanel offset={day.offset} date={day.date} onClose={closeDay} onOpen={openPeek} /> : null}</Presence>
-      <KeyStart onStart={() => { if (!peeked && !day) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
+      <Presence>{peeked && <PeekPanel item={peeked} onOpen={openPeek} onClose={closePeek} audio={audio} />}</Presence>
+      <KeyStart onStart={() => { if (!peeked) void openReview('/review?mode=due', document.querySelector<HTMLElement>('.review-all')) }} />
     </div>
   )
 }

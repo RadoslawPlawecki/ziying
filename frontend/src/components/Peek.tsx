@@ -14,10 +14,10 @@ import { CLOSE_TITLE, matches } from '../shortcuts'
 import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { api, peek, type Character, type Word } from '../api'
-import { formatDateShort, formatNumber, plural } from '../format'
+import { api, peek, type Character, type Kind, type Word } from '../api'
+import { formatDate, formatDateShort, formatDayMonth, formatNumber, formatWeekday, plural } from '../format'
 import { readEntry } from '../entry'
-import { typing } from '../keyboard'
+import { awaitingG, typing } from '../keyboard'
 import { useLabels } from '../settings'
 import { GlyphSlot } from './CardLayout'
 import { MemoryGrid } from './Details'
@@ -122,11 +122,25 @@ export function useListPeek(kind: PeekKind) {
 }
 
 export type PeekKind = 'character' | 'word'
-/** `missing`: a character that words use but that is not added yet (there is nothing to load). */
-export type PeekItem = { kind: PeekKind; id: number } | { kind: 'missing'; id: 0; hanzi: string }
-const urlOf = (it: PeekItem) => (it.kind === 'missing' ? '' : it.kind === 'character' ? `/api/content/characters/${it.id}` : `/api/content/words/${it.id}`)
+/** `missing`: a character that words use but that is not added yet (there is nothing to load). `day`: the cards due
+ *  on a day of the forecast (`id`: days from today). One panel shows them all: going from one to another only swaps
+ *  its content, so the page beside it never moves. */
+export type PeekItem = { kind: PeekKind; id: number } | { kind: 'missing'; id: 0; hanzi: string } | { kind: 'day'; id: number; date: string }
+export interface DueCard { id: number; kind: Kind; due_at: string; item_id: number; item_key: string; item_name: string | null }
+type Shown = Character | Word | { cards: DueCard[] }
+const urlOf = (it: PeekItem) => (it.kind === 'missing' ? '' : it.kind === 'character' ? `/api/content/characters/${it.id}`
+  : it.kind === 'day' ? `/api/forecast/day?offset=${it.id}` : `/api/content/words/${it.id}`)
+/** Load an item's panel content ahead, so the panel opens with it: at once (a pointer pressed on it, a key) or after
+ *  100 ms of hovering (`prefetchSoon`; `prefetchCancel` when the pointer leaves first). */
+export function prefetchPeek(it: PeekItem) { const url = urlOf(it); if (url && !peek(url)) api.get(url).catch(() => {}) }
+let soon = 0
+export function prefetchSoon(it: PeekItem) { window.clearTimeout(soon); soon = window.setTimeout(() => prefetchPeek(it), HOVER_PREFETCH_MS) }
+export function prefetchCancel() { window.clearTimeout(soon) }
+const HOVER_PREFETCH_MS = 100
 const editOf = (it: PeekItem) => (it.kind === 'missing' ? `/characters/new?hanzi=${encodeURIComponent(it.hanzi)}`
-  : it.kind === 'character' ? `/characters/${it.id}` : `/words/${it.id}`)
+  : it.kind === 'character' ? `/characters/${it.id}` : it.kind === 'day' ? undefined : `/words/${it.id}`)
+const sameItem = (a: PeekItem, b: PeekItem) => a.kind === b.kind && a.id === b.id
+const dayTitle = (it: { id: number; date: string }) => `${it.id === 0 ? 'Due today' : 'Due on'} ${formatWeekday(it.date)} ${formatDayMonth(it.date)}`
 
 /** The rows before and after `id` in the list on the page (the order the user sees), loaded ahead. */
 function prefetchNeighbours(item: PeekItem, listKind: PeekKind | undefined) {
@@ -152,66 +166,155 @@ export function PeekPanel({ item, onOpen, onClose, audio, listKind }: {
   const own = useAudioToggle()
   const sound = audio ?? own
   const url = urlOf(item)
-  // what is shown: the item's data from the cache at once; otherwise the previous item stays until it arrives
-  const [data, setData] = useState<{ item: PeekItem; value: Character | Word } | null>(() => {
-    const v = peek<Character | Word>(url)
+  // what is shown: the item's data from the cache at once; otherwise the previous item stays until it arrives (the
+  // first one: a skeleton under the panel's header, never an empty panel)
+  const [data, setData] = useState<{ item: PeekItem; value: Shown } | null>(() => {
+    const v = peek<Shown>(url)
     return v ? { item, value: v } : null
   })
   const [err, setErr] = useState('')
-  const cached = peek<Character | Word>(url)
-  const current = cached && (!data || data.item.kind !== item.kind || data.item.id !== item.id) ? { item, value: cached } : data
+  const cached = peek<Shown>(url)
+  const current = cached && (!data || !sameItem(data.item, item)) ? { item, value: cached } : data
   useEffect(() => {
     let live = true
     setErr('')
     if (!url) return
-    api.get<Character | Word>(url).then((v) => { if (live) setData({ item, value: v }) }).catch((e) => { if (live) setErr(e.message) })
+    api.get<Shown>(url).then((v) => { if (live) setData({ item, value: v }) }).catch((e) => { if (live) setErr(e.message) })
     prefetchNeighbours(item, listKind)
     return () => { live = false }
   }, [url]) // eslint-disable-line react-hooks/exhaustive-deps
   const body = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => { if (body.current) body.current.scrollTop = 0 }, [url])
   const value = current?.value ?? null
-  const shownKind = current?.item.kind
-  const title = !value ? (item.kind === 'character' ? 'Character' : 'Word')
-    : shownKind === 'character' ? `${(value as Character).hanzi} ${(value as Character).keyword ?? '(no keyword)'}`
-      : `${(value as Word).text} ${(value as Word).meaning}`
+  const shown = current?.item
+  const title = item.kind === 'day' ? dayTitle(item)
+    : !value || shown?.kind === 'day' ? (item.kind === 'character' ? 'Character' : 'Word')
+      : shown?.kind === 'character' ? `${(value as Character).hanzi} ${(value as Character).keyword ?? '(no keyword)'}`
+        : `${(value as Word).text} ${(value as Word).meaning}`
   if (item.kind === 'missing') {
     return (
-      <PeekFrame title={`${item.hanzi}, not added yet`} onClose={onClose} editHref={editOf(item)} editLabel="Create character card" bodyRef={body} level={null}>
+      <PeekFrame title={`${item.hanzi}, not added yet`} onClose={onClose} editHref={editOf(item)} editLabel="Create character card" bodyRef={body} level={null} ready>
         <div key={item.hanzi} className="peek-content">
           <div className="peek-card">
-            <div className="peek-visual peek-word-box"><span className="peek-word-big muted" lang="zh-CN" style={{ fontSize: wordSize(1) }}>{item.hanzi}</span></div>
+            <div className="peek-visual peek-word-box"><span className="peek-word-big muted" lang="zh-CN" style={{ '--word-size': `${wordSize(1)}px` } as CSSProperties}>{item.hanzi}</span></div>
             <div className="peek-text"><div className="peek-main peek-meaning muted">Not added yet</div></div>
           </div>
         </div>
       </PeekFrame>
     )
   }
+  const day = item.kind === 'day'
   return (
-    <PeekFrame title={title} onClose={onClose} editHref={editOf(item)} bodyRef={body} level={value?.level ?? null}>
+    <PeekFrame title={title} onClose={onClose} editHref={editOf(item)} bodyRef={body}
+               level={shown && shown.kind !== 'day' && sameItem(shown, item) ? (value as Character | Word).level ?? null : null}
+               heading={day ? <h2 className="peek-title">{title}</h2> : undefined}>
       {err && <p className="error">{err}</p>}
       {!value && !err && <div className="peek-skeleton" aria-hidden="true"><span /><span /><span /></div>}
-      {value && (
-        <div key={`${shownKind}${current!.item.id}`} className="peek-content">
-          {shownKind === 'character'
-            ? <CharacterContent ch={value as Character} onOpen={onOpen} sound={sound} />
-            : <WordContent w={value as Word} onOpen={onOpen} />}
+      {value && shown && (
+        <div className="peek-swap">
+          <AnimatePresence initial={false}>
+            <motion.div key={`${shown.kind}${shown.id}`} className="peek-content" {...swapMotion()}>
+              {shown.kind === 'day'
+                ? <DayContent cards={(value as { cards: DueCard[] }).cards} onOpen={onOpen} />
+                : shown.kind === 'character'
+                  ? <CharacterContent ch={value as Character} onOpen={onOpen} sound={sound} />
+                  : <WordContent w={value as Word} onOpen={onOpen} />}
+            </motion.div>
+          </AnimatePresence>
         </div>
       )}
     </PeekFrame>
   )
 }
 
-/** The panel's frame: Edit on the left, Close on the right, a hairline under them; then the level as a muted
- *  label 12 px above the card (which names the item). Esc closes, E edits. */
-export function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bodyRef, level, heading }: {
+/** The cards due on a day (the forecast's bar): a row each, J and K move between them; a character's or a word's
+ *  opens its panel in this one. */
+function DayContent({ cards, onOpen }: { cards: DueCard[]; onOpen: (it: PeekItem) => void }) {
+  const L = useLabels()
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || typing(e) || awaitingG()) return
+      const down = matches(e, 'listDown'), up = matches(e, 'listUp')
+      if (!down && !up) return
+      const rows = [...(list.current?.querySelectorAll<HTMLButtonElement>('button.peek-row') ?? [])]
+      if (!rows.length) return
+      e.preventDefault()
+      const at = rows.indexOf(document.activeElement as HTMLButtonElement)
+      const next = at < 0 ? (down ? 0 : rows.length - 1) : Math.max(0, Math.min(rows.length - 1, at + (down ? 1 : -1)))
+      rows[next].focus()
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+  const opens = (c: DueCard): PeekItem | null =>
+    c.kind === 'word_read' ? { kind: 'word', id: c.item_id } : c.kind.startsWith('scene') ? { kind: 'character', id: c.item_id } : null
+  return (
+    <section className="peek-section" aria-label="Cards">
+      <h3>{plural(cards.length, 'card')}</h3>
+      {cards.length === 0 ? <p className="muted tiny">No cards due.</p> : (
+        <ul ref={list} className="plain-list peek-rows" style={hanziColumn(cards.map((c) => c.item_key))}>
+          {cards.map((c) => {
+            const to = opens(c)
+            const body = (
+              <>
+                <span className="peek-row-hanzi" lang="zh-CN">{c.item_key}</span>
+                <span className="peek-row-text"><span>{c.item_name ?? ''}</span><span className="muted">{L.kind(c.kind)}</span></span>
+              </>
+            )
+            return (
+              <li key={c.id}>
+                {to ? <button type="button" className="peek-row" onClick={() => onOpen(to)}
+                              onPointerEnter={() => prefetchSoon(to)} onPointerLeave={prefetchCancel} onPointerDown={() => prefetchPeek(to)}>{body}</button>
+                  : <div className="peek-row is-missing">{body}</div>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** Another item's content replacing the shown one: both overlap (index.css .peek-swap) in a crossfade. */
+function swapMotion() {
+  const t = tween(prefersReducedMotion() ? MOTION.reduced : MOTION.swap, EASE_IN_OUT)
+  return { initial: { opacity: 0 }, animate: { opacity: 1, transition: t }, exit: { opacity: 0, transition: t } }
+}
+
+/** A phone's panel is a screen of its own, with a history entry: the browser's Back (or the edge swipe) closes it.
+ *  One entry for as long as any panel is open (one panel may give way to another); it goes when the last one closes,
+ *  unless the user has gone on to another address (Edit) or back already. The address stays the same, so the app's
+ *  own entries (entry.ts, a hash change) see nothing. */
+let panelsOpen = 0
+const PANEL_STATE = 'ziying-panel'
+const panelEntry = () => !!(window.history.state as Record<string, unknown> | null)?.[PANEL_STATE]
+function usePanelEntry(on: boolean, onClose: () => void) {
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    if (!on) return
+    if (panelsOpen++ === 0 && !panelEntry()) window.history.pushState({ ...(window.history.state ?? {}), [PANEL_STATE]: 1 }, '', window.location.href)
+    const pop = () => { if (!panelEntry()) close.current() }
+    window.addEventListener('popstate', pop)
+    return () => {
+      window.removeEventListener('popstate', pop)
+      panelsOpen--
+      window.setTimeout(() => { if (panelsOpen === 0 && panelEntry()) window.history.back() }, 0)
+    }
+  }, [on])
+}
+
+/** The panel's frame: Edit on the left, Close on the right (its tooltip names Esc), a hairline under them; then the level
+ *  as a muted label 12 px above the card (which names the item). Esc closes, E edits. Closed, the focus goes back
+ *  to what opened it (a row, a forecast bar), unless the user has put it somewhere else meanwhile. On a phone it
+ *  covers the screen and comes in from the right: a back arrow on the left, Edit on the right (usePanelEntry). */
+export function PeekFrame({ title, onClose, editHref, editLabel = 'Edit', children, bodyRef, level, heading, ready = true }: {
   title: string; onClose: () => void; editHref?: string; editLabel?: string; children: ReactNode; bodyRef?: React.Ref<HTMLDivElement>
   level?: number | null; heading?: ReactNode
+  /** its content is there: until then it waits off screen, so it never slides in empty */
+  ready?: boolean
 }) {
-  useEffect(() => {
-    document.documentElement.classList.add('peek-open')
-    return () => document.documentElement.classList.remove('peek-open')
-  }, [])
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e)) return
