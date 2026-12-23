@@ -6,8 +6,8 @@
    it. The first 12 rows fade in, 30 ms apart, the first time the list shows rows; a row asked for (a new item)
    pulses once. */
 import { matches } from '../shortcuts'
-import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useVirtualizer, useWindowVirtualizer, type VirtualItem } from '@tanstack/react-virtual'
 import { typing } from '../keyboard'
 import { animate, stagger } from 'motion/react'
 import { EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, tween } from '../motion'
@@ -15,6 +15,7 @@ import { useSettledWidth } from '../layoutMove'
 import type { FoldState } from '../listState'
 import Icon from './Icon'
 import { PHONE, useMedia } from './media'
+import { pageScrollTop, pageViewHeight, scroller } from '../scroll'
 
 export interface ListGroup<T> {
   key: string
@@ -322,28 +323,84 @@ export default function GroupedList<T>({
   return (
     <div className="glist virtual" role="grid" aria-label={label} ref={box} aria-rowcount={items.length} style={boxStyle}>
       {ruler}{colHead}
-      <VirtualRows items={items} grouped={grouped} box={box} render={render} handle={virt} />
+      <VirtualRows items={items} grouped={grouped} box={box} render={render} handle={virt} keyOf={keyOf} />
     </div>
   )
 }
 
-function VirtualRows<T>({ items, grouped, box, render, handle }: {
-  items: Item<T>[]; grouped: boolean; box: React.RefObject<HTMLDivElement | null>
-  render: (it: Item<T>, i: number, style?: CSSProperties, measure?: (el: Element | null) => void) => ReactNode
+type RowsProps<T> = {
+  items: Item<T>[]; grouped: boolean; box: React.RefObject<HTMLDivElement | null>; keyOf: (it: Item<T>) => string
+  render: (it: Item<T>, i: number, style?: CSSProperties, measure?: (el: Element | null) => void, pageTop?: number) => ReactNode
   handle: React.MutableRefObject<{ scrollToIndex: (i: number, o: { align: 'auto' | 'start' | 'center' }) => void } | null>
-}) {
-  const [margin, setMargin] = useState(0)
-  useLayoutEffect(() => { if (box.current) setMargin(box.current.getBoundingClientRect().top + window.scrollY) }, [box, items.length])
-  const v = useWindowVirtualizer({
+}
+
+/** The rows on screen of a long list, following whatever scrolls the page (scroll.ts): <main> from 760 px up, the
+ *  window on a phone. Which one is known once <main> is in the page, so the rows wait for that (before the first
+ *  paint), and start afresh when the screen crosses 760 px. */
+function VirtualRows<T>(props: RowsProps<T>) {
+  const phone = useMedia(PHONE)
+  const [el, setEl] = useState<HTMLElement | null | undefined>(undefined)
+  useLayoutEffect(() => setEl(scroller()), [phone])
+  if (el === undefined) return null
+  return el ? <ElementRows key="main" el={el} {...props} /> : <WindowRows key="window" {...props} />
+}
+
+/** The virtualiser's options for the list's items, below the list's top (`margin`, in the scroll area's terms). */
+function rowOptions<T>({ items, keyOf }: RowsProps<T>, margin: number) {
+  return {
     count: items.length,
-    estimateSize: (i) => (items[i]?.type === 'header' ? HEADER_H : items[i]?.type === 'summary' ? 48 : ROW_H),
+    estimateSize: (i: number) => {
+      const it = items[i]
+      return it?.type === 'header' ? HEADER_H : it?.type === 'summary' ? SUMMARY_H : it?.type === 'spacer' ? it.h : ROW_H
+    },
+    // a folding spacer's key changes with its height, so each frame's height is taken afresh (never measured)
+    getItemKey: (i: number) => {
+      const it = items[i]
+      if (!it) return i
+      return it.type === 'spacer' ? `f:${it.g.key}:${it.h.toFixed(1)}` : keyOf(it)
+    },
     overscan: 14,
     scrollMargin: margin,
-  })
+  }
+}
+
+function WindowRows<T>(props: RowsProps<T>) {
+  const { box, items } = props
+  const [margin, setMargin] = useState(0)
+  useLayoutEffect(() => { if (box.current) setMargin(box.current.getBoundingClientRect().top + window.scrollY) }, [box, items.length])
+  const v = useWindowVirtualizer(rowOptions(props, margin))
+  return <RowsOf v={v} margin={margin} {...props} />
+}
+
+function ElementRows<T>({ el, ...props }: RowsProps<T> & { el: HTMLElement }) {
+  const { box, items } = props
+  const [margin, setMargin] = useState(0)
+  useLayoutEffect(() => {
+    if (box.current) setMargin(box.current.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop)
+  }, [box, items.length, el])
+  const v = useVirtualizer({ ...rowOptions(props, margin), getScrollElement: () => el })
+  return <RowsOf v={v} margin={margin} {...props} />
+}
+
+/** How much of the top of the screen a sticky list toolbar covers (a phone's; 0 where it scrolls with the page). */
+function coveredTop(): number {
+  const bar = document.querySelector<HTMLElement>('.list-toolbar')
+  if (!bar) return 0
+  const css = getComputedStyle(bar)
+  return css.position === 'sticky' ? (parseFloat(css.top) || 0) + bar.offsetHeight : 0
+}
+
+function RowsOf<T>({ v, margin, items, grouped, render, handle }: RowsProps<T> & {
+  v: { scrollToIndex: (i: number, o: { align: 'auto' | 'start' | 'center' }) => void; getVirtualItems: () => VirtualItem[]; getTotalSize: () => number
+    measureElement: (el: Element | null) => void; scrollOffset: number | null }
+  margin: number
+}) {
   useEffect(() => { handle.current = v; return () => { handle.current = null } }, [v, handle])
   const vis = v.getVirtualItems()
-  // the header of the group at the top of the screen stays visible above the absolutely placed rows
-  const top = vis.find((x) => x.start + x.size > window.scrollY) ?? vis[0]
+  // the header of the group at the top of the screen stays visible above the absolutely placed rows (on a phone: the
+  // top of what the sticky toolbar leaves in view)
+  const at = (v.scrollOffset ?? 0) + coveredTop()
+  const top = vis.find((x) => x.start + x.size > at) ?? vis[0]
   const stickyGroup = grouped && top ? items[top.index]?.g : null
   return (
     <>

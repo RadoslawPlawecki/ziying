@@ -29,6 +29,8 @@ import LevelsPage from './pages/Levels'
 import { Presence } from './components/Presence'
 import { EASE_IN_OUT, EASE_OUT, MOTION, prefersReducedMotion, tween } from './motion'
 import { startLayoutMove } from './layoutMove'
+import { pageScrollTo, pageScrollTop, scrollKeyTarget, scroller } from './scroll'
+import { dialogOpen } from './components/DialogFrame'
 
 export interface Route { path: string; params: URLSearchParams; key: string; entry: Entry }
 
@@ -169,7 +171,7 @@ export default function App() {
       leaveGuard = null
       at = next.entry
       enter(at)
-      scrollOf.set(shownKey.current, window.scrollY)
+      scrollOf.set(shownKey.current, pageScrollTop())
       flushSync(() => setNavPath(next.path)) // the highlight in this very frame, before any data is asked for
       const token = ++pending.current
       const show = () => {
@@ -199,8 +201,24 @@ export default function App() {
     shownKey.current = route.key
     const y = restoring.current ? scrollOf.get(route.key) ?? 0 : 0
     restoring.current = false
-    window.scrollTo?.(0, y)
+    pageScrollTo(y)
   }, [route.key])
+  // the window no longer scrolls from 760 px up, so with the focus on no element the browser moves nothing on Space,
+  // Page Up/Down, the arrows, Home or End: <main> takes them, a task later, unless a page's own key used them
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target
+      if (e.defaultPrevented || (t !== document.body && t !== document.documentElement)) return
+      window.setTimeout(() => {
+        const m = scroller()
+        if (e.defaultPrevented || !m || dialogOpen() || document.querySelector('.app-review')) return
+        const to = scrollKeyTarget(e, m.scrollTop, m.clientHeight, m.scrollHeight)
+        if (to !== null) m.scrollTop = to // at once: a virtual list placing its rows would cut a smooth scroll short
+      }, 0)
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
   useEffect(() => {
     window.addEventListener('ziying:attention', loadCounts)
     window.addEventListener('ziying:counts', loadCounts)

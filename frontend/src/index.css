@@ -92,6 +92,8 @@ textarea { resize: vertical; }
 .spacer { flex: 1; }
 .glyph, .hanzi, .hanzi-cell, .hanzi-title, .hanzi-input { font-family: var(--font-hanzi); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* one in the shell, outside <main>, stays in the window: placed after <main> it would stick out below the window */
+.sr-only.sr-fixed { position: fixed; top: 0; left: 0; }
 
 
 /* layout */
@@ -463,6 +465,17 @@ details[open] > summary::before { transform: none; }
 .app { --side-w: 236px; --side-w-collapsed: 56px; --side-cur: var(--side-w); min-height: 100vh; }
 .app.side-collapsed { --side-cur: var(--side-w-collapsed); }
 .app > main { position: relative; margin-left: var(--side-cur); min-width: 0; }
+/* From 760 px up the window never scrolls: <main> is the scroll area, as high as the window, with a thin scrollbar
+   in --scrollbar and its room kept (a revealed answer never shifts the page). The sidebar, the side panel and the
+   toasts stay where they are; on a phone the window scrolls. Every script reads the position through scroll.ts. */
+@media (min-width: 760px) {
+  html { overflow: hidden; scrollbar-gutter: auto; }
+  body, .app { height: 100vh; overflow: hidden; }
+  .app > main {
+    height: 100vh; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+    scrollbar-width: thin; scrollbar-color: var(--scrollbar) transparent;
+  }
+}
 /* below 1100 px the sidebar starts folded; opened there, it lies over the page instead of pushing it */
 @media (max-width: 1099px) {
   .app > main, .app.side-collapsed > main { margin-left: var(--side-w-collapsed); }
@@ -1087,7 +1100,7 @@ a[lang="zh-CN"]:hover, [lang="zh-CN"] a:hover, .hanzi-cell a:hover { color: var(
 /* ------------------------------------------------------------------ review card layout
    Spacing only from the 8 / 16 / 24 / 32 px scale. The card is the same on both sides: the answer
    is added below the prompt body and the header lines keep their height. */
-html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) never shifts the page */
+@media (max-width: 759px) { html { scrollbar-gutter: stable; } } /* a scrollbar appearing never shifts the page */
 .review { max-width: 776px; }
 .review-body { margin-top: var(--space-5); }
 .card-layout {

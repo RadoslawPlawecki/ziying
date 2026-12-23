@@ -79,7 +79,7 @@ export default function NothingToReviewHost() {
   }, [shown])
   return (
     <>
-      <p id="nothing-live" className="sr-only" aria-live="polite" role="status">{said}</p>
+      <p id="nothing-live" className="sr-only sr-fixed" aria-live="polite" role="status">{said}</p>
       <Presence>{shown && <Pop key={shown.n} shown={shown} />}</Presence>
     </>
   )

@@ -51,6 +51,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/entry.ts`: history entries (where a page was opened from);
   `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages
 - `frontend/src/format.ts`: every date, time and number shown
+- `frontend/src/scroll.ts`: where the page scrolls (`<main>` from 760 px up, the window on a phone)
 - `frontend/src/motion.ts`: the motion tokens (rules: `.claude/rules/frontend-motion.md`); `frontend/src/layoutMove.ts` and
   `frontend/src/peekRoom.ts`: the sidebar's and the peek panel's layout moves
 - `frontend/src/api.ts`: typed API client. GET cache: a page whose data is fresh (60 s) and untouched by a write
