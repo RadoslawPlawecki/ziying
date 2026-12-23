@@ -23,6 +23,8 @@ import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { useLabels } from '../settings'
 import { strokeDataUrl } from '../strokes'
 import { Presence } from '../components/Presence'
+import Checkbox from '../components/Checkbox'
+import { invalidFields } from '../components/invalidFields'
 
 
 interface Form {
@@ -74,6 +76,10 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   const [saving, setSaving] = useState(false)
   /** Save was pressed with fields missing: only then are they marked. */
   const [tried, setTried] = useState(false)
+  // a failed Save: each invalid field shakes once and the first takes the focus, once the errors are drawn
+  const [failed, setFailed] = useState(0)
+  const pageRoot = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (failed) invalidFields(pageRoot.current) }, [failed])
   /** fields filled in automatically and not touched since: shown so they get checked */
   const [auto, setAuto] = useState<string[]>([])
   const [history, setHistory] = useState<number | null>(null)
@@ -281,7 +287,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   /** then = 'next': an empty form for the next character; 'close': back to where the page was opened from. */
   const save = async (then: 'next' | 'close') => {
     if (saving) return
-    if (missing.length) { setTried(true); return }
+    if (missing.length) { setTried(true); setFailed((n) => n + 1); return }
     setErr(''); setMsg(''); setSaving(true)
     const body: Record<string, unknown> = {
       hanzi: glyph, keyword: form.keyword, pinyin: form.pinyin, tone: Number(form.tone), level: Number(form.level),
@@ -309,7 +315,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
       else if (id === null) blank()
       else replaceWith('/characters/new')
     } catch (e) {
-      if (e instanceof ApiError) { setServerMissing(e.missing); setProblems(e.problems) }
+      if (e instanceof ApiError) { setServerMissing(e.missing); setProblems(e.problems); if (e.missing.length) setFailed((n) => n + 1) }
       setErr((e as Error).message)
     } finally {
       setSaving(false)
@@ -449,7 +455,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
   ) : <div className="ed-right" aria-hidden="true" />
 
   return (
-    <div className="page editor-page">
+    <div className="page editor-page" ref={pageRoot}>
       <header className="edit-head">
         {back}
         <div className="editor-head">
@@ -526,8 +532,7 @@ export default function CharacterEditor({ id, prefill }: { id: number | null; pr
             </Field>
             <div className="as-object">
               {/* the only place that links and unlinks: unticking a linked one unlinks it on Save */}
-              <label className="check"><input type="checkbox" checked={asObject} onChange={(e) => setAsObject(e.target.checked)} />
-                Also use as {withArticle(L.lc('object'))}</label>
+              <Checkbox checked={asObject} onChange={setAsObject}>Also use as {withArticle(L.lc('object'))}</Checkbox>
               {linkedObject && <a href={`#/library/objects?open=${linkedObject.id}`}>Open the {L.lc('object')}</a>}
             </div>
             {linkedObject && !asObject && (

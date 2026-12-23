@@ -9,6 +9,7 @@ import { SCENE_FONTS, UI_FONTS } from '../theme/fonts'
 import { THEMES, type ResolvedMode } from '../theme/themes'
 import { ModeIcon } from './ModeToggle'
 import { SlideMark } from './Moving'
+import Checkbox from './Checkbox'
 
 const MODE_NAMES: Record<Mode, string> = { light: 'Light', dark: 'Dark', system: 'System' }
 const RATINGS = [1, 2, 3, 4] as const
@@ -104,10 +105,7 @@ export function AppearancePreview({ appearance, now }: { appearance: Appearance;
          data-ui-font={appearance.uiFont} data-scene-font={appearance.sceneFont}>
       <div className="preview-head">
         <span className="field-label">Preview</span>
-        <label className="preview-switch">
-          <input type="checkbox" checked={other} onChange={(e) => setOther(e.target.checked)} />
-          Show {now === 'dark' ? 'light' : 'dark'} mode
-        </label>
+        <Checkbox checked={other} onChange={setOther}>Show {now === 'dark' ? 'light' : 'dark'} mode</Checkbox>
       </div>
       <div className="card-layout preview-card" aria-label="Preview of a review card">
         <div className="card-type">{L.kind('scene_read')}</div>

@@ -10,6 +10,7 @@ import { KEY_SUBMIT, KEY_SUBMIT_ANOTHER } from '../keys'
 import { DialogFields, type DialogField, type DialogValues } from './ItemDialog'
 import { Modal } from './Pickers'
 import { showToast } from './Toast'
+import { invalidFields } from './invalidFields'
 
 export type FieldErrors = Record<string, string>
 
@@ -61,8 +62,9 @@ export default function CreateDialog<T extends { id: number }>({
   const [focus, setFocus] = useState<{ on: 'first' | 'error' } | null>(null)
   useEffect(() => {
     if (!focus) return
-    const el = focus.on === 'error' ? root.current?.querySelector<HTMLElement>('[aria-invalid="true"]') : null
-    ;(el ?? root.current?.querySelector<HTMLElement>('input'))?.focus()
+    // a failed Create: each invalid field shakes once, the first takes the focus (invalidFields.ts)
+    if (focus.on === 'error' && root.current?.querySelector('[aria-invalid="true"]')) { invalidFields(root.current); return }
+    root.current?.querySelector<HTMLElement>('input')?.focus()
   }, [focus])
   useEffect(() => { if (asking) keep.current?.focus() }, [asking])
 

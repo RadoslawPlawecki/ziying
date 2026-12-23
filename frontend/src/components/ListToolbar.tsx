@@ -9,6 +9,7 @@ import { formatNumber } from '../format'
 import Icon from './Icon'
 import { PopPanel, Presence } from './Presence'
 import Select, { selectOpen } from './Select'
+import Checkbox from './Checkbox'
 
 /** A filter: its values as [id, label]. With `chipOnly`, the chip shows the value's label alone ("2+ misses,
  *  30 days"), when the label would only repeat it. */
@@ -149,7 +150,7 @@ function DisplayButton({ view, setView, groups, sorts, columns, defaultCols, onF
                   <span className="pop-label pop-label-top" id={`${id}-cols`}>Columns</span>
                   <div className="pop-control-col pop-cols" role="group" aria-labelledby={`${id}-cols`}>
                     {columns.map((c) => (
-                      <label key={c.id} className="pop-check"><input type="checkbox" checked={cols.includes(c.id)} onChange={() => toggleCol(c.id)} />{c.label}</label>
+                      <Checkbox key={c.id} className="pop-check" checked={cols.includes(c.id)} onChange={() => toggleCol(c.id)}>{c.label}</Checkbox>
                     ))}
                   </div>
                 </>

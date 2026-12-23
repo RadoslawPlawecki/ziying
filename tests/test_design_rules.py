@@ -123,7 +123,7 @@ def test_sidebar_hover_and_current_item_are_tints_not_fills():
 
 def test_checkboxes_are_themed_and_animate_only_when_checked():
     """One checkbox everywhere: tokens only, a hover tint, the tick drawn and a ring sent out on checking by transitions
-    (a box that loads checked stays still), 8 px from its label."""
+    (a box that loads checked stays still), 12 px from its label (Checkbox.tsx)."""
     css = without_comments((SRC / "index.css").read_text(encoding="utf-8"))
     rules = dict((sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css))
     base, checked = rules["input[type='checkbox']"], rules["input[type='checkbox']:checked"]
@@ -133,8 +133,8 @@ def test_checkboxes_are_themed_and_animate_only_when_checked():
     assert "clip-path 180ms" in rules["input[type='checkbox']:checked::after"]
     assert "color-mix(in srgb, var(--accent) 12%" in rules["input[type='checkbox']:hover:not(:checked):not(:disabled)"]
     assert "animation" not in base + checked
-    for sel in (".check", ".pop-check", ".preview-switch"):
-        assert "gap: var(--space-2)" in rules[sel], sel
+    for sel in (".check", ".pop-check"):
+        assert "gap: var(--space-3)" in rules[sel], sel
 
 
 # single-line marks of a fixed height, not text to read in lines

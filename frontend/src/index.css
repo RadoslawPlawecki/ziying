@@ -277,9 +277,10 @@ a.tile:hover { border-color: var(--text-secondary); }
 .narrow-input { max-width: 96px; }
 /* every Level field: 80 px wide */
 input.level-input { width: 80px; max-width: 80px; box-sizing: border-box; }
-.check { display: inline-flex; gap: var(--space-2); align-items: center; cursor: pointer; }
+.check { display: inline-flex; gap: var(--space-3); align-items: center; cursor: pointer; }
 .check input { width: auto; }
-/* checkboxes in the theme, everywhere: a quiet box 8 px from its label (.check, .pop-check), tinted with the accent
+.check-label { min-width: 0; }
+/* checkboxes in the theme, everywhere (Checkbox.tsx): a quiet box 12 px from its label, tinted with the accent
    on hover, filled with it when checked. Checking draws the tick from left to right with a small overshoot and sends a
    ring out from the box that fades as it grows (transitions only, so a box that loads checked does not move, and the
    reduced-motion rule turns them off). Unchecking is immediate. The tick uses --on-accent. */
@@ -760,6 +761,8 @@ td .button-row, .card-row .button-row { margin-top: 0; }
 .field > .field-label { display: flex; flex-direction: row; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-1); color: var(--text-secondary); font-weight: 500; }
 .field-optional { font-weight: 400; font-size: 0.85rem; }
 .field-help { font-size: 13px; line-height: 1.4; font-weight: 400; color: var(--text-secondary); }
+/* the label 4 px above its control; a helper and an error 8 px under what is above them (the gap and 4 more) */
+.field > .field-help, .field > .field-error { margin-top: var(--space-1); }
 .field-error { font-size: 13px; line-height: 1.4; font-weight: 500; color: var(--danger); }
 .form-section, .mini-form, .item-dialog-fields, .place-fields { row-gap: var(--space-4); }
 .field-row { row-gap: var(--space-4); }
@@ -1209,8 +1212,6 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
   background: var(--bg); color: var(--text); font-family: var(--font-ui);
 }
 .preview-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
-.preview-switch { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
-.preview-switch input { width: auto; accent-color: var(--accent); }
 .preview-card { margin: 0; }
 .preview-slot { width: 128px; height: 128px; }
 .preview-slot .slot-char { font-size: 97px; }
@@ -1353,7 +1354,7 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 .pop-sort .select-btn { flex: 1; min-width: 0; width: auto; }
 .pop-dir { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; }
 .pop-cols { display: flex; flex-direction: column; }
-.pop-check { display: flex; align-items: center; gap: var(--space-2); height: 32px; font-size: 0.9rem; }
+.pop-check { display: flex; align-items: center; gap: var(--space-3); height: 32px; font-size: 0.9rem; }
 .pop-check input { width: auto; margin: 0; }
 .pop-sep { border: none; border-top: 1px solid var(--border); margin: var(--space-2) 0; }
 .pop-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
@@ -1536,11 +1537,12 @@ html { scrollbar-gutter: stable; } /* a scrollbar appearing (a revealed answer) 
 /* the character form: Also use as an object, with a link to it once there is one */
 .as-object { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin-top: var(--space-4); }
 /* a checkbox label in a form: a row, the box 8 px from its text (.form-section label stacks at 4 px) */
-.form-section .check { flex-direction: row; align-items: center; gap: var(--space-2); }
+.form-section .check { flex-direction: row; align-items: center; gap: var(--space-3); }
 .as-object-note { margin: var(--space-1) 0 0; }
 /* Import and backup: the characters that are also objects */
 .link-list { margin: var(--space-3) 0; }
-.link-list .check { display: flex; flex-wrap: wrap; min-height: 40px; }
+.link-list .check { display: flex; min-height: 40px; }
+.link-list .check-label { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-2); }
 .link-list-glyph { font-family: var(--font-hanzi); font-size: 1.25rem; font-weight: 700; }
 .dialog-visual { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-2); width: 200px; }
 /* the stroke box, Replay as a small icon button in its bottom-right corner */

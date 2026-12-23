@@ -4,6 +4,7 @@ import { api, peek, type LinkCandidate } from '../api'
 import { formatBytes, formatDateTime, plural, withArticle } from '../format'
 import { showToast } from '../components/Toast'
 import { useLabels } from '../settings'
+import Checkbox from '../components/Checkbox'
 
 interface Report {
   dry_run: boolean
@@ -179,13 +180,12 @@ function ObjectLinks() {
           <ul className="plain-list link-list">
             {found.map((c) => (
               <li key={c.id}>
-                <label className="check">
-                  <input type="checkbox" checked={chosen.includes(c.id)}
-                         onChange={(e) => setChosen((x) => (e.target.checked ? [...x, c.id] : x.filter((i) => i !== c.id)))} />
+                <Checkbox checked={chosen.includes(c.id)}
+                          onChange={(on) => setChosen((x) => (on ? [...x, c.id] : x.filter((i) => i !== c.id)))}>
                   <span className="link-list-glyph" lang="zh-CN">{c.glyph}</span>
                   <span>{c.meaning}</span>
                   <span className="muted">character: {[c.keyword, c.pinyin, `Level ${c.level}`].filter(Boolean).join(', ')}</span>
-                </label>
+                </Checkbox>
               </li>
             ))}
           </ul>

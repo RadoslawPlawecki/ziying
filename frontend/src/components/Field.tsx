@@ -1,5 +1,6 @@
 /* One form field everywhere in the app: the label (with "optional" beside it when it is), the control, then
-   a helper line and an error, each 4 px apart; groups of fields are 16 px apart (index.css: .field). The label
+   a helper line and an error: the label 4 px above the control, the helper and the error 8 px under what is
+   above them; groups of fields are 16 px apart (index.css: .field). The label
    names the control (for/id) and the helper and the error describe it (aria-describedby), so neither is read
    as part of its name. A control that is not a single input, Select or textarea (a picker, a row of chips, an
    inline editor) names itself; pass controlId when the input sits deeper inside the children. */
