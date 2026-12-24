@@ -4000,6 +4000,117 @@ async function layers(browser) {
   await context.close()
 }
 
+// ------------------------------------------------------------------ rating: a wrong input is seen, undone and traced
+/** C clears the free canvas; a double press does not rate; every answer says how it was given; the toast names it with
+ *  Undo and covers no button; a rating is changed in the summary. */
+async function ratingRound(browser) {
+  const { settings: was } = await get('/api/settings')
+  await put('/api/settings', { free_drawing: true, new_per_day: 500 })
+  const start = async (page) => {
+    await go(page, '#/review?mode=new&kinds=scene_write')
+    await page.waitForSelector('.drawpad canvas')
+    await pause(300)
+  }
+  const spy = (page) => {
+    const sent = []
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/answer')) { const b = JSON.parse(r.postData()); sent.push([b.rating, b.source]) } })
+    return sent
+  }
+  const title = (page) => page.locator('.toast-title').allTextContents()
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+  const sent = spy(page)
+  await start(page)
+  const ink = () => page.evaluate(() => { const c = document.querySelector('.drawpad canvas'); return c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v) => v > 0) })
+  await page.keyboard.type('c') // in the Character field: a letter
+  const typed = await page.inputValue('input[aria-label="Character"]')
+  const box = await page.locator('.drawpad canvas').boundingBox()
+  await page.mouse.move(box.x + 40, box.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 200, box.y + 160, { steps: 5 })
+  await page.mouse.up()
+  const drawn = await ink()
+  await page.keyboard.press('c')
+  const cleared = !(await ink())
+  const label = await page.locator('.drawpad .btn').textContent()
+  step('Scene (write): C types a letter in the field and, after drawing, clears the canvas; the Clear button shows C',
+    typed === 'c' && drawn && cleared && label === 'Clear C', JSON.stringify({ typed, drawn, cleared, label }))
+
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter') // a double press
+  await page.waitForSelector('.rating-buttons')
+  await pause(400)
+  const early = sent.length
+  await page.keyboard.press('4')
+  await page.waitForSelector('.toast-box')
+  const easy = await title(page)
+  await page.waitForSelector('.reveal-row')
+  const undo = page.waitForResponse((r) => r.url().endsWith('/undo'), { timeout: 5000 }).then((r) => r.status(), () => null)
+  await page.keyboard.press('Control+z') // from the next card's empty field
+  const undone = { status: await undo }
+  await page.waitForSelector('.toast', { timeout: 5000 })
+  undone.toasts = await title(page)
+  step('a double Enter shows the answer without rating it; key 4 is stored as such, its toast names the rating and the interval, Ctrl+Z takes both back',
+    early === 0 && JSON.stringify(sent) === '[[4,"key:Digit4"]]' && easy.length === 1 && /^Too easy, \d+ days$/.test(easy[0]) && undone.status === 200 && undone.toasts.length === 0,
+    JSON.stringify({ early, sent, easy, undone }))
+
+  await page.keyboard.press('Enter')
+  await pause(400)
+  await page.click('.rate-1')
+  await page.waitForSelector('.toast-box')
+  const wrong = await title(page)
+  await page.waitForSelector('.reveal-row')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.ratings-table')
+  await pause(300)
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.ratings-table tbody tr')].map((r) => [r.querySelector('.select-text').textContent, r.querySelector('td.num').textContent]))
+  const first = { rows: await rows(), toasts: await title(page) }
+  await page.locator('.ratings-table .select-btn').first().focus()
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.select-pop')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.toast-box')
+  const changed = { rows: await rows(), toasts: await title(page), hash: await page.evaluate(() => location.hash) }
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForFunction(() => document.querySelector('.ratings-table .select-text')?.textContent === 'Incorrect', null, { timeout: 8000 }).catch(() => {})
+  const back = await rows()
+  step('a click is stored as a click; the summary lists the rating, changes it from the keyboard and takes the change back with Undo',
+    JSON.stringify(sent[1]) === '[1,"click"]' && wrong[0] === 'Incorrect, 5 minutes' && first.toasts.length === 0 && JSON.stringify(first.rows) === '[["Incorrect","5 minutes"]]' &&
+    changed.rows.length === 1 && changed.rows[0][0] === 'Too easy' && /: Too easy, \d+ days$/.test(changed.toasts[0]) && changed.hash.startsWith('#/summary/') &&
+    JSON.stringify(back) === JSON.stringify(first.rows), JSON.stringify({ sent, wrong, first, changed, back }))
+  await context.close()
+
+  const phone = await newPage(browser, { width: 390, height: 844 }, { hasTouch: true, isMobile: true })
+  const p = phone.page, tapped = spy(p)
+  await start(p)
+  await p.locator('.reveal-row .btn').tap()
+  await p.waitForSelector('.rating-buttons')
+  await pause(400)
+  await p.locator('.rate-3').tap()
+  await p.waitForSelector('.toast-box')
+  await p.waitForSelector('.reveal-row')
+  // the toast over the controls: on the next prompt as it opens, and on an answer scrolled to its ratings
+  const covered = () => p.evaluate(() => {
+    const t = document.querySelector('.toast-box')?.getBoundingClientRect()
+    if (!t) return null
+    return [...document.querySelectorAll('.review button')].filter((b) => {
+      const r = b.getBoundingClientRect()
+      return r.width > 0 && getComputedStyle(b).visibility !== 'hidden' && r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top
+    }).map((b) => b.textContent)
+  })
+  await pause(250)
+  const prompt = await covered()
+  await p.locator('.reveal-row .btn').tap()
+  await p.waitForSelector('.rating-buttons')
+  await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await pause(250)
+  const answer = await covered()
+  step('phone: a tap is stored as a tap; the toast covers no button, on the next prompt or on an answer scrolled to its ratings',
+    JSON.stringify(tapped) === '[[3,"tap"]]' && prompt?.length === 0 && answer?.length === 0, JSON.stringify({ tapped, prompt, answer }))
+  await phone.context.close()
+  await put('/api/settings', { free_drawing: was.free_drawing, new_per_day: was.new_per_day })
+}
+
 const browser = await chromium.launch()
 let files = []
 try {
@@ -4008,7 +4119,7 @@ try {
   const ROUNDS = {
     filters, linked: linkedObjects, forms: formPages, spacing, sidebarFold, round6, foldRealtime, round8, round9, v062, navigation,
     levels, characters, columns, review, sidebarChrome, popovers, layers, round3, round4, round5, ux: uxRound, motion: motionRound,
-    mobile: mobileRound, batch: batchRound,
+    mobile: mobileRound, batch: batchRound, rating: ratingRound,
     screenshots: async (b) => { files = await screenshots(b); files.push(...(await bigDashboard(b))) },
   }
   // WALK_ONLY=layers,ux: setup and those rounds only (each part of a split run needs an app of its own)

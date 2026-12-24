@@ -1,4 +1,5 @@
-// Rating a card: the interval labels, how it was given, the first 300 ms, held keys, the toast with Undo, changing a rating in the session summary.
+// Rating a card: how it was given, the first 300 ms, held keys, the toast with Undo, C on the canvas; changing a rating
+// in the session summary; the interval labels.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SummaryCard } from './api'
@@ -145,6 +146,23 @@ describe('the toast after a rating', () => {
     await press('Enter')
     await press('Enter', {}, screen.getByRole('button', { name: 'Undo' }))
     expect(rated()).toHaveLength(1)
+  })
+})
+
+describe('C clears the canvas', () => {
+  it('before the answer, outside a field; the Clear button names the key', async () => {
+    await review({ kind: 'scene_write', prompt: { keyword: 'from' }, free: true })
+    expect(within(document.querySelector('.drawpad') as HTMLElement).getByRole('button', { name: /Clear/ }).textContent).toBe('Clear C')
+    clearRect.mockClear()
+    await press('c', {}, screen.getByLabelText('Character')) // typed as usual
+    expect(clearRect).not.toHaveBeenCalled()
+    ;(document.activeElement as HTMLElement).blur()
+    await press('c')
+    expect(clearRect).toHaveBeenCalledTimes(1)
+    await press('Enter')
+    await press('c')
+    expect(clearRect).toHaveBeenCalledTimes(1) // the drawing stays beside the answer
+    expect(document.querySelector('.rate-keys')!.textContent).not.toMatch(/clear/i)
   })
 })
 

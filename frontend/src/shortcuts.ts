@@ -41,6 +41,7 @@ export const SHORTCUTS = {
   reveal: { group: 'Review', label: 'Show the answer', combos: [{ key: 'Enter' }] },
   rate: { group: 'Review', label: 'Rate: Incorrect, Too hard, Good, Too easy', combos: ['1', '2', '3', '4'].map((key) => ({ key })), caps: ['1–4'] },
   rateGood: { group: 'Review', label: 'Rate Good', combos: [{ key: 'Enter' }] },
+  clearPad: { group: 'Review', label: 'Clear the drawing, before the answer', combos: [{ key: 'c' }] },
   play: { group: 'Review', label: 'Play the recording', combos: [{ key: 'p' }] },
   replay: { group: 'Review', label: 'Replay the strokes', combos: [{ key: ' ' }] },
   edit: { group: 'Review', label: 'Edit the card\u2019s item', combos: [{ key: 'e' }] },

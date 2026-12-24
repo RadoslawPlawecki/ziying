@@ -77,8 +77,8 @@ export default function DrawPad({ size = 300, ref }: { size?: number; ref?: Ref<
           onPointerCancel={up}
         />
       </div>
-      <button type="button" className="btn small ghost" onClick={clear}>
-        Clear
+      <button type="button" className="btn small ghost" onClick={clear} aria-keyshortcuts="C">
+        Clear <kbd>C</kbd>
       </button>
     </div>
   )

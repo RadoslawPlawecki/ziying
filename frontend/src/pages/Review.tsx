@@ -288,7 +288,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     navigate(s.reviewed ? `/summary/${sid}` : '/')
   }, [sid])
 
-  // keyboard: type → Enter → 1–4, plus E, P, Space, Ctrl+Z, Ctrl+S, Esc
+  // keyboard: type → Enter → 1–4, plus C, E, P, Space, Ctrl+Z, Ctrl+S, Esc
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (editing) {
@@ -305,6 +305,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       if (e.repeat && (e.key === 'Enter' || (!inField && matches(e, 'rate')))) { e.preventDefault(); return }
       if (phase === 'prompt') {
         if (matches(e, 'reveal')) { e.preventDefault(); reveal() }
+        else if (matches(e, 'clearPad') && !inField && pad.current) { e.preventDefault(); pad.current.clear() }
         return
       }
       if (phase === 'revealed') {
