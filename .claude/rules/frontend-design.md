@@ -140,7 +140,7 @@ paths:
 - Global keys (not in a review): G then a letter, `/` or Ctrl/Cmd+K for search and actions, `[`, `?`, in
   `installShortcuts()` (`keyboard.ts`). Lists: `J`, `K`, Enter, `N`; `P` on Characters; peek panel `E`, Esc
 - A page's own key returns early on `e.defaultPrevented`, a modifier, `typing(e)` or `awaitingG()` (`useNewKey()`)
-- Review has its own handler (`Review.tsx`); global keys are off there. Caps: a `kbd` and `aria-keyshortcuts`; a close
+- Review has its own handler (`Review.tsx`); global keys are off there. Ratings wait 300 ms (`rateGuard.ts`), held keys do nothing. Caps: a `kbd` and `aria-keyshortcuts`; a close
   button has none, Esc is in its tooltip (`CLOSE_TITLE`). The palette shows its actions' keys, lists only available ones
 
 ## Accessibility

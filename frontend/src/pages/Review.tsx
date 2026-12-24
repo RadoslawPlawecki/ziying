@@ -14,6 +14,7 @@ import { CategorySelect, useCustomLabel, EntityPicker, guestMatch, objectMatches
 import Tip from '../components/Tip'
 import { suspendCard } from '../components/ItemActions'
 import { matches } from '../shortcuts'
+import { rateGuard } from '../rateGuard'
 import WritingQuiz from '../components/WritingQuiz'
 import NumberedStrokes from '../components/NumberedStrokes'
 import { formatDuration, formatInterval, formatMinutes, formatNumber, plural } from '../format'
@@ -64,6 +65,8 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const [elapsed, setElapsed] = useState(0)
   const shownAt = useRef(0)
   const thinkMs = useRef<number | null>(null)
+  const panelAt = useRef(Infinity) // when the rating buttons appeared (rateGuard)
+  const pointer = useRef('') // what pressed a rating button last: mouse, touch or pen
   const inputRef = useRef<HTMLInputElement>(null)
   const pad = useRef<DrawPadHandle>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
@@ -75,6 +78,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const currentId = useRef<number | null>(null)
 
   const card = data?.card
+  useEffect(() => { panelAt.current = phase === 'revealed' ? performance.now() : Infinity }, [card?.card_id, phase])
   useEffect(() => { setRefused(null); setOffTip(null) }, [card?.card_id, phase])
   const autoplayAudio = settings?.autoplay_audio ?? true
   const autoplayGif = settings?.autoplay_gif ?? true
@@ -184,8 +188,10 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     // no scrolling: the answer's header (and its stroke animation) is where the prompt's was
   }, [phase, card, autoplayAudio, playAudio])
 
-  const rate = useCallback(async (rating: Rating) => {
+  /** `source`: how it was given, stored with the answer: click, tap or key:<the key's code>. */
+  const rate = useCallback(async (rating: Rating, source: string) => {
     if (phase !== 'revealed' || !card || sid === null || lock.current) return
+    if (performance.now() - panelAt.current < rateGuard.ms) return // the second half of a double press
     if (card.buttons.find((b) => b.rating === rating)?.disabled) { // Too easy after Incorrect: say why, save nothing
       setRefused((r) => ({ rating, n: (r?.n ?? 0) + 1 }))
       setOffTip(null) // the line above the buttons says it now; the tooltip would cover it
@@ -202,6 +208,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
         ...typedPayload(card.kind, typed, typedPinyin),
         think_ms: thinkMs.current,
         quiz_mistakes: quiz?.attempted ? quiz.mistakes : null,
+        source,
       }, { key: answerKey.current })
       await loadNext(sid)
     } catch (e) {
@@ -280,6 +287,8 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       // the keys are the registry's (shortcuts.ts), so the shortcuts sheet lists these
       if (matches(e, 'end')) { e.preventDefault(); end(); return }
       if (matches(e, 'undo') && (!inField || (typed === '' && typedPinyin === ''))) { e.preventDefault(); undo(); return }
+      // a key held down acts once: Enter never shows an answer and then rates it, a number never rates twice
+      if (e.repeat && (e.key === 'Enter' || (!inField && matches(e, 'rate')))) { e.preventDefault(); return }
       if (phase === 'prompt') {
         if (matches(e, 'reveal')) { e.preventDefault(); reveal() }
         return
@@ -287,8 +296,12 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       if (phase === 'revealed') {
         if (matches(e, 'neverShow')) { e.preventDefault(); suspend(); return }
         if (inField && (target as HTMLInputElement).type !== 'checkbox') return
-        if (matches(e, 'rate')) { e.preventDefault(); rate(RATING_KEYS[e.key]) }
-        else if (matches(e, 'rateGood')) { e.preventDefault(); rate(3) }
+        if (matches(e, 'rate')) { e.preventDefault(); rate(RATING_KEYS[e.key], `key:${e.code || e.key}`) }
+        else if (matches(e, 'rateGood')) { // Good, or the rating button that has the focus
+          e.preventDefault()
+          const focused = target.closest?.<HTMLElement>('.rate')?.dataset.rating
+          rate(focused ? RATING_KEYS[focused] : 3, `key:${e.code || e.key}`)
+        }
         else if (matches(e, 'play')) { if (card?.kind !== 'word_read') { e.preventDefault(); playAudio() } }  // words have no audio
         else if (matches(e, 'replay')) { e.preventDefault(); gif.current?.restart() }
         else if (matches(e, 'edit')) { e.preventDefault(); setEditing(true) }
@@ -395,14 +408,14 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
                 <p className="rate-refusal" aria-live="polite">
                   {refused && card.buttons.some((b) => b.rating === refused.rating && b.disabled) && refusalText(refused.rating, L)}
                 </p>
-                <div className="rating-buttons">
+                <div className="rating-buttons" onPointerDown={(e) => { pointer.current = e.pointerType }}>
                   {card.buttons.map((b) => (
                     // a button the session rules switch off stays in its place with the same content, greyed, and
                     // focusable (aria-disabled, not disabled); its reason is in the tooltip and the description
-                    <button key={b.rating}
+                    <button key={b.rating} data-rating={b.rating}
                             className={`rate rate-${b.rating}${suggestion?.rating === b.rating ? ' suggested' : ''}${b.disabled ? ' is-disabled' : ''}${refused?.rating === b.rating && b.disabled ? ` is-shaking shake-${refused.n % 2 ? 'a' : 'b'}` : ''}`}
                             disabled={busy} aria-disabled={b.disabled || undefined}
-                            onClick={() => rate(b.rating)}
+                            onClick={() => { rate(b.rating, ['touch', 'pen'].includes(pointer.current) ? 'tap' : 'click'); pointer.current = '' }}
                             {...(b.disabled && {
                               onMouseEnter: (e: { currentTarget: HTMLElement }) => setOffTip(e.currentTarget),
                               onFocus: (e: { currentTarget: HTMLElement }) => setOffTip(e.currentTarget),

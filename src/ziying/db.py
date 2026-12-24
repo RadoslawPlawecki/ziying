@@ -23,7 +23,7 @@ from pathlib import Path
 # settings migrated to v9: the old default themes count as unset, so they move to the default, Sky after rain.
 # migrate_to_v10() adds object.character_id, the link between an object and the character it also is.
 # migrate_to_v11() puts the due date of every card in review on the start of its study day (reanchor_review_due()).
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 GUEST_CATEGORIES = ("male", "female", "fictional", "custom")
@@ -225,10 +225,14 @@ CREATE TABLE IF NOT EXISTS review_log (       -- append-only; the source of trut
   scheduler_version TEXT NOT NULL,
   params_hash TEXT NOT NULL,
   quiz_mistakes INTEGER,                      -- writing quiz: corrected strokes (NULL = no quiz)
-  session_phase TEXT                          -- the session phase it was given in: reviews | new (NULL before v0.5)
+  session_phase TEXT,                         -- the session phase it was given in: reviews | new (NULL before v0.5)
+  source TEXT,                                -- how the rating was given: click | tap | key:<KeyboardEvent.code> (NULL before v13)
+  replaces INTEGER REFERENCES review_log(id), -- a rating changed afterwards: the row this one stands for (reviews.ANSWERS)
+  changed_at TEXT                             -- ...and when it was changed (reviewed_at stays the time of the answer)
 );
 CREATE INDEX IF NOT EXISTS log_card ON review_log(card_id, reviewed_at);
 CREATE INDEX IF NOT EXISTS log_time ON review_log(reviewed_at);
+CREATE INDEX IF NOT EXISTS log_replaces ON review_log(card_id) WHERE replaces IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS setting (
   key TEXT PRIMARY KEY,
@@ -334,6 +338,8 @@ def init_db(conn: sqlite3.Connection) -> None:
                 migrate_to_v11(conn)
             if version < 12:
                 migrate_to_v12(conn)
+            if version < 13:
+                migrate_to_v13(conn)
             _run_script(conn, SCHEMA)
             backfill(conn)
             from .settings import migrate_appearance
@@ -553,6 +559,21 @@ def migrate_to_v11(conn: sqlite3.Connection) -> None:
 def migrate_to_v12(conn: sqlite3.Connection) -> None:
     """v0.7.2 -> v0.7.3: the idempotency table, the stored answers to repeated writes. Safe to run twice."""
     _run_script(conn, IDEMPOTENCY_TABLE)
+
+
+# columns added in v0.8.2: how a rating was given, and a rating changed afterwards. Old rows keep NULL.
+V13_COLUMNS = (
+    ("review_log", "source", "TEXT"),
+    ("review_log", "replaces", "INTEGER REFERENCES review_log(id)"),
+    ("review_log", "changed_at", "TEXT"),
+)
+
+
+def migrate_to_v13(conn: sqlite3.Connection) -> None:
+    """v0.8.1 -> v0.8.2: new columns of the review log only, no rows are rewritten. Safe to run twice."""
+    for table, column, definition in V13_COLUMNS:
+        if table in tables(conn) and column not in columns(conn, table):
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def reanchor_review_due(conn: sqlite3.Connection, day_start_hour: int) -> int:

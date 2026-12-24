@@ -86,4 +86,4 @@ def test_the_migration_adds_the_table_and_can_run_again(client):
             if version:
                 c.execute(f"PRAGMA user_version = {version}")
             db.init_db(c)
-            assert db.schema_version(c) == db.SCHEMA_VERSION == 12 and "idempotency" in db.tables(c)
+            assert db.schema_version(c) == db.SCHEMA_VERSION == 13 and "idempotency" in db.tables(c)

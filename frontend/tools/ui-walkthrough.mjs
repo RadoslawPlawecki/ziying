@@ -916,6 +916,7 @@ async function round5(browser) {
   step('Review: a wrong answer shows the correct one, then what was typed, plain under one "You typed" heading; nothing in the Incorrect colour',
     wrong.head === 'You typed' && wrong.rows.length === 2 && wrong.rows[0].endsWith('You typed H') && wrong.rows[1].endsWith('You typed tǎ') &&
     wrong.marks === 0 && red1 === 0, `${hanzi}: ${JSON.stringify(wrong)}; Incorrect-coloured ${red1}`)
+  await pause(350) // ratings wait 300 ms after the buttons appear
   await page.keyboard.press('1')
   await page.waitForSelector('input[aria-label="Keyword"]')
   await page.fill('input[aria-label="Keyword"]', ` ${keyword.toLowerCase()} `)
@@ -957,6 +958,7 @@ async function round5(browser) {
     hovered.tip === why && hovered.tipOver <= 0 && !hovered.visible && left.tip === null && focused.tip === why && !focused.visible,
     JSON.stringify({ idle, hovered, left, focused }))
   const before = answers.length
+  await pause(350)
   await page.keyboard.press('4')
   await pause(40)
   const refused = await page.evaluate(() => {
@@ -3182,7 +3184,7 @@ async function uxRound(browser) {
     await page.keyboard.type('ma1')
     await page.keyboard.press('Enter')
     await page.waitForSelector('.typed-compare')
-    await pause(300)
+    await pause(400)
     const answers = []
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/answer')) answers.push(r.headers()['idempotency-key']) })
     await page.keyboard.press('Enter')

@@ -122,7 +122,7 @@ def test_the_migration_moves_due_dates_to_the_day_start_and_rebuild_agrees(loade
             if version:
                 conn.execute(f"PRAGMA user_version = {version}")
             db.init_db(conn)
-            assert db.schema_version(conn) == db.SCHEMA_VERSION == 12
+            assert db.schema_version(conn) == db.SCHEMA_VERSION == 13
             moved = due_dates(conn)
             assert moved.keys() == stale.keys()
             assert all(datetime.fromisoformat(d).astimezone().hour == 4 for d in moved.values())

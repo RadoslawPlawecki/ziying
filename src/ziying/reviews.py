@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
@@ -337,6 +338,14 @@ def answer_view(conn: sqlite3.Connection, card_id: int) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- answering
+SOURCE_RE = re.compile(r"click|tap|key:\w{1,30}")  # key: and KeyboardEvent.code, such as key:Digit4
+
+
+def check_source(source: str | None) -> None:
+    if source is not None and not SOURCE_RE.fullmatch(source):
+        raise ValueError("source must be click, tap or key:<code>")
+
+
 def answer(
     conn: sqlite3.Connection,
     card_id: int,
@@ -348,8 +357,11 @@ def answer(
     quiz_mistakes: int | None = None,
     typed_keyword: str | None = None,
     typed_pinyin: str | None = None,
+    source: str | None = None,
 ) -> dict[str, Any]:
-    """Rate a card. Raises RatingNotAllowed for Too easy on a card rated Incorrect earlier in the session."""
+    """Rate a card. Raises RatingNotAllowed for Too easy on a card rated Incorrect earlier in the session.
+    `source` says how the rating was given (SOURCE_RE), so an unexpected one can be traced."""
+    check_source(source)
     settings = get_settings(conn)
     sched = scheduler_from_settings(settings)
     rating = Rating(int(rating))
@@ -370,14 +382,14 @@ def answer(
             "INSERT INTO review_log(card_id, session_id, reviewed_at, rating, typed_answer, typed_keyword, typed_pinyin, "
             "think_ms, state_before_json, state_after_json, state_before, interval_before, ease_before, "
             "state_after, interval_after, ease_after, due_after, scheduler, scheduler_version, params_hash, quiz_mistakes, "
-            "session_phase) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "session_phase, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 card_id, session_id, iso(now), int(rating), clean(typed_answer), clean(typed_keyword), clean(typed_pinyin),
                 think_ms,
                 json.dumps(before.to_json()), json.dumps(after.to_json()),
                 before.state, before.interval_days, before.ease,
                 after.state, after.interval_days, after.ease, iso(after.due_at),
-                sched.name, sched.version, sched.params_hash(), quiz_mistakes, phase,
+                sched.name, sched.version, sched.params_hash(), quiz_mistakes, phase, source,
             ),
         )
         write_state(conn, card_id, after)

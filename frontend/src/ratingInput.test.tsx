@@ -1,8 +1,9 @@
-// Rating a card: the interval labels.
+// Rating a card: the interval labels, how it was given, the first 300 ms, held keys.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatDays, formatInterval, plural } from './format'
 import ReviewPage from './pages/Review'
+import { rateGuard } from './rateGuard'
 import { SettingsProvider } from './settings'
 import { mockFetch, testSettings } from './testUtils'
 
@@ -13,7 +14,7 @@ beforeEach(() => {
   window.HTMLMediaElement.prototype.pause = vi.fn()
   window.HTMLCanvasElement.prototype.getContext = (() => ({ scale() {}, clearRect, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} })) as never
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); rateGuard.ms = 0; vi.unstubAllGlobals() })
 
 const settle = (ms = 20) => act(async () => { await new Promise((r) => setTimeout(r, ms)) })
 const press = async (key: string, more: Record<string, unknown> = {}, on: Element | Window = window) => {
@@ -43,6 +44,7 @@ async function review(over: Record<string, unknown> = {}) {
   const rated = () => calls.filter((c) => c.url === '/api/sessions/1/answer').map((c) => [(c.body as { rating: number }).rating, (c.body as { source: string }).source])
   return { calls, rated }
 }
+const rateButton = (r: number) => document.querySelector(`.rate-${r}`) as HTMLElement
 
 describe('interval labels', () => {
   it('one and two of every unit; the word agrees with the number shown', () => {
@@ -58,5 +60,57 @@ describe('interval labels', () => {
     await review()
     await press('Enter')
     expect([...document.querySelectorAll('.rate-interval')].map((e) => e.textContent)).toEqual(['5 minutes', '13 days', '24 days', '1 month'])
+  })
+})
+
+describe('how a rating is given', () => {
+  it('stores a click, a tap or the key', async () => {
+    const { rated } = await review()
+    await press('Enter')
+    await act(async () => { fireEvent.click(rateButton(2)) })
+    await settle()
+    await press('Enter')
+    fireEvent.pointerDown(rateButton(3), { pointerType: 'touch' })
+    await act(async () => { fireEvent.click(rateButton(3)) })
+    await settle()
+    await press('Enter')
+    await press('4')
+    await press('Enter')
+    await press('Enter')
+    expect(rated()).toEqual([[2, 'click'], expect.arrayContaining([3]), [4, 'key:Digit4'], [3, 'key:Enter']])
+  })
+
+  it('for 300 ms after the buttons appear neither a key nor a click rates', async () => {
+    rateGuard.ms = 300
+    const { rated } = await review()
+    fireEvent.click(screen.getByRole('button', { name: /Show answer/ }))
+    fireEvent.click(rateButton(1))
+    await press('Enter')
+    await press('1')
+    expect(rated()).toEqual([])
+    await settle(300)
+    await press('4')
+    expect(rated()).toEqual([[4, 'key:Digit4']])
+  })
+
+  it('a key held down acts once: Enter only shows the answer, a number does not rate again', async () => {
+    const { rated } = await review()
+    await press('Enter')
+    await press('Enter', { repeat: true })
+    await press('1', { repeat: true })
+    expect(rated()).toEqual([])
+    await press('4')
+    await press('4', { repeat: true })
+    await press('Enter', { repeat: true })
+    expect(screen.getByRole('button', { name: /Show answer/ })).toBeTruthy()
+    expect(rated()).toEqual([[4, 'key:Digit4']])
+  })
+
+  it('Enter on a focused rating button gives that rating', async () => {
+    const { rated } = await review()
+    await press('Enter')
+    rateButton(4).focus()
+    await press('Enter', {}, rateButton(4))
+    expect(rated()).toEqual([[4, 'key:Enter']])
   })
 })

@@ -43,6 +43,7 @@ class AnswerIn(BaseModel):
     typed_pinyin: str | None = None  # ...and the pinyin typed
     think_ms: int | None = None
     quiz_mistakes: int | None = None
+    source: str | None = None  # how it was rated: click, tap or key:<KeyboardEvent.code>
 
 
 class SuspendIn(BaseModel):
@@ -249,7 +250,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(400, "rating must be 1-4")
         try:
             return reviews.answer(conn, body.card_id, body.rating, now(), sid, body.typed_answer, body.think_ms,
-                                  body.quiz_mistakes, body.typed_keyword, body.typed_pinyin)
+                                  body.quiz_mistakes, body.typed_keyword, body.typed_pinyin, body.source)
         except reviews.RatingNotAllowed as e:
             raise HTTPException(409, str(e))
         except KeyError:
