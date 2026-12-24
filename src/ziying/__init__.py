@@ -4,4 +4,4 @@ Memorise single hanzi with memory-palace scenes (a guest in a place, at a spot, 
 and spaced repetition. Local-first: one data folder, no accounts, no network at runtime.
 """
 
-__version__ = "0.8.1"
+__version__ = "0.8.2"
