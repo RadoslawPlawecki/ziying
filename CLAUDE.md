@@ -89,12 +89,12 @@ Playwright walkthrough, against a scratch app (never the user's):
 
 ## Hard rules
 
-- `review_log` is append-only except for these operations: undo (`undo_last()` deletes the last row), rebuild
-  (`rebuild()` rewrites the computed columns) and progress reset (`reset_progress()` empties it) in `reviews.py`, and
-  item deletion (`delete_item()`, `delete_word()` and `delete_character()` in `content.py`: the cards and their log rows go
-  with the item)
-- The scheduling state of a card is always reproducible from `review_log`. `rebuild()` uses the current scheduler
-  settings, so results change after a settings change, by design; suspension and the introduction date survive it
+- `review_log` is append-only except for undo (`undo_last()` deletes the last row), `replay()` (rewrites computed columns, for
+  rebuild and a changed rating) and `reset_progress()` in `reviews.py`, and item deletion in `content.py` (the log rows go too)
+- A rating changed in the summary (`change_rating()`) is a new row that `replaces` the answer and the card's later ones in that
+  session. Count and replay answers from `ANSWERS` (`reviews.py`), never from `review_log` itself
+- A card's state is always reproducible from `review_log`. `rebuild()` uses the current scheduler settings, so results
+  change after a settings change, by design; suspension and the introduction date survive it
 - The scheduler is pure: `preview()` and `apply()` behind the `Scheduler` protocol, no database, no clock
 - Schema changes are numbered, idempotent migrations (`PRAGMA user_version`), each with a test
 - Never invent learning data, and never show placeholder numbers in the UI

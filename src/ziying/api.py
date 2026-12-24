@@ -46,6 +46,11 @@ class AnswerIn(BaseModel):
     source: str | None = None  # how it was rated: click, tap or key:<KeyboardEvent.code>
 
 
+class RatingIn(BaseModel):
+    rating: int
+    source: str | None = None
+
+
 class SuspendIn(BaseModel):
     suspended: bool
 
@@ -222,7 +227,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return [dict(r) for r in conn.execute(
             "SELECT s.id, s.started_at, s.ended_at, s.filter_json, COUNT(l.id) AS reviewed, SUM(l.rating > 1) AS recalled, "
             "MAX(l.reviewed_at) AS last_review FROM session s "
-            "JOIN review_log l ON l.session_id = s.id GROUP BY s.id ORDER BY s.started_at DESC LIMIT ?", (limit,))]
+            f"JOIN {reviews.ANSWERS} l ON l.session_id = s.id GROUP BY s.id ORDER BY s.started_at DESC LIMIT ?", (limit,))]
 
     @app.get("/api/sessions/{sid}/next")
     def next_card(sid: int, conn=Depends(get_conn)):
@@ -255,6 +260,19 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(409, str(e))
         except KeyError:
             raise HTTPException(404, "no such card")
+
+    @app.post("/api/sessions/{sid}/answers/{log_id}/rating")
+    def change_rating(sid: int, log_id: int, body: RatingIn, conn=Depends(get_conn)):
+        """Change a rating given in a session; the answer is the session's new summary."""
+        if body.rating not in (1, 2, 3, 4):
+            raise HTTPException(400, "rating must be 1-4")
+        try:
+            reviews.change_rating(conn, sid, log_id, body.rating, now(), body.source)
+        except reviews.RatingNotAllowed as e:
+            raise HTTPException(409, str(e))
+        except KeyError:
+            raise HTTPException(404, "no such answer in this session")
+        return reviews.session_summary(conn, sid)
 
     @app.post("/api/sessions/{sid}/undo")
     def undo(sid: int, conn=Depends(get_conn)):

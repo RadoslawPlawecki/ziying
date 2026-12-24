@@ -8,7 +8,7 @@ interface Hist {
   label: string
   card: { kind: Kind; state: string; reps: number; lapses: number; ease: number | null; interval_days: number | null; due_at: string | null; suspended: number }
   history: {
-    id: number; reviewed_at: string; rating: Rating; typed_answer: string | null; think_ms: number | null; quiz_mistakes: number | null
+    id: number; reviewed_at: string; rating: Rating; replaced?: number; typed_answer: string | null; think_ms: number | null; quiz_mistakes: number | null
     state_before: string; interval_before: number | null; state_after: string; interval_after: number | null; ease_after: number | null
   }[]
 }
@@ -43,9 +43,9 @@ export default function HistoryModal({ cardId, onClose }: { cardId: number; onCl
               </thead>
               <tbody>
                 {h.history.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} className={r.replaced ? 'is-replaced' : undefined}>
                     <td>{formatDateTime(r.reviewed_at)}</td>
-                    <td data-label="Rating">{L.rating(r.rating)}</td>
+                    <td data-label="Rating">{L.rating(r.rating)}{r.replaced ? ', replaced' : ''}</td>
                     <td data-label="Typed">{r.typed_answer ?? ''}</td>
                     <td data-label="Quiz">{r.quiz_mistakes != null ? `${r.quiz_mistakes} corrected` : ''}</td>
                     <td data-label="Think">{r.think_ms != null ? `${formatNumber(r.think_ms / 1000, 1)} s` : ''}</td>

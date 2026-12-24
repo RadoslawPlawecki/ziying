@@ -1234,6 +1234,8 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   .rating-buttons > * { min-height: var(--tap); }
   /* the last rating's toast over the counts, under the End button: at the bottom it would cover Show answer */
   body:has(.app-review) .toast-host { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
+  .ratings-table.stack td[data-label='Rating'] { align-items: center; }
+  .ratings-table.stack .select-btn { height: var(--tap); }
   .answer-pair { flex-direction: column; }
   .answer-pair .answer-field { min-width: 0; }
   .prompt-work { flex-direction: column; align-items: stretch; }
@@ -1384,6 +1386,14 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .phase-table th, .phase-table td { padding: calc(var(--space-3) / 2) var(--space-2); white-space: nowrap; }
 .phase-table tbody th { font-weight: 600; color: var(--text); }
 .phase-table tbody tr:last-child > * { border-bottom: 0; }
+.ratings-block h2 { margin: 0 0 var(--space-1); }
+.ratings-block > p { margin: 0 0 var(--space-2); }
+.ratings-table th[scope='row'] { color: var(--text); font-weight: 400; }
+.ratings-table .rt-name { margin-left: var(--space-2); }
+.ratings-table .select-btn { height: 32px; padding-top: var(--space-1); padding-bottom: var(--space-1); width: auto; }
+.ratings-table tbody tr:last-child > * { border-bottom: 0; }
+/* a card's history: an answer whose rating was changed afterwards */
+.data-table tr.is-replaced td { color: var(--text-secondary); }
 .rate-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: var(--space-2); vertical-align: 1px; }
 
 /* ================================================================== UI overhaul (v0.6): library lists, toolbar,

@@ -1,9 +1,11 @@
-// Rating a card: the interval labels, how it was given, the first 300 ms, held keys, the toast with Undo.
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+// Rating a card: the interval labels, how it was given, the first 300 ms, held keys, the toast with Undo, changing a rating in the session summary.
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SummaryCard } from './api'
 import ToastHost from './components/Toast'
 import { formatDays, formatInterval, plural } from './format'
 import ReviewPage from './pages/Review'
+import SummaryPage from './pages/Summary'
 import { rateGuard } from './rateGuard'
 import { SettingsProvider } from './settings'
 import { mockFetch, testSettings } from './testUtils'
@@ -143,5 +145,41 @@ describe('the toast after a rating', () => {
     await press('Enter')
     await press('Enter', {}, screen.getByRole('button', { name: 'Undo' }))
     expect(rated()).toHaveLength(1)
+  })
+})
+
+describe('changing a rating in the summary', () => {
+  const link = { character_id: 5, guest_id: null, place_id: null, object_id: null, word_id: null }
+  const cong = (answers: SummaryCard['answers']): SummaryCard => ({ card_id: 27, kind: 'scene_read', label: '从 from', display: '从', name: 'from', ...link, answers })
+  const summary = (cards: SummaryCard[]) => ({
+    session_id: 4, filter: {}, reviewed: 2, unique_cards: 1, counts: { 1: 0, 2: 0, 3: 1, 4: 1 }, points: 0, seconds: 60, avg_think_seconds: 3,
+    started_at: '2026-12-24T08:46:47+00:00', ended_at: null, phases: [], incorrect_cards: [], cards,
+  })
+  const wrong = [{ id: 1, rating: 1, changed: false, days: null, seconds: 300, too_easy: true }, { id: 2, rating: 3, changed: false, days: 2, seconds: null, too_easy: false }] as SummaryCard['answers']
+
+  it('sends the new rating, shows the new summary and offers Undo; Enter on the control does not leave the page', async () => {
+    let now = summary([cong(wrong)])
+    const calls = mockFetch((url) => {
+      if (url === '/api/sessions/4/answers/1/rating') return (now = summary([cong([{ id: 3, rating: 4, changed: true, days: 31, seconds: null, too_easy: true }])]))
+      if (url === '/api/sessions/4/undo') { now = summary([cong(wrong)]); return {} }
+      return url === '/api/sessions/4/summary' ? now : {}
+    })
+    location.hash = '#/summary/4'
+    render(<SettingsProvider initial={testSettings()}><SummaryPage id={4} /><ToastHost /></SettingsProvider>)
+    const region = await screen.findByRole('region', { name: 'Ratings by card' })
+    const shown = () => [...region.querySelectorAll('tbody tr')].map((r) => [r.querySelector('.select-text')!.textContent, r.querySelector('td.num')!.textContent])
+    expect(shown()).toEqual([['Incorrect', '5 minutes'], ['Good', '2 days']])
+    const [first, second] = within(region).getAllByRole('combobox')
+    fireEvent.click(second)
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Incorrect', 'Too hard', 'Good']) // rated Incorrect before it
+    fireEvent.keyDown(second, { key: 'Escape' })
+    fireEvent.keyDown(first, { key: 'Enter' })
+    expect(location.hash).toBe('#/summary/4')
+    fireEvent.click(screen.getByRole('option', { name: 'Too easy' }))
+    await waitFor(() => expect(shown()).toEqual([['Too easy', '1 month']]))
+    expect(calls.find((c) => c.url.endsWith('/rating'))!.body).toEqual({ rating: 4 })
+    expect(toasts()).toEqual(['从: Too easy, 1 month'])
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(shown()).toEqual([['Incorrect', '5 minutes'], ['Good', '2 days']]))
   })
 })

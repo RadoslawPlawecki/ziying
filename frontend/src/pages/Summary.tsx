@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
-import { api, isHanzi, type IncorrectCard, type Milestone, type PhaseSummary, type Rating, type Summary } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { api, isHanzi, type IncorrectCard, type Milestone, type PhaseSummary, type Rating, type Summary, type SummaryAnswer, type SummaryCard } from '../api'
 import { navigate } from '../App'
 import HistoryModal from '../components/History'
 import Icon from '../components/Icon'
 import PatternSurface from '../components/PatternSurface'
-import { formatDateTime, formatDuration, formatNumber, formatPercent, plural } from '../format'
+import Select from '../components/Select'
+import { dismissToast, showToast, UNDO_MS } from '../components/Toast'
+import { formatDateTime, formatDuration, formatInterval, formatNumber, formatPercent, plural } from '../format'
 import { useLabels } from '../settings'
 import { describeFilter } from './Dashboard'
 import { MILESTONE_KEY, PHASE_LABEL } from './Review'
@@ -78,10 +80,45 @@ function PhaseTable({ phases }: { phases: PhaseSummary[] }) {
   )
 }
 
+/** Every answer of the session, card by card, each with its rating to change. A change also replaces the card's later
+ *  answers in the session (reviews.change_rating()), so those rows go. */
+function RatingsTable({ cards, busy, onChange }: { cards: SummaryCard[]; busy: boolean; onChange: (c: SummaryCard, a: SummaryAnswer, r: Rating) => void }) {
+  const L = useLabels()
+  return (
+    <section className="card-block ratings-block" aria-label="Ratings by card">
+      <h2>Ratings by card</h2>
+      <p className="muted tiny">Changing a rating also replaces the later answers to that card in this session.</p>
+      <table className="data-table ratings-table stack">
+        <thead><tr><th scope="col">Card</th><th scope="col">Type</th><th scope="col">Rating</th><th scope="col" className="num">Interval</th></tr></thead>
+        <tbody>
+          {cards.flatMap((c) => c.answers.map((a, i) => (
+            <tr key={a.id}>
+              <th scope="row">
+                <span className={isHanzi(c.display) ? 'hanzi' : undefined} lang={isHanzi(c.display) ? 'zh-CN' : undefined}>{c.display}</span>
+                {c.name && <span className="muted rt-name">{c.name}</span>}
+              </th>
+              <td data-label="Type">{L.kind(c.kind)}</td>
+              <td data-label="Rating">
+                <Select value={String(a.rating)} label={`Rating of ${c.label}, ${L.kind(c.kind)}${c.answers.length > 1 ? `, answer ${i + 1}` : ''}`}
+                        options={([1, 2, 3, 4] as Rating[]).filter((r) => r < 4 || a.too_easy).map((r) => [String(r), L.rating(r)])}
+                        onChange={(v) => { if (!busy) onChange(c, a, Number(v) as Rating) }} />
+              </td>
+              <td className="num" data-label="Interval">{formatInterval(a)}</td>
+            </tr>
+          )))}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+const CHANGE_TOAST = 'rating-change'
+
 export default function SummaryPage({ id }: { id: number }) {
   const L = useLabels()
   const [s, setS] = useState<Summary | null>(null)
   const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<number | null>(null)
   const [milestones, setMilestones] = useState<Milestone[]>(() => {
     const raw = sessionStorage.getItem(MILESTONE_KEY)
@@ -91,9 +128,42 @@ export default function SummaryPage({ id }: { id: number }) {
   useEffect(() => {
     api.get<Summary>(`/api/sessions/${id}/summary`).then(setS).catch((e) => setErr(e.message))
   }, [id])
+  useEffect(() => () => dismissToast(CHANGE_TOAST), [id])
+  const live = useRef(true)
+  useEffect(() => { live.current = true; return () => { live.current = false } }, [])
+
+  const write = async (run: () => Promise<Summary>) => {
+    setBusy(true)
+    try {
+      const next = await run()
+      if (live.current) setS(next)
+      return next
+    } catch (e) {
+      showToast({ kind: 'error', text: 'The rating was not changed', detail: (e as Error).message })
+      return null
+    } finally {
+      if (live.current) setBusy(false)
+    }
+  }
+  const undoChange = () => {
+    write(async () => {
+      await api.post(`/api/sessions/${id}/undo`)
+      return api.get<Summary>(`/api/sessions/${id}/summary`)
+    })
+  }
+  const changeRating = async (c: SummaryCard, a: SummaryAnswer, rating: Rating) => {
+    dismissToast(CHANGE_TOAST)
+    const next = await write(() => api.post<Summary>(`/api/sessions/${id}/answers/${a.id}/rating`, { rating }))
+    const now = next?.cards.find((x) => x.card_id === c.card_id)?.answers.at(-1)
+    if (now && live.current) showToast({
+      id: CHANGE_TOAST, text: `${c.display}: ${L.rating(rating)}, ${formatInterval(now)}`, ms: UNDO_MS, undo: true, action: { label: 'Undo', run: undoChange },
+    })
+  }
+
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (history !== null) return // the history dialog handles its own keys
+      if (e.key === 'Enter' && (e.target as HTMLElement).closest?.('a, button')) return // Enter presses what has the focus
       if (e.key === 'Escape' && milestones.length) { setMilestones([]); return }
       if (e.key === 'Enter' || e.key === 'Escape') navigate('/')
     }
@@ -157,6 +227,7 @@ export default function SummaryPage({ id }: { id: number }) {
           </ul>
         </section>
       )}
+      {(s.cards ?? []).length > 0 && <RatingsTable cards={s.cards} busy={busy} onChange={changeRating} />}
       <div className="button-row">
         <button className="btn primary big" onClick={() => navigate('/')}>Back to dashboard <kbd>Enter</kbd></button>
       </div>

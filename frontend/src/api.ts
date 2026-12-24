@@ -249,14 +249,21 @@ export interface Summary {
   ended_at: string | null
   phases?: PhaseSummary[]
   incorrect_cards: IncorrectCard[]
+  /** every card with its answers, in the order the cards came up */
+  cards: SummaryCard[]
   new_milestones?: Milestone[]
 }
 
 export interface PhaseSummary { phase: SessionPhase; reviewed: number; unique_cards: number; counts: Record<string, number>; points: number; seconds: number }
-export interface IncorrectCard {
-  card_id: number; kind: Kind; label: string; display: string; name: string | null; incorrect_count: number; first_incorrect_at: string
+interface CardLinks {
+  card_id: number; kind: Kind; label: string; display: string; name: string | null
   character_id: number | null; guest_id: number | null; place_id: number | null; object_id: number | null; word_id: number | null
 }
+export interface IncorrectCard extends CardLinks { incorrect_count: number; first_incorrect_at: string }
+/** One answer of a session: `changed` when its rating was changed afterwards; `too_easy` false when the card was rated
+ *  Incorrect before it in the session. */
+export interface SummaryAnswer { id: number; rating: Rating; changed: boolean; days: number | null; seconds: number | null; too_easy: boolean }
+export interface SummaryCard extends CardLinks { answers: SummaryAnswer[] }
 
 export interface HeatDay { date: string; count: number; points: number }
 
