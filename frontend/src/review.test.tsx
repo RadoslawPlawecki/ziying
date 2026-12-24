@@ -20,7 +20,7 @@ function settings(over: Record<string, unknown> = {}, labels: Record<string, str
 
 const CARD = {
   card_id: 7, kind: 'scene_read', kind_label: 'Scene (read)', state: 'new', level: 14, prompt: { hanzi: '土' }, quiz: false,
-  buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', interval: `${r} d`, days: r })), reps: 0, lapses: 0,
+  buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', days: r, seconds: null })), reps: 0, lapses: 0,
 }
 const ANSWER = {
   card_id: 7, kind: 'scene_read', used_by: [],

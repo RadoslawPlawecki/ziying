@@ -47,7 +47,7 @@ def test_review_session_flow_with_rating_buttons_and_undo(loaded):
     card = first["card"]
     # new cards in lesson order: level 14 first; guest -> place -> object -> scene read -> write
     assert card["kind"] == "guest" and card["prompt"] == {"initial": "f-"} and card["kind_label"] == "Guest review"
-    assert [b["interval"] for b in card["buttons"]] == ["5 minutes", "a day", "a day", "6 days"]
+    assert [(b["seconds"], b["days"]) for b in card["buttons"]] == [(300, None), (None, 1), (None, 1), (None, 6)]
     assert [b["label"] for b in card["buttons"]] == ["Incorrect", "Too hard", "Good", "Too easy"]
 
     res = post(client, f"/api/sessions/{sid}/answer", {"card_id": card["card_id"], "rating": 3, "think_ms": 2100})
@@ -70,7 +70,7 @@ def test_review_session_flow_with_rating_buttons_and_undo(loaded):
     sid2 = post(client, "/api/sessions", {"kinds": ["scene_read", "scene_write"]})["session_id"]
     c = client.get(f"/api/sessions/{sid2}/next").json()["card"]
     assert c["kind"].startswith("scene")
-    assert [b["interval"] for b in c["buttons"]][2] == "6 days"
+    assert [b["days"] for b in c["buttons"]][2] == 6
 
 
 def test_incorrect_relearns_within_session_and_counts(loaded):
@@ -196,7 +196,7 @@ def test_bad_scheduler_params_are_rejected(loaded):
     assert r.json()["settings"]["scheduler"]["params"]["learning_steps_minutes"] == [1.0, 10.0]
     sid = post(client, "/api/sessions", {})["session_id"]
     c = client.get(f"/api/sessions/{sid}/next").json()["card"]
-    assert [b["interval"] for b in c["buttons"]][:3] == ["1 minute", "10 minutes", "10 minutes"]
+    assert [b["seconds"] for b in c["buttons"]][:3] == [60, 600, 600]
 
 
 def test_stroke_gif_upload_shows_on_answer_and_can_be_removed(loaded):

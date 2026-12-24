@@ -66,6 +66,7 @@ paths:
   compared by study day (`due_now_sql()` in `reviews.py`, the only definition); learning steps keep exact minutes.
   A change of `day_start_hour` moves every review due date to the new hour (`reanchor_review_due()` in `db.py`, also
   run by `migrate_to_v11()`); `rebuild()` gives the same dates
+- Intervals leave the server as numbers (`interval_of()`); `formatInterval()` in `format.ts` words them
 
 ## Import
 

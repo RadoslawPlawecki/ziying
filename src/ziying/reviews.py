@@ -263,22 +263,12 @@ def next_card(conn: sqlite3.Connection, flt: dict[str, Any], settings: dict[str,
     ).fetchone()
 
 
-def format_interval(state: CardState, now: datetime) -> str:
+def interval_of(state: CardState, now: datetime) -> dict[str, Any]:
+    """How long until the card comes back, as numbers: `seconds` for a learning step, else whole `days`. The front end
+    words it (formatInterval in format.ts)."""
     if state.state in ("learning", "relearning") and state.due_at:
-        minutes = max(1, round((state.due_at - now).total_seconds() / 60))
-        if minutes < 60:
-            return f"{minutes} minute" + ("s" if minutes != 1 else "")
-        hours = round(minutes / 60)
-        return f"{hours} hour" + ("s" if hours != 1 else "")
-    d = int(state.interval_days or 0)
-    if d == 1:
-        return "a day"
-    if d < 31:
-        return f"{d} days"
-    if d < 365:
-        months = d / 30.4
-        return f"{months:.1f} months".replace(".0 ", " ")
-    return f"{d / 365:.1f} years".replace(".0 ", " ")
+        return {"days": None, "seconds": max(0, round((state.due_at - now).total_seconds()))}
+    return {"days": int(state.interval_days or 0), "seconds": None}
 
 
 def quiz_glyph(conn: sqlite3.Connection, card: sqlite3.Row) -> str | None:
@@ -330,8 +320,7 @@ def card_view(conn: sqlite3.Connection, card: sqlite3.Row, settings: dict[str, A
         "quiz": strokes and not free,
         "free": strokes and free,
         "buttons": [
-            {"rating": int(r), "label": lab[f"rating_{int(r)}"], "interval": format_interval(pv[r], now),
-             "days": pv[r].interval_days,
+            {"rating": int(r), "label": lab[f"rating_{int(r)}"], **interval_of(pv[r], now),
              **({"disabled": True} if blocked and r == Rating.TOO_EASY else {})}
             for r in Rating
         ],
@@ -395,7 +384,7 @@ def answer(
         if row["state"] == "new":
             conn.execute("UPDATE card SET introduced_at = ? WHERE id = ?", (iso(now), card_id))
         refresh_mastery(conn, settings, now)
-    return {"card_id": card_id, "rating": int(rating), "state": after.to_json(), "interval": format_interval(after, now)}
+    return {"card_id": card_id, "rating": int(rating), "state": after.to_json(), **interval_of(after, now)}
 
 
 def undo_last(conn: sqlite3.Connection, session_id: int | None = None) -> dict[str, Any] | None:

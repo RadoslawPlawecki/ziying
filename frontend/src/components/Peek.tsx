@@ -15,7 +15,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, peek, type Character, type Kind, type Word } from '../api'
-import { formatDate, formatDateShort, formatDayMonth, formatNumber, formatWeekday, plural } from '../format'
+import { formatDate, formatDateShort, formatDayMonth, formatDays, formatNumber, formatWeekday, plural } from '../format'
 import { readEntry } from '../entry'
 import { awaitingG, typing } from '../keyboard'
 import { useLabels } from '../settings'
@@ -401,7 +401,7 @@ function CardTable({ cards }: { cards: { kind: string; state: string; suspended:
               <StatusChip status={st} label={c.suspended ? 'Suspended' : STATE[c.state] ?? c.state} />
             </span>
             {seen && c.due_at && <span>Due {formatDate(c.due_at)}</span>}
-            {seen && c.interval_days != null && <span>Interval {plural(Math.round(c.interval_days), 'day')}</span>}
+            {seen && c.interval_days != null && <span>Interval {formatDays(c.interval_days)}</span>}
           </li>
         )
       })}
@@ -419,7 +419,7 @@ function CardTable({ cards }: { cards: { kind: string; state: string; suspended:
               <th scope="row">{L.kind(c.kind as never)}</th>
               <td>{c.suspended ? 'Suspended' : STATE[c.state] ?? c.state}</td>
               <td>{seen && c.due_at ? formatDateShort(c.due_at) : ''}</td>
-              <td className="num">{seen && c.interval_days != null ? plural(Math.round(c.interval_days), 'day') : ''}</td>
+              <td className="num">{seen && c.interval_days != null ? formatDays(c.interval_days) : ''}</td>
             </tr>
           )
         })}

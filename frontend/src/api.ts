@@ -10,7 +10,7 @@ export const KIND_DOT: Record<Kind, string> = {
 
 export type Rating = 1 | 2 | 3 | 4
 /** A rating button; `disabled` when the session rules switch it off (Too easy after Incorrect). */
-export interface Button { rating: Rating; label: string; interval: string; days: number | null; disabled?: boolean }
+export interface Button { rating: Rating; label: string; days: number | null; seconds: number | null; disabled?: boolean }
 
 export interface CharRef { id: number; hanzi: string; keyword: string | null; pinyin: string | null; level: number }
 

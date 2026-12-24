@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Kind, type Rating } from '../api'
-import { formatDateTime, formatNumber } from '../format'
+import { formatDateTime, formatDays, formatNumber } from '../format'
 import { useLabels } from '../settings'
 import { Modal } from './Pickers'
 
@@ -17,7 +17,7 @@ export default function HistoryModal({ cardId, onClose }: { cardId: number; onCl
   const L = useLabels()
   const [h, setH] = useState<Hist | null>(null)
   useEffect(() => { api.get<Hist>(`/api/cards/${cardId}/history`).then(setH) }, [cardId])
-  const days = (d: number | null) => (d ? ` ${formatNumber(d, 1)} d` : '')
+  const days = (d: number | null) => (d ? ` ${formatDays(d)}` : '')
   return (
     <Modal title="Card history" onClose={onClose}
       heading={h ? <span className="parts">History of {h.label}<span className="muted tiny">{L.kind(h.card.kind)}</span></span> : 'Card history'}

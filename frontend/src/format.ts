@@ -73,8 +73,30 @@ export function formatRelative(d: DateLike, now: DateLike = Date.now()): string 
   return rtf.format(0, 'second')
 }
 
-/** Plural helper for English counts: plural(3, 'card') -> "3 cards". */
-export const plural = (n: number, one: string, many = `${one}s`) => `${formatNumber(n)} ${n === 1 ? one : many}`
+const pluralRules = new Intl.PluralRules(LOCALE)
+/** Plural helper for English counts: plural(3, 'card') -> "3 cards". The number is rounded to `digits` first, so the
+ *  word agrees with what is shown: plural(1.02, 'month', 'months', 1) -> "1 month". */
+export function plural(n: number, one: string, many = `${one}s`, digits = 0): string {
+  const shown = Number(n.toFixed(digits))
+  return `${formatNumber(shown, digits)} ${pluralRules.select(shown) === 'one' ? one : many}`
+}
+
+/** An interval in days as every label shows it: "6 days", "1 month", "2.5 months", "1.2 years". */
+export function formatDays(days: number): string {
+  const d = Math.round(days)
+  if (d < 31) return plural(d, 'day')
+  if (d < 365) return plural(d / 30.4, 'month', 'months', 1)
+  return plural(d / 365, 'year', 'years', 1)
+}
+
+/** How long until a card comes back, from the server's numbers (interval_of() in reviews.py): seconds for a learning
+ *  step ("5 minutes", "2 hours"), else days. */
+export interface Interval { days: number | null; seconds: number | null }
+export function formatInterval({ days, seconds }: Interval): string {
+  if (seconds == null) return formatDays(days ?? 0)
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  return minutes < 60 ? plural(minutes, 'minute') : plural(Math.round(minutes / 60), 'hour')
+}
 
 /** The note under a form whose fields were filled in for you, naming them in plain words:
  *  "Level was filled in automatically. Check it before saving." or

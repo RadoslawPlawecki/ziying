@@ -108,7 +108,7 @@ describe('rating sounds', () => {
 })
 
 // --------------------------------------------------------------------------- review sessions
-const button = (r: number, extra: Record<string, unknown> = {}) => ({ rating: r, label: '', interval: `${r} d`, days: r, ...extra })
+const button = (r: number, extra: Record<string, unknown> = {}) => ({ rating: r, label: '', days: r, seconds: null, ...extra })
 const card = (id: number, over: Record<string, unknown> = {}) => ({
   card_id: id, kind: 'guest', kind_label: 'Guest', state: 'review', level: 1, prompt: { initial: 'f-' }, quiz: false,
   buttons: [1, 2, 3, 4].map((r) => button(r)), reps: 1, lapses: 0, ...over,
@@ -250,7 +250,7 @@ describe('rating: sound and Too easy after Incorrect', () => {
     fireEvent.focus(four)
     expect(screen.getByRole('tooltip').textContent).toBe(reason)
     expect(four.className).toContain('is-disabled')
-    expect(four.textContent).toBe('Too easy4 d4') // label, interval and key, as when it is on
+    expect(four.textContent).toBe('Too easy4 days4') // label, interval and key, as when it is on
     expect([...document.querySelectorAll('.rating-buttons .rate')].map((b) => b.className.match(/rate-(\d)/)![1])).toEqual(['1', '2', '3', '4'])
     const line = document.querySelector('.rate-refusal')!
     expect(line.getAttribute('aria-live')).toBe('polite')

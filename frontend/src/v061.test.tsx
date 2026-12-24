@@ -403,7 +403,7 @@ describe('the Tab hint', () => {
   it('is not shown on a single-field card', async () => {
     const CARD = {
       card_id: 8, kind: 'scene_write', kind_label: 'Scene (write)', state: 'new', level: 1, prompt: { keyword: 'Soil' }, quiz: false,
-      buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', interval: `${r} d`, days: r })), reps: 0, lapses: 0,
+      buttons: [1, 2, 3, 4].map((r) => ({ rating: r, label: '', days: r, seconds: null })), reps: 0, lapses: 0,
     }
     mockFetch((url, method) => {
       if (url === '/api/sessions' && method === 'POST') return { session_id: 1 }

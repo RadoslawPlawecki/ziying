@@ -16,7 +16,7 @@ import { suspendCard } from '../components/ItemActions'
 import { matches } from '../shortcuts'
 import WritingQuiz from '../components/WritingQuiz'
 import NumberedStrokes from '../components/NumberedStrokes'
-import { formatDuration, formatMinutes, formatNumber, plural } from '../format'
+import { formatDuration, formatInterval, formatMinutes, formatNumber, plural } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { suggestRating, type QuizResult } from '../quiz'
 import { useLabels, useSettings } from '../settings'
@@ -411,7 +411,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
                             })}
                             aria-describedby={b.disabled ? 'rate-off-reason' : suggestion?.rating === b.rating ? 'suggestion-reason' : undefined}>
                       <span className="rate-label">{L.rating(b.rating)}</span>
-                      <span className="rate-interval">{b.interval}</span>
+                      <span className="rate-interval">{formatInterval(b)}</span>
                       <kbd className="rate-key">{b.rating}</kbd>
                     </button>
                   ))}
