@@ -23,6 +23,8 @@ export interface ToastMessage {
   ms?: number
   /** the action undoes what the toast reports: Ctrl/Cmd+Z runs it while the toast is shown */
   undo?: boolean
+  /** a toast with the same id takes the place of the one on screen; dismissToast(id) closes it */
+  id?: string
 }
 
 /** How long a toast with Undo stays. */
@@ -37,10 +39,16 @@ export function showUndoToast(text: string, run: () => void) {
 }
 
 const EVENT = 'ziying:toast'
+const DISMISS = 'ziying:toast-dismiss'
 const MAX = 3
 
 export function showToast(t: ToastMessage) {
   window.dispatchEvent(new CustomEvent<ToastMessage>(EVENT, { detail: t }))
+}
+
+/** Close the toast with this id, when what it reports no longer stands. */
+export function dismissToast(id: string) {
+  window.dispatchEvent(new CustomEvent<string>(DISMISS, { detail: id }))
 }
 
 /** Chinese characters in the hanzi font: in the UI font a bold 十 reads as a plus sign. */
@@ -56,9 +64,14 @@ export default function ToastHost({ ms }: { ms?: number }) {
   const [list, setList] = useState<Shown[]>([])
   useEffect(() => {
     let n = 0
-    const on = (e: Event) => setList((l) => [...l, { ...(e as CustomEvent<ToastMessage>).detail, n: ++n }].slice(-MAX))
+    const on = (e: Event) => {
+      const t = { ...(e as CustomEvent<ToastMessage>).detail, n: ++n }
+      setList((l) => [...l.filter((x) => !t.id || x.id !== t.id), t].slice(-MAX))
+    }
+    const off = (e: Event) => setList((l) => l.filter((x) => x.id !== (e as CustomEvent<string>).detail))
     window.addEventListener(EVENT, on)
-    return () => window.removeEventListener(EVENT, on)
+    window.addEventListener(DISMISS, off)
+    return () => { window.removeEventListener(EVENT, on); window.removeEventListener(DISMISS, off) }
   }, [])
   const close = useCallback((n: number) => setList((l) => l.filter((t) => t.n !== n)), [])
   // Ctrl/Cmd+Z runs the newest Undo on screen, before any page's own Ctrl+Z (Review's undoes a rating); a field

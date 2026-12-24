@@ -15,9 +15,10 @@ import Tip from '../components/Tip'
 import { suspendCard } from '../components/ItemActions'
 import { matches } from '../shortcuts'
 import { rateGuard } from '../rateGuard'
+import { dismissToast, showToast, UNDO_MS } from '../components/Toast'
 import WritingQuiz from '../components/WritingQuiz'
 import NumberedStrokes from '../components/NumberedStrokes'
-import { formatDuration, formatInterval, formatMinutes, formatNumber, plural } from '../format'
+import { formatDuration, formatInterval, formatMinutes, formatNumber, plural, type Interval } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { suggestRating, type QuizResult } from '../quiz'
 import { useLabels, useSettings } from '../settings'
@@ -29,6 +30,8 @@ import { describeFilter, scopeFromParams } from './Dashboard'
 type Phase = 'loading' | 'prompt' | 'revealed' | 'transition' | 'done' | 'error'
 
 const RATING_KEYS: Record<string, Rating> = { '1': 1, '2': 2, '3': 3, '4': 4 }
+/** The toast of the last rating: one at a time, gone with the undo and with the page. */
+const RATING_TOAST = 'rating'
 export const MILESTONE_KEY = 'ziying-new-milestones'
 
 /** Cards answered with two fields: keyword (scene_read) or meaning (word_read), and pinyin. */
@@ -67,6 +70,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const thinkMs = useRef<number | null>(null)
   const panelAt = useRef(Infinity) // when the rating buttons appeared (rateGuard)
   const pointer = useRef('') // what pressed a rating button last: mouse, touch or pen
+  const undoLast = useRef(() => {})
   const inputRef = useRef<HTMLInputElement>(null)
   const pad = useRef<DrawPadHandle>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
@@ -79,6 +83,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
 
   const card = data?.card
   useEffect(() => { panelAt.current = phase === 'revealed' ? performance.now() : Infinity }, [card?.card_id, phase])
+  useEffect(() => () => dismissToast(RATING_TOAST), [])
   useEffect(() => { setRefused(null); setOffTip(null) }, [card?.card_id, phase])
   const autoplayAudio = settings?.autoplay_audio ?? true
   const autoplayGif = settings?.autoplay_gif ?? true
@@ -199,10 +204,11 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
     }
     lock.current = true
     setBusy(true)
+    let saved: Interval | null = null
     try {
       stopMedia() // the character audio stops before the tone
       playRatingSound(rating, sound.current)
-      await api.post(`/api/sessions/${sid}/answer`, {
+      saved = await api.post<Interval>(`/api/sessions/${sid}/answer`, {
         card_id: card.card_id,
         rating,
         ...typedPayload(card.kind, typed, typedPinyin),
@@ -217,12 +223,18 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       lock.current = false
       setBusy(false)
     }
-  }, [phase, card, sid, typed, typedPinyin, quiz, loadNext])
+    // what was stored, in the server's numbers, once Undo can take it back
+    if (saved) showToast({
+      id: RATING_TOAST, text: `${L.rating(rating)}, ${formatInterval(saved)}`, ms: UNDO_MS, undo: true,
+      action: { label: 'Undo', run: () => undoLast.current() },
+    })
+  }, [phase, card, sid, typed, typedPinyin, quiz, loadNext, L])
 
   const undo = useCallback(async () => {
     if (sid === null || busy || lock.current) return
     lock.current = true
     setBusy(true)
+    dismissToast(RATING_TOAST)
     try {
       const res = await api.post<{ card: ReviewCard }>(`/api/sessions/${sid}/undo`)
       // the server may have gone back to the Reviews phase: take the phase and its progress from there,
@@ -240,6 +252,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       setBusy(false)
     }
   }, [sid, busy, data, showCard])
+  undoLast.current = undo
 
   // Never show again: at once, with Undo in a toast (8 s, or Ctrl+Z); undone, the card comes back in this session
   const suspend = useCallback(async () => {
@@ -287,6 +300,7 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
       // the keys are the registry's (shortcuts.ts), so the shortcuts sheet lists these
       if (matches(e, 'end')) { e.preventDefault(); end(); return }
       if (matches(e, 'undo') && (!inField || (typed === '' && typedPinyin === ''))) { e.preventDefault(); undo(); return }
+      if (target.closest?.('.toast-box') && (e.key === 'Enter' || e.key === ' ')) return // the toast's own buttons
       // a key held down acts once: Enter never shows an answer and then rates it, a number never rates twice
       if (e.repeat && (e.key === 'Enter' || (!inField && matches(e, 'rate')))) { e.preventDefault(); return }
       if (phase === 'prompt') {

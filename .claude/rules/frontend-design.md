@@ -78,7 +78,7 @@ paths:
 - Field: `Field.tsx`: label 4 px above, helper and error 8 px under; groups 16 px apart on pages, fields 12 in dialogs;
   "optional" alone beside a label; Level 80 px wide; a failed Create or Save shakes and focuses (`invalidFields()`)
 - Toast: `showToast()` (`Toast.tsx`), 360 px; plain confirmations go in 4 s, with an action (Open) 5 s and a bar;
-  errors stay; saves confirm in one. Suspend, Never show again: `showUndoToast()` (8 s, Ctrl/Cmd+Z); Delete: a dialog
+  errors stay; saves confirm in one. Undo for 8 s (Ctrl/Cmd+Z): suspending, a rating (`id`: one at a time). Delete: a dialog
 - List: `GroupedList.tsx`, one column grid for header and rows; 40 px rows; group headers on `surface-2`; virtual over 300
 - Peek panel: `Peek.tsx`, 420 px on `<body>` (a phone: full screen), in `<Presence>`, its header in at once (a skeleton
   until its data: 100 ms hover or press); first element on the 16 px body padding. Character, word and day share one

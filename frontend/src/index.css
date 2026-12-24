@@ -1232,6 +1232,8 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
   .rating-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rating-buttons .rate-key, .app-review kbd, .key-hint, .rate-keys { display: none; }
   .rating-buttons > * { min-height: var(--tap); }
+  /* the last rating's toast over the counts, under the End button: at the bottom it would cover Show answer */
+  body:has(.app-review) .toast-host { bottom: auto; top: calc(56px + env(safe-area-inset-top)); }
   .answer-pair { flex-direction: column; }
   .answer-pair .answer-field { min-width: 0; }
   .prompt-work { flex-direction: column; align-items: stretch; }

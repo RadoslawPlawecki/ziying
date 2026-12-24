@@ -1,6 +1,7 @@
-// Rating a card: the interval labels, how it was given, the first 300 ms, held keys.
+// Rating a card: the interval labels, how it was given, the first 300 ms, held keys, the toast with Undo.
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import ToastHost from './components/Toast'
 import { formatDays, formatInterval, plural } from './format'
 import ReviewPage from './pages/Review'
 import { rateGuard } from './rateGuard'
@@ -38,13 +39,14 @@ async function review(over: Record<string, unknown> = {}) {
     if (/^\/api\/cards\/\d+\/answer$/.test(url)) return { card_id: 1, kind: 'guest', used_by: [], media: {}, item: { id: 1, initial: 'f-', name: 'Guest F', notes: null, hanzi: '从', keyword: 'from', pinyin: 'cóng', tone: 2, guest: null, place: null, spot: null, objects: [], scene: null } }
     return {}
   })
-  render(<SettingsProvider initial={testSettings()}><ReviewPage params={new URLSearchParams('mode=due')} /></SettingsProvider>)
+  render(<SettingsProvider initial={testSettings()}><ReviewPage params={new URLSearchParams('mode=due')} /><ToastHost /></SettingsProvider>)
   await screen.findByRole('button', { name: /Show answer/ })
   await settle()
   const rated = () => calls.filter((c) => c.url === '/api/sessions/1/answer').map((c) => [(c.body as { rating: number }).rating, (c.body as { source: string }).source])
   return { calls, rated }
 }
 const rateButton = (r: number) => document.querySelector(`.rate-${r}`) as HTMLElement
+const toasts = () => [...document.querySelectorAll('.toast-title')].map((t) => t.textContent)
 
 describe('interval labels', () => {
   it('one and two of every unit; the word agrees with the number shown', () => {
@@ -112,5 +114,34 @@ describe('how a rating is given', () => {
     rateButton(4).focus()
     await press('Enter', {}, rateButton(4))
     expect(rated()).toEqual([[4, 'key:Enter']])
+  })
+})
+
+describe('the toast after a rating', () => {
+  it('names the rating and the interval, one at a time; Undo and Ctrl+Z take the rating back', async () => {
+    const { calls } = await review()
+    const undos = () => calls.filter((c) => c.url === '/api/sessions/1/undo').length
+    await press('Enter')
+    await press('1')
+    expect(toasts()).toEqual(['Incorrect, 5 minutes'])
+    await press('Enter')
+    await press('4')
+    expect(toasts()).toEqual(['Too easy, 1 month'])
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await settle()
+    expect([undos(), toasts()]).toEqual([1, []])
+    await press('Enter')
+    await press('1')
+    await press('z', { ctrlKey: true }, document.querySelector('.answer-input')!) // from the next card's empty field
+    expect([undos(), toasts()]).toEqual([2, []])
+  })
+
+  it('Enter on its Undo does not rate the card', async () => {
+    const { rated } = await review()
+    await press('Enter')
+    await press('1')
+    await press('Enter')
+    await press('Enter', {}, screen.getByRole('button', { name: 'Undo' }))
+    expect(rated()).toHaveLength(1)
   })
 })
