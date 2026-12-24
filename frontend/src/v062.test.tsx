@@ -36,6 +36,15 @@ describe('v0.6.2 round 2: the mosaic cell size', () => {
     expect(mosaicCell(500, 28)).toBe(32)   // 14 a line: exactly 2 lines
     expect(mosaicCell(500, 29)).toBe(24)   // 3 lines at 32
   })
+  it('every page reserves the height of the tallest one', async () => {
+    const { tallestPage } = await import('./pages/Dashboard')
+    // 104 px: 3 cells of 32 a line. A line is 40 px with its padding, each further one 36
+    expect(tallestPage([1, 1, 1, 1, 1, 4, 1], 104, 32, 32)).toBe(200) // 5 lines against 3
+    expect(tallestPage([1, 1, 1, 1, 1, 3, 4, 7, 0, 1], 104, 32, 32)).toBe(5 * 40 + 3 * 36) // the second page
+    expect(tallestPage([4], 103.98, 32, 32)).toBe(76)
+    expect(tallestPage([4], 103, 32, 32)).toBe(76) // 2 a line: 2 lines
+    expect(tallestPage([], 104, 32, 32)).toBe(0)
+  })
 })
 
 describe('v0.6.2 round 2: the review card of a guest, place or object', () => {

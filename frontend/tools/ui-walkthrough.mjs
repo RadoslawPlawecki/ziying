@@ -758,8 +758,58 @@ async function bigSeed() {
   if (!rep.applied) throw new Error(`seed import failed: ${JSON.stringify(rep.errors).slice(0, 600)}`)
 }
 
+/** The pager of the Characters tile on pages of very different heights: levels of 1 to 40 characters, words on two
+ *  levels only (the seed has 40 characters in every level, so the page's own data is thinned out on the way). */
+async function pagerStandsStill(browser) {
+  for (const width of [1440, 1920, 1000, 390]) {
+    const { context, page } = await newPage(browser, { width, height: 900 })
+    await page.route((u) => u.pathname === '/api/dashboard', async (route) => {
+      const res = await route.fetch()
+      const d = await res.json()
+      const seen = {}
+      d.wall.characters = d.wall.characters.filter((c) => {
+        seen[c.level] = (seen[c.level] ?? 0) + 1
+        return c.level <= 28 && seen[c.level] <= [40, 3, 12, 1, 25, 2, 1, 1, 4, 1, 40, 40, 38, 40, 40][c.level % 15]
+      })
+      d.wall.learning_now = 1
+      const word = (id, level) => ({ id, text: '你好', meaning: 'hello', pinyin: 'nǐ hǎo', level, status: 'new' })
+      d.words = { ...d.words, total: 41, words: [...Array.from({ length: 40 }, (_, i) => word(9000 + i, 7)), word(9100, 23)] }
+      await route.fulfill({ response: res, json: d })
+    })
+    await go(page, '#/')
+    await page.waitForSelector('.mosaic-pager')
+    await pause(300)
+    const look = () => page.evaluate(() => {
+      const top = document.querySelector('.t-wall').getBoundingClientRect()
+      const own = (s) => Math.round([...document.querySelectorAll(s)].reduce((h, e) => h + e.getBoundingClientRect().height, 0))
+      const box = (s) => Math.round(document.querySelector(s).getBoundingClientRect().height)
+      return { buttons: [...document.querySelectorAll('.mosaic-pager button')].map((b) => { const r = b.getBoundingClientRect(); return [r.x - top.x, r.y - top.y, r.width, r.height].map((v) => Math.round(v * 100) / 100).join() }).join(' | '),
+        range: document.querySelector('.mosaic-range').textContent, rows: [own('.mosaic-level'), own('.word-level')], boxes: [box('.mosaic-scroll'), box('.word-rows')] }
+    })
+    const seen = [await look()]
+    const next = page.locator('.mosaic-pager button[aria-label="Next levels"]')
+    while (await next.isEnabled()) { await next.click(); await pause(80); seen.push(await look()) }
+    const tallest = [0, 1].map((i) => Math.max(...seen.map((s) => s.rows[i])))
+    step(`${width} px: the pager's buttons have the same box on every page of levels; each column is as tall as its tallest page, no taller`,
+      seen.length === 6 && new Set(seen.map((s) => s.buttons)).size === 1 && new Set(seen.map((s) => s.rows[0])).size > 2 &&
+      seen.every((s) => s.boxes[0] === tallest[0] && s.boxes[1] === tallest[1]), JSON.stringify({ tallest, seen }))
+    // narrower: measured again, still the same on every page
+    if (width === 1440) {
+      await page.setViewportSize({ width: 1240, height: 900 })
+      await pause(300)
+      const after = [await look()]
+      const prev = page.locator('.mosaic-pager button[aria-label="Previous levels"]')
+      while (await prev.isEnabled()) { await prev.click(); await pause(80); after.push(await look()) }
+      const most = Math.max(...after.map((s) => s.rows[0]))
+      step('…and after a resize to 1240 px the height is reserved anew', new Set(after.map((s) => s.buttons)).size === 1 && after.every((s) => s.boxes[0] === most), JSON.stringify({ was: tallest, after }))
+    }
+    await context.close()
+  }
+}
+
 async function bigDashboard(browser) {
   await bigSeed()
+  await pagerStandsStill(browser)
   const files = []
   for (const [name, mode, theme] of [['xuan-paper', 'light', 'xuan'], ['focus-dark', 'dark', 'focus']]) {
     await put('/api/settings', { appearance_mode: mode, light_theme: mode === 'light' ? theme : 'xuan', dark_theme: mode === 'dark' ? theme : 'xuan' })

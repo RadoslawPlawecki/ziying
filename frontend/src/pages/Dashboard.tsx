@@ -1,5 +1,5 @@
 import Select from '../components/Select'
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { api, peek, KINDS, type CharStatus, type Dashboard, type DashTile, type ForecastDay, type HeatDay, type Kind, type ProgressRow, type SessionRow, type SessionScope, type WallChar, type WordStatus } from '../api'
 import { navigate } from '../App'
@@ -391,7 +391,7 @@ function moveFocus(box: HTMLElement | null, selector: string, e: ReactKeyboardEv
  *  when the longest level would take more than two lines at 32 (mosaicCell). A column on the left as wide as
  *  its content holds the level number; the level in progress has
  *  its number in the accent colour and its row on a faint band. Long levels wrap within their row.
- *  It shows one page of MOSAIC_PAGE levels (CharactersColumn turns the pages). Up to MOSAIC_ROWS
+ *  It shows one page of MOSAIC_PAGE levels (WallTile turns the pages), as tall as the tallest page. Up to MOSAIC_ROWS
  *  levels the mosaic is as tall as it is; with more it scrolls inside a box of that height,
  *  with a thin scrollbar and a soft fade at the edge that has more, opening with the level in progress near
  *  the bottom. Hovering or focusing a cell magnifies it into a 48 px tile with its keyword and pinyin under it,
@@ -421,6 +421,31 @@ export function mosaicCell(width: number | null, longest: number): number {
   if (!width) return MOSAIC_CELL
   const perLine = Math.max(1, Math.floor((width + MOSAIC_GAP) / (MOSAIC_CELL + MOSAIC_GAP)))
   return Math.ceil(longest / perLine) > 2 ? MOSAIC_CELL_SMALL : MOSAIC_CELL
+}
+/** The height of the tallest page of levels: `counts` has the number of cells of every level, `width` is what a row of
+ *  cells has. Every page reserves it (Mosaic, WordRows), so the footer with the pager stands still. */
+const LEVEL_PADDING = 8 // .mosaic-level, .word-level: 4 px above and under the cells
+export function tallestPage(counts: number[], width: number, cellWidth: number, cellHeight: number): number {
+  // the 0.05: a width measured a hair under a whole number of cells, which the browser still fits
+  const perLine = Math.max(1, Math.floor((width + MOSAIC_GAP + 0.05) / (cellWidth + MOSAIC_GAP)))
+  const pages: number[] = []
+  counts.forEach((n, i) => {
+    const lines = Math.max(1, Math.ceil(n / perLine)) // a level without words still has its line, with "–"
+    const page = Math.floor(i / MOSAIC_PAGE)
+    pages[page] = (pages[page] ?? 0) + lines * (cellHeight + MOSAIC_GAP) - MOSAIC_GAP + LEVEL_PADDING
+  })
+  return Math.max(0, ...pages)
+}
+/** The width a row of cells has: the settled width of its box less the level column, which is the same on every page
+ *  (--level-digits). Null until measured. */
+function useCellsWidth(box: RefObject<HTMLElement | null>, width: number | null): number | null {
+  const [w, setW] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const cells = box.current?.querySelector<HTMLElement>('.mosaic-cells, .word-cells, .word-none')
+    if (!box.current || !cells || !width) return
+    setW(width - box.current.getBoundingClientRect().width + cells.getBoundingClientRect().width)
+  }, [box, width])
+  return w
 }
 /** What the magnifier shows: the tile's text and state class (with the in-review shade), a bold title and lines. */
 interface MagItem { key: string; el: HTMLElement; tile: string; cls: string; title: string; sub: string[] }
@@ -456,6 +481,8 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
   // the roving tab stop: the active cell, or the first one shown when the active one is on another page
   const tabStop = shownLevels.some((g) => active >= g.first && active < g.first + g.chars.length) ? active : shownLevels[0]?.first ?? 0
   const longest = levels.reduce((m, g) => Math.max(m, g.chars.length), 0)
+  const cellsWidth = useCellsWidth(scroller, width)
+  const reserve = cellsWidth && pages > 1 ? tallestPage(levels.map((g) => g.chars.length), cellsWidth, size, size) : undefined
   // the width the cells have (the tile's, less the level column, which does not depend on the cell size)
   // (the settled width: while the sidebar moves, the cells keep a size that fits where the move ends; layoutMove.ts)
   useLayoutEffect(() => {
@@ -492,7 +519,7 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
   return (
     <>
     <div ref={scroller} className={`mosaic-scroll${scrolls ? ' scrolls' : ''}${edges.top ? ' more-above' : ''}${edges.bottom ? ' more-below' : ''}`}
-         style={{ ['--mq' as string]: `${size}px` }} data-rows={levels.length} data-size={size}
+         style={{ ['--mq' as string]: `${size}px`, minHeight: reserve }} data-rows={levels.length} data-size={size}
          onScroll={() => { setMag(null); measure() }}>
       {scrolls && <span className="mosaic-fade top" aria-hidden="true" />}
       <div className="mosaic" role="group" aria-label="Characters by level" {...press}
@@ -552,7 +579,8 @@ export function Mosaic({ wall, onOpen, page = 0, onPage }: {
 
 /** The Characters tile with its Words column. One page of levels for both (MOSAIC_PAGE, opening on the level in
  *  progress); each column keeps its own even row spacing. Under both, one footer row says what applies to both: the
- *  state legend on the left, the page of levels with its arrows on the right. */
+ *  state legend on the left, the page of levels with its arrows on the right. The arrows never move from page to page:
+ *  both columns reserve their tallest page, and the range its longest text. */
 function WallTile({ wall, words, onOpen, onWord, onChar }: {
   wall: Dashboard['wall']; words: Dashboard['words']; onOpen: (c: WallChar) => void; onWord: (id: number) => void
   onChar: (c: { hanzi: string; id: number | null }) => void
@@ -572,23 +600,27 @@ function WallTile({ wall, words, onOpen, onWord, onChar }: {
     cell?.focus()
   }, [at])
   const turn = (to: number, focus?: 'first' | 'last') => { focusTo.current = focus ?? null; setPage(to) }
-  const first = levels[0], last = levels[levels.length - 1]
+  const range = (p: number) => {
+    const shown = groups.slice(p * MOSAIC_PAGE, (p + 1) * MOSAIC_PAGE)
+    const first = shown[0]?.level, last = shown[shown.length - 1]?.level
+    return `${first === last ? `Level ${first}` : `Levels ${first}–${last}`} of ${formatNumber(groups.length)}`
+  }
+  const rangeChars = Math.max(0, ...Array.from({ length: pages }, (_, p) => range(p).length))
+  const digits = Math.max(1, ...groups.map((g) => String(g.level).length))
   const pager = pages > 1 && levels.length > 0 && (
     <span className="mosaic-pager">
-      <span className="mosaic-range" aria-live="polite">
-        {first === last ? `Level ${first}` : `Levels ${first}–${last}`} of {formatNumber(groups.length)}
-      </span>
+      <span className="mosaic-range" aria-live="polite" style={{ minWidth: `${rangeChars}ch` }}>{range(at)}</span>
       <button type="button" className="btn ghost icon-btn" aria-label="Previous levels" disabled={at === 0} onClick={() => turn(at - 1)}><Icon name="chevron-left" size={14} /></button>
       <button type="button" className="btn ghost icon-btn" aria-label="Next levels" disabled={at >= pages - 1} onClick={() => turn(at + 1)}><Icon name="chevron-right" size={14} /></button>
     </span>
   )
   return (
-    <div ref={box} className="dtile t-wall" style={{ '--span': 12 } as CSSProperties}>
+    <div ref={box} className="dtile t-wall" style={{ '--span': 12, '--level-digits': digits } as CSSProperties}>
       <section className="wall-chars" aria-label="Characters">
         <TileHead title="Characters" link={{ href: '#/library/characters', label: 'Open' }} />
         <Mosaic wall={wall} onOpen={onOpen} page={at} onPage={turn} />
       </section>
-      <WordsColumn words={words} levels={levels} onWord={onWord} onChar={onChar} />
+      <WordsColumn words={words} levels={levels} allLevels={groups.map((g) => g.level)} onWord={onWord} onChar={onChar} />
       <div className="wall-foot">
         <WallLegend locked={words.words.some((w) => w.status === 'locked')} />
         {pager}
@@ -802,8 +834,8 @@ export function ProgressKinds({ rows }: { rows: ProgressRow[] }) {
 
 /** The right column of the Characters tile: the words of the levels on the mosaic's page (WordRows), and the locked
  *  words that wait for the fewest characters. */
-function WordsColumn({ words, levels, onWord, onChar }: {
-  words: Dashboard['words']; levels: number[]; onWord: (id: number) => void; onChar: (c: { hanzi: string; id: number | null }) => void
+function WordsColumn({ words, levels, allLevels, onWord, onChar }: {
+  words: Dashboard['words']; levels: number[]; allLevels: number[]; onWord: (id: number) => void; onChar: (c: { hanzi: string; id: number | null }) => void
 }) {
   const L = useLabels()
   return (
@@ -813,7 +845,7 @@ function WordsColumn({ words, levels, onWord, onChar }: {
         <p className="muted tile-line parts"><span>No {L.lc('words')} yet</span><a href="#/words/new">New {L.lc('word')}</a></p>
       ) : (
         <>
-          <WordRows levels={levels} words={words.words} onWord={onWord} />
+          <WordRows levels={levels} allLevels={allLevels} words={words.words} onWord={onWord} />
           {words.locked > 0 && (
             <div className="next-words">
               <h3>Next to unlock</h3>
@@ -854,11 +886,21 @@ const WORD_CLASS: Record<WordStatus, string> = { locked: 'locked', new: 'new', s
 // the state in the legend's words, for the cell's label (screen readers)
 const WORD_STATE: Record<WordStatus, string> = { locked: 'Locked', new: WALL_STATE.new, suspended: 'Suspended', learning: WALL_STATE.learning, review: WALL_STATE.review, mastered: WALL_STATE.mastered }
 export const WORD_CELL_CHARS = [2, 4] as const
-function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboard['words']['words']; onWord: (id: number) => void }) {
-  const box = useRef<HTMLDivElement>(null)
+function WordRows({ levels, allLevels, words, onWord }: {
+  levels: number[]; allLevels: number[]; words: Dashboard['words']['words']; onWord: (id: number) => void
+}) {
+  const [box, width] = useSettledWidth<HTMLDivElement>()
   const [active, setActive] = useState(0)
   const [mag, setMag] = useMagnifier()
   const wl = Math.min(WORD_CELL_CHARS[1], Math.max(WORD_CELL_CHARS[0], ...words.map((w) => [...w.text].length)))
+  const cellsWidth = useCellsWidth(box, width)
+  let reserve: number | undefined
+  if (cellsWidth && allLevels.length > MOSAIC_PAGE) {
+    const count = new Map<number, number>()
+    for (const w of words) if (w.level != null) count.set(w.level, (count.get(w.level) ?? 0) + 1)
+    // .wcell: 16 px a character and 8 px at each side, 32 px high
+    reserve = tallestPage(allLevels.map((l) => count.get(l) ?? 0), cellsWidth, wl * 16 + 16, MOSAIC_CELL)
+  }
   const shown = levels.map((level) => ({ level, words: words.filter((w) => w.level === level) }))
   const flat = shown.flatMap((g) => g.words)
   const tabStop = Math.min(active, Math.max(0, flat.length - 1))
@@ -871,7 +913,7 @@ function WordRows({ levels, words, onWord }: { levels: number[]; words: Dashboar
   const press = useLongPress((t) => { const h = at(t); if (h) setMag(h.m) }, () => setMag(null))
   let n = -1
   return (
-    <div ref={box} className="word-rows" role="group" aria-label="Words by level" style={{ '--wl': wl } as CSSProperties} {...press}
+    <div ref={box} className="word-rows" role="group" aria-label="Words by level" style={{ '--wl': wl, minHeight: reserve } as CSSProperties} {...press}
          onMouseOver={(e) => { const h = at(e.target); if (h) { if (!byTouch()) setMag(h.m); prefetchSoon({ kind: 'word', id: h.w.id }) } }}
          onMouseLeave={() => { setMag(null); prefetchCancel() }}
          onPointerDown={(e) => { press.onPointerDown(e); const h = at(e.target); if (h) prefetchPeek({ kind: 'word', id: h.w.id }) }}

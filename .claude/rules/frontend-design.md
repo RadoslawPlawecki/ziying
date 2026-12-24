@@ -112,7 +112,7 @@ paths:
   on all data so far): no characters, only Get started; 1 character: Today, Progress, Characters with Words; the
   first review: Activity and its streak, This week (zeros on a Monday); Next N days: a due date; Milestones: 1
   reached; Recent sessions: 1 with reviews. Hardest (2 misses in 30 days), New this week (7 days): their own windows
-- Mosaic, word tiles, their legend and Progress: the state tokens, filled (New an outline), hanzi in `on-state-*`
+- Mosaic, word tiles, their legend and Progress: the state tokens, filled (New an outline), hanzi in `on-state-*`. The pager never moves: `tallestPage()`
 
 ## Phones (under 760 px, `PHONE` in `media.ts`) and touch
 

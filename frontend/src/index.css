@@ -1976,15 +1976,15 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .wall-words { position: relative; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-left: calc(var(--space-5) + 1px); }
 .wall-words::before { content: ''; position: absolute; top: 0; bottom: 0; left: calc(var(--space-5) / -2 - 0.5px); width: 1px; background: var(--border); }
 /* the page of levels at the right of the tile's footer: "Levels 6–10 of 100", the previous and next page, 12 px from
-   the range */
+   the range, which keeps the width of its longest text: the buttons stand still on every page */
 .mosaic-pager { display: inline-flex; align-items: center; gap: var(--space-1); }
-.mosaic-range { margin-right: var(--space-2); font-size: 0.875rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.mosaic-range { margin-right: var(--space-2); text-align: right; white-space: nowrap; font-size: 0.875rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .mosaic-pager .icon-btn { width: 26px; height: 26px; }
 .mosaic-pager .icon-btn:disabled { opacity: 0.4; cursor: default; }
 /* the words as the characters' mosaic has them: a row per level of the mosaic's page (its number on the left, "–"
    with no words), 32 px cells as wide as the longest word (--wl hanzi, 2 to 4), so they stand in columns; the
    mosaic's state colours, a locked word dashed */
-.word-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); row-gap: 0; }
+.word-rows { display: grid; align-content: start; grid-template-columns: max-content minmax(0, 1fr); row-gap: 0; }
 .word-level { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: var(--space-3); align-items: start; padding: var(--space-1) var(--space-2); }
 .word-level .mosaic-num { height: 32px; line-height: 32px; }
 .word-cells { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
@@ -2048,7 +2048,7 @@ a[lang="zh-CN"], [lang="zh-CN"] a, .hanzi-cell a { text-decoration: none; color:
 .mosaic-level.is-now { background: var(--surface-2); }
 .mosaic-level.is-now .mosaic-num { color: color-mix(in srgb, var(--accent) 80%, var(--text)); } /* 4.5:1 on the band: theme/contrast.test.ts */
 .mosaic-label { display: flex; align-items: center; gap: var(--space-2); height: var(--mq, 32px); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mosaic-num { min-width: 24px; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.mosaic-num { min-width: max(24px, var(--level-digits, 1) * 1ch); /* as wide on every page */ text-align: right; font-variant-numeric: tabular-nums; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
 .mosaic-scroll[data-size='24'] .mq { font-size: 14px; border-radius: 3px; }
 .mosaic-cells { display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .mq {
