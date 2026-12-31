@@ -1,0 +1,8 @@
+Ziying Components: 38 rare components that Chinese system fonts often lack.
+
+A subset, renamed, of PlangothicP1-Regular.ttf, release V2.9.5795:
+https://github.com/Fitzgerald-Porthmouth-Koenigsegg/Plangothic_Project
+
+Made by scripts/rare_glyphs.py. Licence: SIL Open Font License 1.1 (LICENSE.txt).
+
+𠂆 𠂇 𠂉 𠂊 𠃊 𠃋 𠃌 𠃍 𠃑 𠄌 𠆢 𠔉 𠔿 𠕁 𠦝 𠫓 𡗗 𡭔 𡭕 𡿨 𣎳 𣥂 𤣩 𤴓 𥃭 𥫗 𦍌 𦣝 𦣞 𦥑 𧘇 𧾷 𨸏 𩙿 𩰊 𩰋 𫝀 𫠠

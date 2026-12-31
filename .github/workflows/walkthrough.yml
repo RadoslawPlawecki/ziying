@@ -1,0 +1,72 @@
+# The full walkthrough: every page and dialog in a real browser, in four parts on four computers at the same time.
+# Started by nightly.yml and release.yml, never by a push.
+name: Walkthrough
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  resources:
+    name: Recordings, dictionary, stroke data
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kept
+        with:
+          path: scratch/resources
+          key: resources-${{ hashFiles('src/ziying/resources.py') }}
+          lookup-only: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Download them once, as a user does
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: uv run --locked --no-dev ziying --data scratch setup --yes
+
+  walkthrough:
+    name: Part ${{ matrix.part }} of 4
+    needs: resources
+    runs-on: windows-2025 # its Chinese fonts are the ones the measurements were made with
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~\AppData\Local\ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: scratch/resources
+          key: resources-${{ hashFiles('src/ziying/resources.py') }}
+          fail-on-cache-miss: true
+      - run: uv sync --locked --no-dev
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install chromium
+        working-directory: frontend
+      - run: node tools/walkthrough.mjs ../scratch/resources ${{ matrix.part }}/4
+        working-directory: frontend

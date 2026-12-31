@@ -1,0 +1,102 @@
+# Changed data from CC-CEDICT: the pinyin and the meaning of every HSK word that the dictionary has with two or more pinyin, chosen by hand
+# (word_choices.py). They are used wherever a word is suggested or its pinyin is filled in; a word already added is never changed.
+# entry: the dictionary entry whose meaning the word has. pinyin: only where another one than the entry's is shown. meaning: only where
+# the entry's own does not do. proves: "yes" where the word counts as a use of its characters' readings (readings.py); the others prove
+# nothing. source: where the pinyin comes from, or why it was chosen. "HSK 2021" is the vocabulary list of the official standard
+# GF 0025-2021, looked up word by word (https://github.com/ivankra/hsk30); the list itself is not a part of Ziying.
+# The entries are those of CC-CEDICT (https://www.mdbg.net/chinese/dictionary?page=cc-cedict, release of 6 December 2026),
+# CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+word	entry	pinyin	meaning	proves	source
+东西	dong1 xi5				HSK 2021
+便宜	pian2 yi5			yes	HSK 2021
+多少	duo1 shao5				HSK 2021
+好吃	hao3 chi1				HSK 2021
+出来	chu1 lai2				HSK 2021
+告诉	gao4 su5				HSK 2021
+妻子	qi1 zi5				HSK 2021
+起来	qi3 lai5				the first entry of the dictionary; HSK 2021 prints qǐlái
+过去	guo4 qu4				HSK 2021
+过来	guo4 lai2				HSK 2021
+高中	gao1 zhong1				HSK 2021
+地方	di4 fang5				HSK 2021 has both; "place" is the lower level there
+女人	nu:3 ren2				HSK 2021
+故事	gu4 shi5				HSK 2021
+大夫	dai4 fu5			yes	HSK 2021
+好处	hao3 chu5	hǎochù			HSK 2021; the dictionary has this meaning under hǎochu
+孙子	sun1 zi5				HSK 2021
+当时	dang1 shi2				HSK 2021
+教学	jiao4 xue2				HSK 2021
+教授	jiao4 shou4				HSK 2021
+生意	sheng1 yi5				HSK 2021
+结果	jie2 guo3				HSK 2021 has both; "outcome" is the lower level there
+说法	shuo1 fa5	shuōfǎ			HSK 2021; the dictionary has this meaning under shuōfa
+重点	zhong4 dian3				HSK 2021
+买卖	mai3 mai5				HSK 2021
+土地	tu3 di4				HSK 2021
+地下	di4 xia4				HSK 2021
+大爷	da4 ye5				HSK 2021
+尽快	jin3 kuai4				HSK 2021
+尽量	jin3 liang4				HSK 2021
+开通	kai1 tong1				HSK 2021
+当年	dang1 nian2				HSK 2021
+精神	jing1 shen2				HSK 2021 has both; the first entry of the dictionary
+老公	lao3 gong1				HSK 2021
+人家	ren2 jia5				HSK 2021
+倒车	dao4 che1				HSK 2021 has both; "to reverse" is the everyday meaning
+同行	tong2 hang2				HSK 2021
+地道	di4 dao5				HSK 2021 has both; "authentic" is the everyday meaning
+大方	da4 fang5				HSK 2021
+大都	da4 du1				HSK 2021
+好学	hao4 xue2				HSK 2021
+媳妇	xi2 fu5		wife; daughter-in-law		HSK 2021
+工夫	gong1 fu5				HSK 2021
+当天	dang4 tian1				HSK 2021
+得了	de2 le5				HSK 2021
+恶心	e3 xin1			yes	the dictionary; HSK 2021 prints ěxin
+播种	bo1 zhong3				not in HSK 2021; the first entry of the dictionary
+款式	kuan3 shi4				HSK 2021
+温和	wen1 he2				HSK 2021
+狮子	shi1 zi5				HSK 2021
+看好	kan4 hao3			yes	HSK 2021
+空地	kong4 di4				HSK 2021
+结实	jie1 shi5			yes	HSK 2021
+言语	yan2 yu3				HSK 2021
+跟前	gen1 qian2				HSK 2021
+转动	zhuan4 dong4				HSK 2021 has both; this one at level 6, as the word is now
+金子	jin1 zi5				HSK 2021
+下场	xia4 chang5	xiàchǎng			HSK 2021; the dictionary has this meaning under xiàchang
+下调	xia4 tiao2				HSK 2021
+世故	shi4 gu5				HSK 2021
+为人	wei2 ren2				HSK 2021
+供养	gong1 yang3				not in HSK 2021; the first entry of the dictionary
+倒数	dao4 shu3				HSK 2021
+倾倒	qing1 dao4				not in HSK 2021; "to dump" is the everyday meaning
+公道	gong1 dao5				HSK 2021
+冷战	leng3 zhan4				HSK 2021
+出息	chu1 xi5				HSK 2021
+分量	fen4 liang5	fènliàng	quantity; weight		HSK 2021; the dictionary has this meaning under fènliang
+利害	li4 hai4				HSK 2021
+口音	kou3 yin5	kǒuyīn			HSK 2021; the dictionary has this meaning under kǒuyin
+大意	da4 yi4				HSK 2021 has both; the first entry of the dictionary
+当日	dang1 ri4				HSK 2021
+当晚	dang4 wan3				HSK 2021
+得罪	de2 zui5	dézuì			HSK 2021; the dictionary has this meaning under dézui
+把手	ba3 shou5				HSK 2021
+摆设	bai3 she5				HSK 2021
+散落	san4 luo4				not in HSK 2021; the pinyin of "to scatter"
+本事	ben3 shi5				HSK 2021
+本色	ben3 se4				HSK 2021
+标致	biao1 zhi5	biāozhì			HSK 2021; the dictionary has this meaning under biāozhi
+标识	biao1 shi2				not in HSK 2021; the entry with a meaning of its own
+正当	zheng4 dang4				HSK 2021
+澄清	cheng2 qing1				HSK 2021
+烟火	yan1 huo3				HSK 2021
+片子	pian1 zi5				HSK 2021
+琢磨	zuo2 mo5				HSK 2021
+疏散	shu1 san4				HSK 2021
+省事	sheng3 shi4				HSK 2021
+笼子	long2 zi5				HSK 2021
+罢了	ba4 le5				HSK 2021
+脊梁	ji3 liang2				HSK 2021
+裁缝	cai2 feng5				not in HSK 2021; the noun "tailor" is the everyday meaning
+重重	chong2 chong2				not in HSK 2021; the first entry of the dictionary

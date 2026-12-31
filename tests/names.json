@@ -1,0 +1,7 @@
+{
+  "_comment": "The made-up names tests use beside those of examples/example-content.json. Add one here only when a test needs it: ordinary names, nothing of a real collection (CLAUDE.md, Test data).",
+  "guests": ["Flora", "Frank", "Charles", "Walter", "Quinn", "Oscar", "Peter", "Rolf", "Tilda", "Tobias", "Zachary"],
+  "places": ["Bakery", "Bookshop", "Fēijī chǎng", "Lighthouse", "Lobby", "Meeting room", "Print shop", "Town hall"],
+  "spots": ["Balcony", "Behind the long shelf", "Bench", "Coat rack", "Counter", "Courtyard", "Doorstep", "Lobby", "Long shelf", "Reading corner", "Staircase", "Welcome desk"],
+  "objects": ["Long Ribbon", "Paper Kite", "Small Lantern", "Wooden Frame"]
+}

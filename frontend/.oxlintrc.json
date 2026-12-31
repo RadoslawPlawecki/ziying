@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // a warning fails too, and so does a "disable" that no longer hides anything
+  "options": { "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+  "plugins": ["react", "jsx-a11y", "typescript", "oxc", "vitest"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "no-unused-vars": ["error", { "argsIgnorePattern": "^_", "ignoreRestSiblings": true }],
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    // the tool that prepares code for the React Compiler, which this app does not use
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/incompatible-library": "off",
+    "react/use-memo": "off",
+    // our dialogs, lists and grids are made of divs with a role, and a dialog puts the focus into its first field
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "jsx-a11y/no-autofocus": "off",
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": ["error", { "ul": ["listbox"], "li": ["option"] }],
+    "jsx-a11y/label-has-associated-control": ["error", { "controlComponents": ["Select"] }],
+    // expect(value, "what it is about")
+    "vitest/valid-expect": ["error", { "maxArgs": 2 }],
+    "vitest/no-conditional-expect": "off",
+    "vitest/require-mock-type-parameters": "off"
+  },
+  "overrides": [
+    {
+      // on a phone its rows are grids, and then a browser forgets that it is a table: the roles say it
+      "files": ["src/components/History.tsx"],
+      "rules": { "jsx-a11y/no-redundant-roles": "off", "jsx-a11y/no-interactive-element-to-noninteractive-role": "off" }
+    }
+  ]
+}

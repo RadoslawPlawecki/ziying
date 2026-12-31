@@ -1,0 +1,36 @@
+# CC-CEDICT
+# Community maintained free Chinese-English dictionary.
+# A few entries in the CC-CEDICT format, for tests only.
+#
+# License:
+# Creative Commons Attribution-ShareAlike 4.0 International License
+# https://creativecommons.org/licenses/by-sa/4.0/
+#
+# Referenced works:
+# CEDICT - Copyright (C) 1997, 1998 Paul Andrew Denisowski
+#
+#! version=1
+#! subversion=0
+#! format=ts
+#! charset=UTF-8
+#! entries=14
+#! publisher=MDBG
+#! license=https://creativecommons.org/licenses/by-sa/4.0/
+#! date=2026-12-01T00:00:00Z
+土 土 [Tu3] /surname Tu/
+土 土 [tu3] /earth/dust/clay/
+吐 吐 [tu3] /to spit/
+吐 吐 [tu4] /to vomit/
+肚 肚 [du3] /tripe/
+肚 肚 [du4] /belly/
+乾 干 [gan1] /dry/
+干 干 [gan1] /to concern oneself with/
+幹 干 [gan4] /tree trunk/to do/
+綠 绿 [lu4] /used in names/
+綠 绿 [lu:4] /green/
+坐 坐 [zuo4] /to sit/
+嗎 吗 [ma5] /(question particle)/
+土地 土地 [tu3 di4] /land/
+人口 人口 [ren2 kou3] /population/
+乾淨 干净 [gan1 jing4] /clean/neat/
+乾淨 干净 [gan1 jing5] /clean (colloquial)/

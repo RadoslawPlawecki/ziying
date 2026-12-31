@@ -1,0 +1,244 @@
+{
+  "format": "ziying-content/1",
+  "_comment": "A small example of the import format, with made-up names. Every field is shown. Import it to try the app, or put your own material in its place. Levels are your own numbering. The tests use it too.",
+  "levels": [
+    { "number": 1, "title": "First characters", "notes": null },
+    { "number": 2, "title": null, "notes": null },
+    { "number": 3, "title": null, "notes": null },
+    { "number": 4, "title": null, "notes": null }
+  ],
+  "guests": [
+    { "initial": "h-", "name": "Henry", "category": "Neighbours", "level": null, "notes": null },
+    { "initial": "l-", "name": "Linda", "category": "Work", "level": null, "notes": null },
+    { "initial": "m-", "name": "Martin", "category": "From stories", "level": null, "notes": null },
+    { "initial": "x-", "name": "Xander", "category": "From stories", "level": null, "notes": null },
+    { "initial": "b-", "name": "Bernard", "category": "Neighbours", "level": null, "notes": null },
+    { "initial": "t-", "name": "Thomas", "category": "From stories", "level": null, "notes": null },
+    { "initial": "k-", "name": "Klara", "category": "Work", "level": null, "notes": null },
+    { "initial": "r-", "name": "Robert", "category": "From stories", "level": null, "notes": null },
+    { "initial": "n-", "name": "Nora", "category": "Work", "level": null, "notes": null },
+    { "initial": "z-", "name": "Zoe", "category": "From stories", "level": null, "notes": null },
+    { "initial": "s-", "name": "Sophie", "category": "From stories", "level": null, "notes": null },
+    { "initial": "d-", "name": "Daniel", "category": null, "level": null, "notes": null }
+  ],
+  "places": [
+    {
+      "final": "-ao", "name": "Gardener’s shed", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the gardener’s shed", "notes": null },
+        { "tone": 2, "name": "Reading corner of the gardener’s shed", "notes": null },
+        { "tone": 3, "name": "Long shelf of the gardener’s shed", "notes": null },
+        { "tone": 4, "name": "Courtyard of the gardener’s shed", "notes": null },
+        { "tone": 5, "name": "Balcony of the gardener’s shed", "notes": null }
+      ]
+    },
+    {
+      "final": "-in", "name": "School gym", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the school gym", "notes": null },
+        { "tone": 2, "name": "Reading corner of the school gym", "notes": null },
+        { "tone": 3, "name": "Long shelf of the school gym", "notes": null },
+        { "tone": 4, "name": "Courtyard of the school gym", "notes": null },
+        { "tone": 5, "name": "Balcony of the school gym", "notes": null }
+      ]
+    },
+    {
+      "final": "-ing", "name": "Train station", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the train station", "notes": null },
+        { "tone": 2, "name": "Reading corner of the train station", "notes": null },
+        { "tone": 3, "name": "Long shelf of the train station", "notes": null },
+        { "tone": 4, "name": "Courtyard of the train station", "notes": null },
+        { "tone": 5, "name": "Balcony of the train station", "notes": null }
+      ]
+    },
+    {
+      "final": "-iu", "name": "Old library", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the old library", "notes": null },
+        { "tone": 2, "name": "Reading corner of the old library", "notes": null },
+        { "tone": 3, "name": "Long shelf of the old library", "notes": null },
+        { "tone": 4, "name": "Courtyard of the old library", "notes": null },
+        { "tone": 5, "name": "Balcony of the old library", "notes": null }
+      ]
+    },
+    {
+      "final": "-e", "name": "Boathouse", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the boathouse", "notes": null },
+        { "tone": 2, "name": "Reading corner of the boathouse", "notes": null },
+        { "tone": 3, "name": "Long shelf of the boathouse", "notes": null },
+        { "tone": 4, "name": "Courtyard of the boathouse", "notes": null },
+        { "tone": 5, "name": "Balcony of the boathouse", "notes": null }
+      ]
+    },
+    {
+      "final": "-u", "name": "Flower shop", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the flower shop", "notes": null },
+        { "tone": 2, "name": "Reading corner of the flower shop", "notes": null },
+        { "tone": 3, "name": "Long shelf of the flower shop", "notes": null },
+        { "tone": 4, "name": "Courtyard of the flower shop", "notes": null },
+        { "tone": 5, "name": "Balcony of the flower shop", "notes": null }
+      ]
+    },
+    {
+      "final": "-ou", "name": "Harbour", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the harbour", "notes": null },
+        { "tone": 2, "name": "Reading corner of the harbour", "notes": null },
+        { "tone": 3, "name": "Long shelf of the harbour", "notes": null },
+        { "tone": 4, "name": "Courtyard of the harbour", "notes": null },
+        { "tone": 5, "name": "Balcony of the harbour", "notes": null }
+      ]
+    },
+    {
+      "final": "-i", "name": "Museum", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the museum", "notes": null },
+        { "tone": 2, "name": "Reading corner of the museum", "notes": null },
+        { "tone": 3, "name": "Long shelf of the museum", "notes": null },
+        { "tone": 4, "name": "Courtyard of the museum", "notes": null },
+        { "tone": 5, "name": "Balcony of the museum", "notes": null }
+      ]
+    },
+    {
+      "final": "-ü", "name": "Greenhouse", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the greenhouse", "notes": null },
+        { "tone": 2, "name": "Reading corner of the greenhouse", "notes": null },
+        { "tone": 3, "name": "Long shelf of the greenhouse", "notes": null },
+        { "tone": 4, "name": "Courtyard of the greenhouse", "notes": null },
+        { "tone": 5, "name": "Balcony of the greenhouse", "notes": null }
+      ]
+    },
+    {
+      "final": "-en", "name": "Castle", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the castle", "notes": null },
+        { "tone": 2, "name": "Reading corner of the castle", "notes": null },
+        { "tone": 3, "name": "Long shelf of the castle", "notes": null },
+        { "tone": 4, "name": "Courtyard of the castle", "notes": null },
+        { "tone": 5, "name": "Balcony of the castle", "notes": null }
+      ]
+    },
+    {
+      "final": "-a", "name": "Market", "level": null, "notes": null,
+      "spots": [
+        { "tone": 1, "name": "Welcome desk of the market", "notes": null },
+        { "tone": 2, "name": "Reading corner of the market", "notes": null },
+        { "tone": 3, "name": "Long shelf of the market", "notes": null },
+        { "tone": 4, "name": "Courtyard of the market", "notes": null },
+        { "tone": 5, "name": "Balcony of the market", "notes": null }
+      ]
+    }
+  ],
+  "objects": [
+    { "glyph": "口", "meaning": "Mouth", "level": null, "notes": null },
+    { "glyph": "木", "meaning": "Tree", "level": null, "notes": null },
+    { "glyph": "日", "meaning": "Sun", "level": null, "notes": null },
+    { "glyph": "月", "meaning": "Moon", "level": null, "notes": null },
+    { "glyph": "女", "meaning": "Woman", "level": null, "notes": null },
+    { "glyph": "子", "meaning": "Child", "level": null, "notes": null },
+    { "glyph": "亻", "meaning": "Person", "level": null, "notes": null },
+    { "glyph": "氵", "meaning": "Water", "level": null, "notes": null },
+    { "glyph": "水", "meaning": "Water (full)", "level": null, "notes": null },
+    { "glyph": "土", "meaning": "Earth", "level": null, "notes": null },
+    { "glyph": "冫", "meaning": "Ice", "level": null, "notes": null },
+    { "glyph": "宀", "meaning": "Shelter", "level": null, "notes": null },
+    { "glyph": "大", "meaning": "Big", "level": null, "notes": null },
+    { "glyph": "马", "meaning": "Horse", "level": null, "notes": null }
+  ],
+  "characters": [
+    {
+      "hanzi": "好", "keyword": "Good", "pinyin": "hǎo", "tone": 3, "level": 1, "order": 1, "guest": "h-", "place": "-ao", "objects": ["女", "子"],
+      "scene": "Henry meets the woman and the child here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "林", "keyword": "Grove", "pinyin": "lín", "tone": 2, "level": 1, "order": 2, "guest": "l-", "place": "-in", "objects": ["木"],
+      "scene": "Linda meets the tree here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "明", "keyword": "Bright", "pinyin": "míng", "tone": 2, "level": 1, "order": 3, "guest": "m-", "place": "-ing", "objects": ["日", "月"],
+      "scene": "Martin meets the sun and the moon here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "休", "keyword": "Rest", "pinyin": "xiū", "tone": 1, "level": 1, "order": 4, "guest": "x-", "place": "-iu", "objects": ["亻", "木"],
+      "scene": "Xander meets the person and the tree here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "河", "keyword": "River", "pinyin": "hé", "tone": 2, "level": 1, "order": 5, "guest": "h-", "place": "-e", "objects": ["氵", "口"],
+      "scene": "Henry meets the water and the mouth here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "冰", "keyword": "Ice", "pinyin": "bīng", "tone": 1, "level": 1, "order": 6, "guest": "b-", "place": "-ing", "objects": ["冫", "水"],
+      "scene": "Bernard meets the ice and the water (full) here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "土", "keyword": "Clay", "pinyin": "tǔ", "tone": 3, "level": 2, "order": 7, "guest": "t-", "place": "-u", "objects": ["土"],
+      "scene": "Thomas meets the earth here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "口", "keyword": "Mouth", "pinyin": "kǒu", "tone": 3, "level": 2, "order": 8, "guest": "k-", "place": "-ou", "objects": ["口"],
+      "scene": "Klara meets the mouth here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "木", "keyword": "Wood", "pinyin": "mù", "tone": 4, "level": 2, "order": 9, "guest": "m-", "place": "-u", "objects": ["木"],
+      "scene": "Martin meets the tree here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "日", "keyword": "Day", "pinyin": "rì", "tone": 4, "level": 2, "order": 10, "guest": "r-", "place": "-i", "objects": ["日"],
+      "scene": "Robert meets the sun here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "女", "keyword": "Woman", "pinyin": "nǚ", "tone": 3, "level": 2, "order": 11, "guest": "n-", "place": "-ü", "objects": ["女"],
+      "scene": "Nora meets the woman here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "子", "keyword": "Child", "pinyin": "zǐ", "tone": 3, "level": 2, "order": 12, "guest": "z-", "place": "-i", "objects": ["子"],
+      "scene": "Zoe meets the child here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "字", "keyword": "Written character", "pinyin": "zì", "tone": 4, "level": 3, "order": 13, "guest": "z-", "place": "-i", "objects": ["宀", "子"],
+      "scene": "Zoe meets the shelter and the child here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "森", "keyword": "Forest", "pinyin": "sēn", "tone": 1, "level": 3, "order": 14, "guest": "s-", "place": "-en", "objects": ["木"],
+      "scene": "Sophie meets the tree here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "大", "keyword": "Big", "pinyin": "dà", "tone": 4, "level": 3, "order": 15, "guest": "d-", "place": "-a", "objects": ["大"],
+      "scene": "Daniel meets the big here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "马", "keyword": "Horse", "pinyin": "mǎ", "tone": 3, "level": 3, "order": 16, "guest": "m-", "place": "-a", "objects": ["马"],
+      "scene": "Martin meets the horse here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "妈", "keyword": "Mum", "pinyin": "mā", "tone": 1, "level": 3, "order": 17, "guest": "m-", "place": "-a", "objects": ["女", "马"],
+      "scene": "Martin meets the woman and the horse here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    },
+    {
+      "hanzi": "他", "keyword": "He", "pinyin": "tā", "tone": 1, "level": 4, "order": 18, "guest": "t-", "place": "-a", "objects": ["亻"],
+      "scene": "Thomas meets the person here.",
+      "notes": null, "audio": [], "sketch_path": null, "stroke_gif_path": null, "source_url": null
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+# Once a month one pull request with every newer GitHub Action. Not for npm and Python: an update of those also needs a new build and new
+# versions in the notices, which Dependabot can't make (.claude/skills/update-packages does). Security alerts are a setting of the
+# repository and only warn: Settings, Advanced Security, "Dependabot alerts" on and "Dependabot security updates" off.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown: # a version that has just come out waits a week
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]

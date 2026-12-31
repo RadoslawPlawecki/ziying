@@ -1,0 +1,174 @@
+# After every push to master: is what is there now still sound? All jobs side by side, about five minutes.
+# What each job is for, and what to do when it is red: README.md, "What runs when".
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request: # Dependabot opens one a month, for the actions
+  workflow_dispatch:
+  workflow_call: # release.yml runs all of this first
+
+permissions:
+  contents: read
+
+concurrency: # a new push stops the run of the one before
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1" # uv.lock exactly as committed
+
+jobs:
+  backend:
+    name: Backend (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync
+      - run: uv run pytest
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - name: TypeScript and build
+        run: npm run build
+      - name: The committed interface is the one these sources make
+        run: |
+          if [ -n "$(git status --porcelain -- ../src/ziying/static)" ]; then
+            git status --short -- ../src/ziying/static
+            echo "::error::src/ziying/static is not what the sources give. Run 'npm run build' in frontend/ and commit the result."
+            exit 1
+          fi
+      - run: npm test
+
+  package:
+    name: Package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Build it, install it into an empty environment, open its first page
+        run: uv run --no-project scripts/check_package.py
+
+  safety:
+    name: Nothing private, nothing without a licence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # every commit
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: uv sync
+      - name: Keys and tokens, in every commit (gitleaks)
+        run: uv run pre-commit run gitleaks-all --hook-stage manual --all-files --verbose
+      - name: Files, paths, e-mail addresses and names that must not be public, in every commit
+        run: uv run python scripts/guard.py history
+      - name: Licences and notices; only the made-up names in tests
+        run: uv run pytest tests/test_third_party.py tests/test_names.py tests/test_test_data.py
+
+  text:
+    name: Spelling, Python style, workflow files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-text-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
+      - run: uv sync
+      - run: uv run pre-commit run typos --all-files
+      - run: uv run pre-commit run ruff-check --all-files --show-diff-on-failure
+      - run: uv run pre-commit run ruff-format --all-files --show-diff-on-failure
+      - run: uv run pre-commit run actionlint --all-files
+      - run: uv run pre-commit run zizmor --all-files
+
+  smoke:
+    name: Short run in a real browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+      - run: uv sync --no-dev
+      - run: npm ci
+        working-directory: frontend
+      - name: The browser, and a Chinese font (it comes with the system packages)
+        run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: node tools/smoke.mjs "$RUNNER_TEMP/smoke"
+        working-directory: frontend
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: smoke
+          path: ${{ runner.temp }}/smoke
+          retention-days: 7
+          if-no-files-found: ignore

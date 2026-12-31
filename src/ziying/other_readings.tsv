@@ -1,0 +1,54 @@
+# Meanings of HSK characters' other readings (readings.py), each fitting its example word. Every other one takes the first meaning
+# of that reading in the dictionary, or the word's when the reading has none of its own (提 dī, "used in 提防").
+# A row is here because the first meaning misleads beside the word (干 gàn "tree trunk", 几 jī "small table"). A meaning is
+# taken from the dictionary entry of the same reading, or of the word (CC-CEDICT), shortened where it is long.
+# This file is changed data from CC-CEDICT (https://www.mdbg.net/chinese/dictionary?page=cc-cedict, release of 6 December
+# 2026) and stays under its licence, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), not the app's MIT one.
+hanzi	pinyin	word	meaning
+了	liǎo	了解	to understand clearly
+几	jī	几乎	almost
+只	zhī	船只	classifier for animals and boats
+和	hè	附和	to chime in with others
+和	huo	暖和	warm
+卜	bo	萝卜	radish
+血	xiě	一针见血	blood
+没	mò	淹没	to inundate
+的	dì	目的	target
+看	kān	看护	to look after
+间	jiàn	间接	to separate
+为	wéi	以为	to take as
+着	zháo	着急	to be affected by
+长	zhǎng	校长	head
+处	chǔ	处于	to be in
+干	gàn	干活儿	to do
+中	zhòng	中奖	to win (a prize)
+当	dàng	当作	to regard as
+担	dàn	担子	carrying pole and its load
+相	xiàng	照相	picture
+空	kòng	空闲	free time
+答	dā	答应	to answer
+脏	zàng	心脏	organ
+行	háng	银行	commercial firm
+调	diào	调查	to investigate
+重	chóng	重新	again
+供	gòng	供奉	offerings
+倒	dǎo	倒闭	to go bankrupt
+切	qiè	密切	close to
+划	huá	划不来	worth the effort
+弹	dàn	子弹	bullet
+省	xǐng	反省	to reflect
+佛	fú	仿佛	to seem
+占	zhān	占卜	to divine
+挑	tiǎo	挑战	to incite
+斗	dǒu	泰斗	the Big Dipper
+称	chèn	对称	to match
+藏	zàng	宝藏	storehouse
+刹	chà	刹那	an instant
+症	zhēng	症结	sticking point
+钻	zuàn	钻石	diamond
+铺	pù	店铺	shop
+晃	huǎng	一晃	to flash past
+杆	gǎn	杠杆	lever
+缝	fèng	裂缝	crack
+啦	lā	啦啦队	sound of singing or cheering
+结	jiē	结实	sturdy

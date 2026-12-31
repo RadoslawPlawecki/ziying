@@ -1,0 +1,232 @@
+# Fixed main readings and meanings of HSK characters (readings.py). Every other character takes the reading that most HSK
+# words use, and the first meaning of that reading in the dictionary.
+# A row is here because no HSK word decides, the words are close, the character reads differently on its own (累 lèi), or
+# the first meaning misleads (水 "Shui ethnic group"). A meaning is always taken from the dictionary entry of the same
+# reading (CC-CEDICT); empty: the first one of that reading.
+# This file is changed data from CC-CEDICT (https://www.mdbg.net/chinese/dictionary?page=cc-cedict, release of 6 December
+# 2026) and stays under its licence, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), not the app's MIT one.
+hanzi	pinyin	meaning
+不	bù	not
+与	yǔ	
+个	gè	classifier
+中	zhōng	middle
+为	wèi	for
+么	me	suffix
+义	yì	justice
+之	zhī	possessive particle
+了	le	completed action marker
+于	yú	in
+云	yún	cloud
+井	jǐng	a well
+些	xiē	some
+京	jīng	capital city of a country
+仔	zǐ	
+们	men	plural marker for pronouns
+余	yú	surplus
+佛	fó	
+便	biàn	convenient
+保	bǎo	to protect
+倒	dào	to pour out
+假	jiǎ	
+儿	ér	
+允	yǔn	to allow
+元	yuán	currency unit
+关	guān	to close
+冠	guàn	to be first
+况	kuàng	situation
+几	jǐ	
+凹	āo	
+切	qiē	
+刚	gāng	just
+刨	páo	
+刷	shuā	to brush
+刹	shā	
+劈	pī	
+加	jiā	to add
+午	wǔ	noon
+卡	kǎ	card
+卫	wèi	to guard
+原	yuán	original
+叨	dāo	
+台	tái	platform
+号	hào	number
+合	hé	to join
+同	tóng	same
+后	hòu	behind
+吗	ma	question particle
+吧	ba	modal particle
+呀	ya	expressing surprise or doubt
+员	yuán	member
+呢	ne	used in questions
+周	zhōu	week
+咸	xián	salty
+咽	yàn	
+哄	hǒng	
+哈	hā	
+哑	yǎ	
+哦	ò	
+哪	nǎ	which
+哼	hēng	
+唉	āi	
+商	shāng	commerce
+啊	a	modal particle
+啦	la	sentence-final particle
+喇	lǎ	phonetic
+喝	hē	
+嗯	èn	OK, yeah
+嘛	ma	modal particle
+回	huí	to return
+土	tǔ	earth
+塞	sāi	
+士	shì	scholar
+壮	zhuàng	strong
+处	chù	
+夏	xià	summer
+太	tài	too
+奥	ào	mysterious
+女	nǚ	woman
+宁	níng	peaceful
+密	mì	secret
+对	duì	correct
+尽	jǐn	
+层	céng	layer
+巧	qiǎo	skillful
+差	chà	
+带	dài	to carry
+常	cháng	often
+幢	zhuàng	
+干	gàn	to do
+幸	xìng	fortunate
+应	yīng	should
+店	diàn	shop
+度	dù	degree
+弹	tán	
+当	dāng	to be
+得	de	structural particle
+微	wēi	tiny
+德	dé	virtue
+怒	nù	anger
+愿	yuàn	to be willing
+戚	qī	relatives
+所	suǒ	place
+扁	biǎn	
+扒	bā	
+扛	káng	
+抡	lūn	
+拧	níng	
+拽	zhuài	
+拾	shí	
+挑	tiāo	to choose
+掺	chān	
+搂	lǒu	
+撇	piě	
+教	jiāo	
+文	wén	writing
+明	míng	bright
+易	yì	easy
+晃	huàng	
+晋	jìn	to advance
+晕	yūn	dizzy
+曲	qǔ	
+更	gèng	
+望	wàng	to hope
+朝	cháo	dynasty
+杆	gān	
+杠	gàng	thick pole
+林	lín	forest
+梁	liáng	roof beam
+森	sēn	densely wooded
+楚	chǔ	clear
+比	bǐ	to compare
+水	shuǐ	water
+江	jiāng	river
+泊	bó	
+法	fǎ	law
+波	bō	wave
+济	jì	to aid or relieve
+淋	lín	
+清	qīng	clear
+港	gǎng	harbor
+满	mǎn	full
+点	diǎn	point
+热	rè	hot
+熨	yùn	
+率	lǜ	
+理	lǐ	reason
+生	shēng	to be born
+电	diàn	electricity
+畜	chù	
+白	bái	white
+相	xiāng	
+真	zhēn	real
+眯	mī	
+着	zhe	aspect particle
+码	mǎ	number
+种	zhǒng	kind
+秤	chèng	
+程	chéng	procedure
+穿	chuān	to wear
+第	dì	prefix indicating ordinal number
+笼	lóng	cage
+累	lèi	
+经	jīng	to pass through
+给	gěi	to give
+绩	jì	accomplishment
+缝	féng	
+美	měi	beautiful
+翘	qiào	
+老	lǎo	old
+考	kǎo	to test
+背	bèi	
+胡	hú	reckless
+脏	zāng	
+腊	là	the 12th lunar month
+臭	chòu	
+航	háng	to navigate
+苗	miáo	seedling
+药	yào	medicine
+荷	hé	lotus
+莅	lì	to attend
+萧	xiāo	desolate
+葡	pú	used in 葡萄
+蒙	méng	to cover
+蔓	màn	
+蔚	wèi	luxuriant
+薄	báo	
+被	bèi	used to indicate passive voice
+裤	kù	trousers
+西	xī	west
+觉	jué	
+角	jiǎo	
+解	jiě	to solve
+证	zhèng	proof
+话	huà	speech
+语	yǔ	language
+调	tiáo	to adjust
+豁	huō	
+赖	lài	to depend on
+赚	zhuàn	
+越	yuè	to exceed
+趟	tàng	
+跟	gēn	with
+蹲	dūn	
+载	zài	
+辟	pì	to open up
+边	biān	
+辽	liáo	distant
+逮	dài	used in 逮捕
+都	dōu	
+里	lǐ	inside
+金	jīn	gold
+钟	zhōng	clock
+钱	qián	money
+钻	zuān	
+铺	pū	
+长	cháng	
+陈	chén	old
+项	xiàng	item
+驮	tuó	
+骑	qí	
+黎	lí	multitude
+齐	qí	neat
+龙	lóng	dragon

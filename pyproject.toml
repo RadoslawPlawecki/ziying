@@ -1,0 +1,44 @@
+[project]
+name = "ziying"
+version = "0.10.0"
+description = "Ziying 字影: a local memory-palace app for learning hanzi (guests, places, spots, objects, scenes) with spaced repetition"
+authors = [{ name = "Radosław Pławecki" }]
+license = "MIT"
+license-files = ["LICENSE.md", "THIRD_PARTY_NOTICES.md"]
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.2",
+    "python-multipart>=0.0.34",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[project.urls]
+Repository = "https://github.com/RadoslawPlawecki/ziying"
+
+[project.scripts]
+ziying = "ziying.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "brotli>=1.2.1",
+    "fonttools>=4.69.1",
+    "httpx>=0.29.0",
+    "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
+    "pytest-xdist>=3.9.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-n auto --maxprocesses 8"  # side by side; one test alone: -n 0
+
+[tool.ruff]
+line-length = 160
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "RUF100", "UP"]  # real mistakes, order of imports, a noqa with no use, outdated syntax

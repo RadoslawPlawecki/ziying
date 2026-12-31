@@ -1,0 +1,84 @@
+# At night, only when master has changed since the last run, and by hand: what takes too long for every push.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: true
+
+jobs:
+  changed:
+    name: Is there anything new?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read # the list of earlier runs
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?status=completed&per_page=20" \
+            --jq '[.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")][0].head_sha')
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$last" != "$GITHUB_SHA" ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "Nothing new on master since the last run."
+          fi
+
+  walkthrough:
+    name: Walkthrough
+    needs: changed
+    if: needs.changed.outputs.run == 'yes'
+    uses: ./.github/workflows/walkthrough.yml
+
+  audit:
+    name: Known security holes in what ships
+    needs: changed
+    if: needs.changed.outputs.run == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Python packages (pip-audit)
+        run: |
+          uv export --locked --quiet --no-dev --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --requirement "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip
+      - name: JavaScript packages (npm audit)
+        if: success() || failure()
+        run: npm audit --omit=dev
+        working-directory: frontend
+
+  speed:
+    name: Speed with a large collection (a report, no limits)
+    needs: changed
+    if: needs.changed.outputs.run == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv run --locked python scripts/speed.py | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,4 @@
+# zizmor looks for weak spots in the workflows; here: what it says that does not apply
+rules:
+  self-repository: # wants `$/` for the repository's own workflows: `./` is the same commit, and actionlint knows it
+    disable: true

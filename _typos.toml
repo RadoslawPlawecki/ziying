@@ -1,0 +1,13 @@
+# What typos takes for a mistake and is none: pinyin, and names in the code
+[default.extend-words]
+tilda = "tilda"
+ba = "ba"
+fo = "fo"
+mian = "mian"
+nd = "nd"
+ot = "ot"
+pn = "pn"
+ue = "ue"
+
+[files]
+extend-exclude = ["src/ziying/static/", "src/ziying/licenses/", "*.tsv", "uv.lock", "package-lock.json", "tests/fixtures/", "frontend/src/assets/"]
