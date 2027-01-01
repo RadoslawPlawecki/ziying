@@ -18,6 +18,12 @@ const freePort = () =>
     })
   })
 
+/** Whatever the page's Content-Security-Policy refuses goes to the console as an error, and so fails the run. */
+export const watchPolicy = (context) =>
+  context.addInitScript(() =>
+    document.addEventListener('securitypolicyviolation', (e) => console.error(`refused by the page's policy: ${e.effectiveDirective} ${e.blockedURI}`)),
+  )
+
 /** Calls `job({ url, data })` with the app running. `resources`: a folder that `ziying setup` has filled, linked and never changed. */
 export async function withScratchApp(job, resources) {
   const data = mkdtempSync(join(tmpdir(), 'ziying-walk-'))

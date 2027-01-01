@@ -45,6 +45,7 @@ const SECONDS = {
   answer: 18,
   whatsNew: 18,
   settings: 18,
+  policy: 20,
   reviewHead: 17,
   readings: 16,
   rating: 16,

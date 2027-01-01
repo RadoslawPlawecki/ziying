@@ -3,7 +3,7 @@
 // Back and reload, and a few whole paths (adding, editing, a duplicate, linking, deleting with Undo, a review, an import).
 //   - each round is a function of its own, listed in ROUNDS at the end; asSetUp() gives each the progress and settings of setup()
 //   - go() waits until the page has what it asks for and stands still; pause() is only for a movement or a timer that is itself measured
-//   - any console error, page error or failed request fails the run
+//   - any console error, page error or failed request fails the run, and anything the page's Content-Security-Policy refuses
 //   - the screenshots are for looking at the work: they go to a folder outside the repository and are never kept in it
 //
 // walkthrough.mjs runs all of it side by side, with apps of its own. By hand, against a scratch app with an EMPTY data folder but for
@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { content, unnamedSpots } from './content.mjs'
 import { outDir } from './outdir.mjs'
+import { watchPolicy } from './scratch-app.mjs'
 
 const [base, outArg] = process.argv.slice(2)
 if (!base) {
@@ -195,6 +196,7 @@ let noFill = false
 const traffic = new WeakMap()
 async function newPage(browser, viewport, extra = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, ...extra })
+  await watchPolicy(context)
   if (noFill)
     await context.route('**/api/missing-media', async (r) => {
       try {
@@ -3103,7 +3105,7 @@ async function linkedObjects(browser) {
     made.push(await call('POST', '/api/content/characters', { ...base, hanzi, keyword }))
 
   // 1. Also use as an object, in the form of a character
-  await go(page, '/#/characters/new')
+  await go(page, '#/characters/new')
   await page.locator('.hanzi-input').fill('由')
   await page.waitForTimeout(700)
   const field = (label) => page.locator('.field', { has: page.locator('.field-label', { hasText: new RegExp(`^${label}`) }) })
@@ -3134,12 +3136,12 @@ async function linkedObjects(browser) {
   await page.waitForTimeout(1200)
   const you = (await objects()).find((o) => o.glyph === '由')
   if (you?.character) made.push(you.character)
-  await go(page, '/#/library/objects?q=由')
+  await go(page, '#/library/objects?q=由')
   await shot('list')
 
   // 2. New object with a character's glyph: linked on saving; unlinked in its dialog it stays apart, also after a save;
   //    the character form's checkbox links it again, and it keeps its name and card
-  await go(page, '/#/library/objects')
+  await go(page, '#/library/objects')
   await page.keyboard.press('n')
   await page.waitForSelector('.create-dialog')
   await page.keyboard.type('申')
@@ -3150,7 +3152,7 @@ async function linkedObjects(browser) {
   await page.waitForTimeout(900)
   const object = async (glyph) => (await objects()).find((o) => o.glyph === glyph)
   const auto = await object('申')
-  await go(page, `/#/library/objects?open=${auto.id}`)
+  await go(page, `#/library/objects?open=${auto.id}`)
   await page.waitForSelector('.item-dialog .link-row')
   const said = await page.locator('.item-dialog .link-row').innerText()
   const undone = await unlinkUndoUnlink(page, '.item-dialog .link-row', () => object('申'))
@@ -3162,7 +3164,7 @@ async function linkedObjects(browser) {
   const shenId = made.find((c) => c.hanzi === '申').id
   await call('PUT', `/api/content/characters/${shenId}`, { notes: 'saved again' })
   const still = await object('申')
-  await go(page, `/#/characters/${shenId}`)
+  await go(page, `#/characters/${shenId}`)
   await page.getByRole('checkbox', { name: /^Also use as/ }).check()
   await page.waitForTimeout(700) // the glyph lookup names the object that exists
   const placeholder = await field('Object name').locator('input').getAttribute('placeholder')
@@ -3195,25 +3197,25 @@ async function linkedObjects(browser) {
 
   // 3. Import and backup has no tool for it any more
   await call('POST', '/api/content/objects', { glyph: '曰', meaning: 'Object 曰' })
-  await go(page, '/#/import')
+  await go(page, '#/import')
   await page.waitForSelector('h2')
 
   // 4. the filter, the peek panel, the link in the edit dialog, unlinking
-  await go(page, '/#/library/objects?linked=yes')
-  await go(page, '/#/library/characters?q=由')
+  await go(page, '#/library/objects?linked=yes')
+  await go(page, '#/library/characters?q=由')
   await page.keyboard.press('j')
   await page.locator('.cell-hanzi').first().click()
   await page.waitForSelector('.memory-grid')
   await pause(300)
   await shot('peek')
   await page.keyboard.press('Escape')
-  await go(page, '/#/library/objects?linked=yes&q=由')
+  await go(page, '#/library/objects?linked=yes&q=由')
   await page.locator('.glist-row').first().click()
   await page.waitForSelector('.item-dialog')
   await page.waitForTimeout(700)
   await shot('edit')
   await page.keyboard.press('Escape')
-  await go(page, `/#/characters/${you.character.id}`)
+  await go(page, `#/characters/${you.character.id}`)
   await page.waitForSelector('.link-row')
   const back = await unlinkUndoUnlink(page, '.link-row', async () => (await objects()).find((o) => o.glyph === '由'))
   step("Unlink on the character's page: a button in the row, at once, and Undo brings the link back as it was", back.ok, back.detail)
@@ -3224,7 +3226,7 @@ async function linkedObjects(browser) {
     ['申', 'Delete both', false],
     ['曰', 'Keep object', true],
   ]) {
-    await go(page, `/#/characters/${made.find((c) => c.hanzi === hanzi).id}`)
+    await go(page, `#/characters/${made.find((c) => c.hanzi === hanzi).id}`)
     await page.waitForSelector('.link-row')
     await page.getByRole('button', { name: 'Delete…' }).click()
     await page.waitForTimeout(300)
@@ -5191,8 +5193,12 @@ async function errorsRound(browser) {
   const { settings: was } = await get('/api/settings')
   await put('/api/settings', { new_per_day: 500 })
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  await watchPolicy(context)
   const page = await context.newPage()
   const crashes = []
+  page.on('console', (m) => {
+    if (m.text().startsWith('refused by the page')) errors.push(m.text())
+  })
   page.on('pageerror', (e) => crashes.push(e.message))
   let gone = false
   const sent = []
@@ -8380,7 +8386,7 @@ async function viewsRound(browser) {
   const ink = (png, boxes) =>
     eye.evaluate(
       async ([data, bs]) => {
-        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()),
+        const img = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (x) => x.charCodeAt(0))], { type: 'image/png' })),
           c = new OffscreenCanvas(img.width, img.height),
           g = c.getContext('2d')
         g.drawImage(img, 0, 0)
@@ -9417,6 +9423,105 @@ async function browserBarRound(browser) {
   )
 }
 
+/** All that the page's Content-Security-Policy could stop: recordings, the Scene editor, both ways to draw, a GIF made here, every font,
+ *  theme and pattern. Each works, and the listener of newPage() has nothing to say. */
+async function policyRound(browser) {
+  const refused = () => errors.filter((e) => e.includes('refused by the page') || e.includes('Content Security Policy'))
+  const { settings: was } = await get('/api/settings')
+  const { context, page } = await newPage(browser, { width: 1440, height: 900 })
+  await page.addInitScript(() => {
+    window.__played = []
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function () {
+      const p = play.call(this)
+      p.then(
+        () => window.__played.push('played'),
+        (e) => window.__played.push(e.name),
+      )
+      return p
+    }
+  })
+
+  await go(page, '#/library/characters')
+  await page.locator('.row-audio:not(:disabled)').first().click()
+  await page.waitForFunction(() => window.__played.length > 0)
+  const played = await page.evaluate(() => window.__played[0])
+  step('a recording plays', played === 'played', played)
+
+  await go(page, '#/characters/new')
+  await page.locator('.hanzi-input').fill('早')
+  await page.locator('.ProseMirror').click()
+  await page.keyboard.type('Morning light')
+  const written = await page.locator('.ProseMirror').textContent()
+  const shown = await page
+    .waitForFunction(() => {
+      const e = document.querySelector('[aria-labelledby="sec-gif"] canvas, [aria-labelledby="sec-gif"] img')
+      if (!e?.width) return false
+      return e.tagName === 'IMG'
+        ? e.complete && e.naturalWidth > 0
+        : e
+            .getContext('2d')
+            .getImageData(0, 0, e.width, e.height)
+            .data.some((v) => v > 0)
+    })
+    .then(
+      () => true,
+      () => false,
+    )
+  step('the Scene editor takes text, and the GIF made in the browser is shown', written.includes('Morning light') && shown, JSON.stringify({ written, shown }))
+
+  const drawn = {}
+  for (const mode of ['guided', 'free']) {
+    await put('/api/settings', { drawing_mode: mode, new_per_day: 500 })
+    await go(page, '#/')
+    await page.reload()
+    await go(page, '#/review?mode=new&kinds=scene_write')
+    const pad = page.locator(mode === 'free' ? '.drawpad canvas' : '.quiz-host svg').first()
+    await pad.waitFor()
+    drawn[mode] = (await pad.boundingBox()).width > 100
+  }
+  step('drawing opens, Guided and Free', drawn.guided && drawn.free, JSON.stringify(drawn))
+
+  const themes = ['sky', 'xuan', 'focus', 'ink', 'dunhuang', 'porcelain', 'classic']
+  const looks = []
+  for (const [i, theme] of themes.entries())
+    for (const mode of ['light', 'dark']) {
+      await put('/api/settings', {
+        appearance_mode: mode,
+        light_theme: theme,
+        dark_theme: theme,
+        background_patterns: i % 2 ? 'subtle' : 'on',
+        ui_font: ['source-sans-3', 'inter', 'ibm-plex-sans', 'system'][i % 4],
+        scene_font: ['same', 'literata', 'source-serif-4'][i % 3],
+      })
+      await go(page, '#/')
+      await page.reload()
+      await settled(page)
+      looks.push(
+        await page.evaluate(() => {
+          const s = [...document.querySelectorAll('.pattern-surface')].map((e) => getComputedStyle(e, '::before'))[0]
+          return [getComputedStyle(document.body).backgroundColor, (s?.maskImage || s?.webkitMaskImage || '').startsWith('url("data:image/svg')]
+        }),
+      )
+    }
+  step(
+    'every theme, light and dark, with its pattern',
+    new Set(looks.map(([c]) => c)).size >= themes.length && looks.every(([, tile]) => tile),
+    JSON.stringify(looks),
+  )
+
+  // the files of every font the styles name, the small one for rare components in the styles themselves too
+  const fonts = await page.evaluate(async () => {
+    const all = [...document.fonts]
+    await Promise.allSettled(all.map((f) => f.load()))
+    return { names: [...new Set(all.map((f) => f.family.replace(/["']/g, '')))].sort(), bad: all.filter((f) => f.status !== 'loaded').map((f) => f.family) }
+  })
+  step('every font loads', fonts.names.length >= 7 && fonts.bad.length === 0, JSON.stringify(fonts))
+  await put('/api/settings', was)
+  await context.close()
+  step('the page’s policy refused nothing', refused().length === 0, refused().join('; '))
+}
+
 let files = []
 const ROUNDS = {
   filters,
@@ -9460,6 +9565,7 @@ const ROUNDS = {
   narrow: narrowRound,
   missingFields,
   browserBar: browserBarRound,
+  policy: policyRound,
   hanzi: hanziRound,
   levelsDialogs,
   settings: settingsRound,

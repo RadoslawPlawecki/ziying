@@ -1,19 +1,24 @@
 // The short run through the app in a real browser, for every push (.github/workflows/ci.yml): eight paths a user takes, on a scratch app
-// with the example content and nothing downloaded. Any console error fails it, too.
+// with the example content and nothing downloaded; then another website, which must neither read nor change anything. Any console error
+// fails it, too, and anything the page's Content-Security-Policy refuses.
 //
 //   node tools/smoke.mjs [folder]        what it keeps when it fails: a screenshot and a trace (npx playwright show-trace <file>)
 import { mkdirSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
-import { withScratchApp } from './scratch-app.mjs'
+import { watchPolicy, withScratchApp } from './scratch-app.mjs'
 
 const out = process.argv[2]
 const EXAMPLE = fileURLToPath(new URL('../../examples/example-content.json', import.meta.url))
 
 async function smoke({ url }) {
-  const browser = await chromium.launch()
+  const port = new URL(url).port
+  // any name that ends in .example leads to this computer, as a website's own name could
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.example 127.0.0.1'] })
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-GB' })
+  await watchPolicy(context)
   await context.tracing.start({ screenshots: true, snapshots: true })
   const page = await context.newPage(),
     errors = []
@@ -67,6 +72,72 @@ async function smoke({ url }) {
     await nextCard()
   }
 
+  /** A page on another host name: it sends a form to the import, and asks the API for everything and for a change. */
+  const otherWebsite = async () => {
+    const site = createServer((_, res) => res.setHeader('Content-Type', 'text/html').end('<!doctype html><title>Another website</title>'))
+    await new Promise((ok) => site.listen(0, '127.0.0.1', ok))
+    const other = await browser.newPage()
+    const content = JSON.stringify({ format: 'ziying-content/1', guests: [{ initial: 'f-', name: 'Flora' }] }) // the app itself would take this
+    try {
+      const everything = async () =>
+        JSON.stringify([
+          await api('/api/content/guests'),
+          await api('/api/content/characters'),
+          (await api('/api/backups')).backups,
+          await api('/api/settings'),
+        ])
+      const before = await everything()
+      await other.goto(`http://website.example:${site.address().port}/`)
+      const got = await other.evaluate(
+        async ([app, content]) => {
+          const ask = (path, options) =>
+            fetch(app + path, options).then(
+              async (r) => `${r.type} ${r.status} ${(await r.text()).length}`,
+              () => 'nothing',
+            )
+          const form = () => {
+            const f = new FormData()
+            f.append('file', new Blob([content]), 'content.json')
+            f.append('dry_run', 'false')
+            return f
+          }
+          return {
+            read: await ask('/api/content/characters'),
+            blind: await ask('/api/content/characters', { mode: 'no-cors' }),
+            write: await ask('/api/import', { method: 'POST', body: form() }),
+            blindWrite: await ask('/api/import', { method: 'POST', body: form(), mode: 'no-cors' }),
+            remove: await ask('/api/content/guests/1', { method: 'DELETE' }),
+          }
+        },
+        [url, content],
+      )
+      const readable = Object.entries(got).filter(([, v]) => v !== 'nothing' && v !== 'opaque 0 0')
+      if (readable.length) throw new Error(`another website could read: ${JSON.stringify(readable)}`)
+      // a form of its own: the answer is a page, so it is the whole window that goes there
+      const [answer] = await Promise.all([
+        other.waitForResponse((r) => r.url() === `${url}/api/import`),
+        other.evaluate(
+          ([app, content]) => {
+            const f = Object.assign(document.createElement('form'), { method: 'post', action: `${app}/api/import`, enctype: 'multipart/form-data' })
+            const file = Object.assign(document.createElement('input'), { type: 'file', name: 'file' })
+            const t = new DataTransfer()
+            t.items.add(new File([content], 'content.json'))
+            file.files = t.files
+            f.append(file, Object.assign(document.createElement('input'), { name: 'dry_run', value: 'false' }))
+            document.body.append(f)
+            f.submit()
+          },
+          [url, content],
+        ),
+      ])
+      if (answer.status() !== 403) throw new Error(`the form of another website: ${answer.status()}`)
+      if ((await everything()) !== before) throw new Error('another website changed something')
+    } finally {
+      await other.close()
+      site.close()
+    }
+  }
+
   const paths = {
     'import the example content': async () => {
       await go('#/import')
@@ -117,6 +188,30 @@ async function smoke({ url }) {
       await go('#/import')
       await page.getByRole('button', { name: 'Back up now' }).click()
       await until('one more backup', async () => (await api('/api/backups')).backups.length === before + 1)
+    },
+    'the page runs no script but its own': async () => {
+      const other = await context.newPage(),
+        said = []
+      other.on('console', (m) => said.push(m.text()))
+      await other.goto(url)
+      const ran = await other.evaluate(() => {
+        const s = document.createElement('script')
+        s.textContent = 'window.__ran = true'
+        document.head.append(s)
+        return window.__ran === true
+      })
+      for (let n = 0; n < 20 && !said.some((t) => t.startsWith('refused by the page')); n++) await other.waitForTimeout(100)
+      await other.close()
+      if (ran || !said.some((t) => t.startsWith('refused by the page'))) throw new Error('an added script ran, or nobody noticed')
+    },
+    'another website reads and changes nothing': () => otherWebsite(),
+    'the app answers under its own address only': async () => {
+      const other = await browser.newPage()
+      const answer = await other.goto(`http://ziying.example:${port}/`)
+      await other.close()
+      if (answer.status() !== 400) throw new Error(`the page under another name: ${answer.status()}`)
+      const own = await fetch(`${url}/`)
+      if (own.status !== 200) throw new Error(`the page under its own address: ${own.status}`)
     },
   }
   let failed = ''

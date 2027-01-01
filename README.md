@@ -601,7 +601,7 @@ GitHub runs these checks by itself (`.github/workflows/`). They only look: nothi
 
 | When | What | How long |
 | --- | --- | --- |
-| every push to `master` (`ci.yml`) | the tests on Linux and Windows, layout and linters, the build, the package in an empty environment, private data and licences, spelling, a short run in a browser | about 5 minutes |
+| every push to `master` (`ci.yml`) | the tests on Linux and Windows, layout and linters, the build, the package in an empty environment, private data and licences, spelling, a short run in a browser, with another website that must reach nothing | about 5 minutes |
 | at night, if `master` has changed, or by hand (`nightly.yml`) | the full walkthrough, known security holes in what ships, a table of speeds with a large collection | about 20 minutes |
 | a tag like `v0.10.0` (`release.yml`) | all of CI and the full walkthrough; then the release, with its text from `CHANGELOG.md` | about 20 minutes |
 | once a month (`dependabot.yml`) | one pull request with newer GitHub Actions. npm and Python packages are updated by hand (`.claude/skills/update-packages/`), security alerts only warn | |

@@ -171,6 +171,19 @@ def test_backup_restore_roundtrip(loaded):
     assert conn.execute("SELECT COUNT(*) FROM character").fetchone()[0] == 3
 
 
+def test_a_rebuild_needs_its_confirmation(loaded, monkeypatch):
+    from ziying import reviews
+
+    rebuilt = []
+    monkeypatch.setattr(reviews, "rebuild", lambda conn: rebuilt.append(1) or {})
+    backups = loaded.get("/api/backups").json()["backups"]
+    for body in ({"confirm": False}, {}):
+        assert loaded.post("/api/rebuild", json=body).status_code == 400
+    assert not rebuilt and loaded.get("/api/backups").json()["backups"] == backups
+    assert loaded.post("/api/rebuild", json={"confirm": True}).status_code == 200
+    assert rebuilt and len(loaded.get("/api/backups").json()["backups"]) == len(backups) + 1
+
+
 def test_rebuild_reproduces_state(loaded):
     client = loaded
     sid = post(client, "/api/sessions", {"kinds": ["scene_read"]})["session_id"]

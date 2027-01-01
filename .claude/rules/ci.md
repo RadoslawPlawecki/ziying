@@ -16,7 +16,9 @@ paths:
   (`.github/zizmor.yml`). No warnings, only errors: a finding is fixed, or gets `oxlint-disable-next-line rule -- why`. Look at the exit code, not at the text
 - The hook writes the layout into the files and stops the commit once: `git add`, commit again. It needs `frontend/node_modules` (`npm ci`)
 - Every action by its full commit SHA, the version in a comment, the hooks' repositories too. Read only, except the job that publishes the release. No secrets, no reruns
-- `smoke.mjs` downloads nothing: the one answer it lets fail is the missing stroke data. It waits for what the page or the server says, never a fixed time
+- `smoke.mjs` downloads nothing: the one answer it lets fail is the missing stroke data. It waits for what the page or the server says, never a fixed time.
+  Its last paths are another website, which must reach nothing, and the app under another name
+- `watchPolicy()` (`scratch-app.mjs`) makes anything the page's Content-Security-Policy refuses an error: every new browser context gets it
 - jsdom stays at 26 with a newer `parse5` (`overrides` in `package.json`) as long as Node 21 is in use: newer ones don't load there
 - `walkthrough.mjs <resources folder>` with 2/4 as the number of parts runs the second of four alone; both start their app with `scratch-app.mjs`
 - Dependabot updates the actions alone; npm and Python: the skill `update-packages`. Its signature is the one address a commit message may have (`guard.py`)
