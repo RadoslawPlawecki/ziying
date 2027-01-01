@@ -42,7 +42,7 @@ jobs:
     uses: ./.github/workflows/walkthrough.yml
 
   audit:
-    name: Known security holes in what ships
+    name: Known security holes in the packages, those for development too
     needs: changed
     if: needs.changed.outputs.run == 'yes'
     runs-on: ubuntu-24.04
@@ -60,11 +60,11 @@ jobs:
           node-version: 24
       - name: Python packages (pip-audit)
         run: |
-          uv export --locked --quiet --no-dev --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
+          uv export --locked --quiet --no-emit-project --output-file "$RUNNER_TEMP/requirements.txt"
           uvx pip-audit@2.10.1 --requirement "$RUNNER_TEMP/requirements.txt" --require-hashes --disable-pip
       - name: JavaScript packages (npm audit)
         if: success() || failure()
-        run: npm audit --omit=dev
+        run: npm audit
         working-directory: frontend
 
   speed:

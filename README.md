@@ -602,7 +602,7 @@ GitHub runs these checks by itself (`.github/workflows/`). They only look: nothi
 | When | What | How long |
 | --- | --- | --- |
 | every push to `master` (`ci.yml`) | the tests on Linux and Windows, layout and linters, the build, the package in an empty environment, private data and licences, spelling, a short run in a browser, with another website that must reach nothing | about 5 minutes |
-| at night, if `master` has changed, or by hand (`nightly.yml`) | the full walkthrough, known security holes in what ships, a table of speeds with a large collection | about 20 minutes |
+| at night, if `master` has changed, or by hand (`nightly.yml`) | the full walkthrough, known security holes in the packages (those for development too), a table of speeds with a large collection | about 20 minutes |
 | a tag like `v0.10.0` (`release.yml`) | all of CI and the full walkthrough; then the release, with its text from `CHANGELOG.md` | about 20 minutes |
 | once a month (`dependabot.yml`) | one pull request with newer GitHub Actions. npm and Python packages are updated by hand (`.claude/skills/update-packages/`), security alerts only warn | |
 
@@ -617,6 +617,7 @@ When one is red, open it under **Actions**, click the job with the red cross and
 - **Spelling, Python style, workflow files**: `uv run pre-commit run --all-files` shows the same here, and writes the layout of the Python files.
 - **Short run in a real browser**: a screenshot and a trace are at the bottom of the run's page for 7 days (`npx playwright show-trace trace.zip`).
 - **Walkthrough**: the lines with FAIL say what was expected and what was there.
+- **Known security holes**: update the package it names (`.claude/skills/update-packages/`).
 - **Release**: nothing was published. If the tag, the version and the changelog do not agree, it says which.
 
 GitHub stops the nightly run after 60 days without a commit; **Actions → Nightly → Enable workflow** starts it again.

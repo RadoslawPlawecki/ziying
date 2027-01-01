@@ -68,5 +68,7 @@ jobs:
         working-directory: frontend
       - run: npx playwright install chromium
         working-directory: frontend
-      - run: node tools/walkthrough.mjs ../scratch/resources ${{ matrix.part }}/4
+      - run: node tools/walkthrough.mjs ../scratch/resources "$env:PART/4"
         working-directory: frontend
+        env:
+          PART: ${{ matrix.part }}
