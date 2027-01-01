@@ -317,7 +317,7 @@ def test_a_full_restore_is_all_or_nothing(used, tmp_path, monkeypatch):
     monkeypatch.setenv("ZIYING_HOME", str(tmp_path / "another-computer"))
     cli.prepare_database()
     before = rows(db.db_path())
-    with closing(db.connect()) as c, pytest.raises(sqlite3.IntegrityError):
+    with closing(db.connect()) as c, pytest.raises(ValueError, match="do not fit together"):
         importer.restore_full(c, data)
     assert rows(db.db_path()) == before
 

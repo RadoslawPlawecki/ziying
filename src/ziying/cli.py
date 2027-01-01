@@ -96,11 +96,14 @@ def cmd_import(args) -> None:
 
     with closing(_open()) as c:
         raw = Path(args.file).read_bytes()
-        data = importer.parse_upload(args.file, raw, args.entity)
-        if data.get("format") == importer.FULL_FORMAT and args.full:
-            print(json.dumps(importer.restore_full(c, data), indent=1))
-            return
-        report = importer.import_content(c, data, dry_run=not args.apply)
+        try:
+            data = importer.parse_upload(args.file, raw, args.entity)
+            if data.get("format") == importer.FULL_FORMAT and args.full:
+                print(json.dumps(importer.restore_full(c, data), indent=1))
+                return
+            report = importer.import_content(c, data, dry_run=not args.apply)
+        except ValueError as e:  # the file is not one that can be imported
+            sys.exit(str(e))
         print(json.dumps(report, indent=1, ensure_ascii=False))
         if report["errors"]:
             print(f"\n{len(report['errors'])} problem(s): nothing was written. Fix them and try again.")

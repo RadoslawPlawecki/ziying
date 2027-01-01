@@ -10,17 +10,36 @@ from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from . import __version__, about, backup, cedict, content, db, guest_categories, hsk, importer, labels, media, paths, pronounce, readings, resources, reviews
+from . import (
+    __version__,
+    about,
+    backup,
+    cedict,
+    checks,
+    content,
+    db,
+    guest_categories,
+    hsk,
+    importer,
+    labels,
+    media,
+    paths,
+    pronounce,
+    readings,
+    resources,
+    reviews,
+)
 from .request_layer import RequestLayer
 from .scheduler import DEFAULT_PARAMS, PARAM_DOCS, available
 from .settings import get_settings, update_settings
@@ -29,30 +48,34 @@ STATIC_DIR = Path(__file__).parent / "static"
 LICENSES_DIR = Path(__file__).parent / "licenses"
 
 
+Int = Annotated[int, AfterValidator(checks.int64)]  # every whole number of a request: one that SQLite can hold
+Data = Annotated[dict[str, Any], AfterValidator(checks.plain)]  # a body whose fields are checked where they are used (checks.py)
+
+
 class SessionIn(BaseModel):
     kinds: list[str] | None = None
-    level: int | None = None  # one level
-    level_from: int | None = None  # a range (either end may be open)
-    level_to: int | None = None
-    up_to: int | None = None  # every level up to N
+    level: Int | None = None  # one level
+    level_from: Int | None = None  # a range (either end may be open)
+    level_to: Int | None = None
+    up_to: Int | None = None  # every level up to N
     mode: str = "due"  # due | overdue | new
 
 
 class AnswerIn(BaseModel):
-    card_id: int
-    rating: int
+    card_id: Int
+    rating: Int
     typed_answer: str | None = None  # one-field cards
     typed_keyword: str | None = None  # scene · read / word · read: the keyword (or meaning) typed
     typed_pinyin: str | None = None  # ...and the pinyin typed
-    think_ms: int | None = None
-    quiz_mistakes: int | None = None
+    think_ms: Int | None = None
+    quiz_mistakes: Int | None = None
     drawing: Literal["guided", "free"] | None = None  # writing cards: the mode when the answer was shown
     source: str | None = None  # how it was rated: click, tap or key:<KeyboardEvent.code>
     answered_at: str | None = None  # when it was rated (reviews.answer_time()): it may arrive late, once the server is back
 
 
 class RatingIn(BaseModel):
-    rating: int
+    rating: Int
     source: str | None = None
 
 
@@ -61,12 +84,12 @@ class SuspendIn(BaseModel):
 
 
 class LinkIn(BaseModel):
-    character_id: int
+    character_id: Int
     stroke_gif_path: str | None = None  # the object's own, from before it was unlinked
 
 
 class SuspendCardsIn(BaseModel):
-    card_ids: list[int]
+    card_ids: list[Int]
     suspended: bool
 
 
@@ -75,8 +98,8 @@ class CategoryIn(BaseModel):
 
 
 class CategoryBackIn(CategoryIn):
-    position: int
-    guest_ids: list[int] = []
+    position: Int
+    guest_ids: list[Int] = []
 
 
 class HideWord(BaseModel):
@@ -213,6 +236,10 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         field = getattr(exc, "field", None)  # content.FieldError: the field it is about
         return JSONResponse(status_code=400, content={"detail": str(exc), **({"field": field} if field else {})})
 
+    @app.exception_handler(RequestValidationError)
+    async def unusable(_: Request, exc: RequestValidationError):
+        return JSONResponse(status_code=400, content={"detail": checks.sentence(exc.errors()[0])})
+
     @app.exception_handler(sqlite3.IntegrityError)
     async def integrity_error(_: Request, exc: sqlite3.IntegrityError):
         msg = str(exc)
@@ -235,7 +262,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return reviews.dashboard(conn, now())
 
     @app.get("/api/forecast")
-    def get_forecast(days: int = 14, conn=Depends(get_conn)):
+    def get_forecast(days: Int = 14, conn=Depends(get_conn)):
         if not 1 <= days <= reviews.FORECAST_MAX_DAYS:
             raise HTTPException(400, f"days must be between 1 and {reviews.FORECAST_MAX_DAYS}")
         return reviews.forecast(conn, get_settings(conn), now(), days)
@@ -243,6 +270,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     @app.get("/api/activity/day")
     def get_activity_day(date: date_type, conn=Depends(get_conn)):
         """The cards reviewed on one study day (a square of the Activity tile)."""
+        if not 1971 <= date.year <= 2999:  # what every system can turn into local time
+            raise HTTPException(400, "There is no such day")
         return reviews.reviewed_on(conn, get_settings(conn), date)
 
     @app.get("/api/activity/new-this-week")
@@ -251,7 +280,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return reviews.new_this_week(conn, get_settings(conn), now())
 
     @app.get("/api/forecast/day")
-    def get_forecast_day(offset: int = 0, conn=Depends(get_conn)):
+    def get_forecast_day(offset: Int = 0, conn=Depends(get_conn)):
         """The review cards due on one day of the forecast."""
         return reviews.due_on(conn, get_settings(conn), now(), offset)
 
@@ -275,7 +304,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"session_id": reviews.start_session(conn, body.model_dump(), now())}
 
     @app.get("/api/sessions")
-    def recent_sessions(limit: int = 20, conn=Depends(get_conn)):
+    def recent_sessions(limit: Int = 20, conn=Depends(get_conn)):
         return [
             dict(r)
             for r in conn.execute(
@@ -287,7 +316,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         ]
 
     @app.get("/api/sessions/{sid}/next")
-    def next_card(sid: int, after: int | None = None, conn=Depends(get_conn)):
+    def next_card(sid: Int, after: Int | None = None, conn=Depends(get_conn)):
         """The next card, the phase (reviews | new) and the progress within it; or a transition between the
         phases (card null), or done. `after`: the card just taken out of review, when that came before it, not an answer."""
         try:
@@ -296,7 +325,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(404, "no such session")
 
     @app.post("/api/sessions/{sid}/phase")
-    def start_phase(sid: int, body: dict[str, Any], conn=Depends(get_conn)):
+    def start_phase(sid: Int, body: Data, conn=Depends(get_conn)):
         """From the transition screen: go on with the new cards."""
         if body.get("phase") != "new":
             raise HTTPException(400, "phase must be new")
@@ -307,7 +336,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"phase": "new"}
 
     @app.post("/api/sessions/{sid}/answer")
-    def answer(sid: int, body: AnswerIn, conn=Depends(get_conn)):
+    def answer(sid: Int, body: AnswerIn, conn=Depends(get_conn)):
         if body.rating not in (1, 2, 3, 4):
             raise HTTPException(400, "rating must be 1-4")
         try:
@@ -335,7 +364,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(404, "no such card")
 
     @app.post("/api/sessions/{sid}/answers/{log_id}/rating")
-    def change_rating(sid: int, log_id: int, body: RatingIn, conn=Depends(get_conn)):
+    def change_rating(sid: Int, log_id: Int, body: RatingIn, conn=Depends(get_conn)):
         """Change a rating given in a session; the answer is the session's new summary."""
         if body.rating not in (1, 2, 3, 4):
             raise HTTPException(400, "rating must be 1-4")
@@ -348,7 +377,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return reviews.session_summary(conn, sid)
 
     @app.post("/api/sessions/{sid}/undo")
-    def undo(sid: int, conn=Depends(get_conn)):
+    def undo(sid: Int, conn=Depends(get_conn)):
         try:
             res = reviews.undo_last(conn, sid)
         except reviews.RatingNotAllowed as e:
@@ -359,12 +388,12 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {**res, "card": reviews.card_view(conn, card, get_settings(conn), now(), sid)}
 
     @app.post("/api/sessions/{sid}/end")
-    def end(sid: int, conn=Depends(get_conn)):
+    def end(sid: Int, conn=Depends(get_conn)):
         new_milestones = reviews.end_session(conn, sid, now())
         return {**reviews.session_summary(conn, sid), "new_milestones": new_milestones}
 
     @app.get("/api/sessions/{sid}/summary")
-    def summary(sid: int, conn=Depends(get_conn)):
+    def summary(sid: Int, conn=Depends(get_conn)):
         try:
             return reviews.session_summary(conn, sid)
         except KeyError:
@@ -372,7 +401,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ cards
     @app.get("/api/cards/{card_id}/answer")
-    def card_answer(card_id: int, conn=Depends(get_conn)):
+    def card_answer(card_id: Int, conn=Depends(get_conn)):
         """The answer side of a card, with the audio and stroke GIF to play on reveal."""
         try:
             return reviews.answer_view(conn, card_id)
@@ -380,7 +409,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(404, "no such card")
 
     @app.get("/api/cards/{card_id}/strokes")
-    def card_strokes(card_id: int, conn=Depends(get_conn)):
+    def card_strokes(card_id: Int, conn=Depends(get_conn)):
         """Stroke data for the writing quiz, without naming the character in the URL."""
         card = conn.execute("SELECT * FROM card WHERE id = ?", (card_id,)).fetchone()
         glyph = reviews.quiz_glyph(conn, card) if card else None
@@ -390,7 +419,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return FileResponse(f, media_type="application/json")
 
     @app.post("/api/cards/{card_id}/suspend")
-    def suspend(card_id: int, body: SuspendIn, conn=Depends(get_conn)):
+    def suspend(card_id: Int, body: SuspendIn, conn=Depends(get_conn)):
         reviews.set_suspended(conn, card_id, body.suspended)
         card = conn.execute("SELECT * FROM card WHERE id = ?", (card_id,)).fetchone()
         return {"card_id": card_id, "suspended": body.suspended, "title": content.card_title(conn, card) if card else None}
@@ -398,7 +427,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     ITEM_COLUMN = {"characters": "character_id", "guests": "guest_id", "places": "place_id", "objects": "object_id", "words": "word_id"}
 
     @app.post("/api/content/{entity}/{item_id}/suspend")
-    def suspend_item(entity: str, item_id: int, body: SuspendIn, conn=Depends(get_conn)):
+    def suspend_item(entity: str, item_id: Int, body: SuspendIn, conn=Depends(get_conn)):
         """Take every card of an item out of review (or back in). Nothing is deleted: the history stays."""
         col = ITEM_COLUMN.get(entity)
         if col is None:
@@ -422,14 +451,14 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"card_ids": body.card_ids, "suspended": body.suspended}
 
     @app.get("/api/cards/{card_id}/history")
-    def card_history(card_id: int, conn=Depends(get_conn)):
+    def card_history(card_id: Int, conn=Depends(get_conn)):
         card = conn.execute("SELECT * FROM card WHERE id = ?", (card_id,)).fetchone()
         if card is None:
             raise HTTPException(404, "no such card")
         return card_histories(conn, card)
 
     @app.get("/api/content/{entity}/{item_id}/history")
-    def item_history(entity: str, item_id: int, conn=Depends(get_conn)):
+    def item_history(entity: str, item_id: Int, conn=Depends(get_conn)):
         """The history of an item's card; for a character, of the card reviewed last (the other one in `others`). An item
         without a card (a locked word, an incomplete character) has its name, no `card` and no answers."""
         col = ITEM_COLUMN.get(entity)
@@ -463,16 +492,16 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     @app.get("/api/content/characters")
     def list_characters(
-        level: int | None = None,
+        level: Int | None = None,
         q: str | None = None,
-        tone: int | None = None,
-        guest_id: int | None = None,
-        place_id: int | None = None,
-        object_id: int | None = None,
+        tone: Int | None = None,
+        guest_id: Int | None = None,
+        place_id: Int | None = None,
+        object_id: Int | None = None,
         status: str | None = None,
         audio: bool | None = None,
         gif: bool | None = None,
-        min_misses: int | None = None,
+        min_misses: Int | None = None,
         conn=Depends(get_conn),
     ):
         """Characters, filtered. `status`: attention (incomplete), suspended (no card in review), mastered,
@@ -526,7 +555,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return rows
 
     @app.get("/api/content/characters/{char_id}")
-    def get_character(char_id: int, conn=Depends(get_conn)):
+    def get_character(char_id: Int, conn=Depends(get_conn)):
         ch = content.character_full(conn, char_id)
         if ch is None:
             raise HTTPException(404, "no such character")
@@ -534,18 +563,18 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return ch
 
     @app.post("/api/content/characters")
-    def create_character(body: dict[str, Any], conn=Depends(get_conn)):
+    def create_character(body: Data, conn=Depends(get_conn)):
         return get_character(content.save_character(conn, body), conn)
 
     @app.put("/api/content/characters/{char_id}")
-    def update_character(char_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+    def update_character(char_id: Int, body: Data, conn=Depends(get_conn)):
         if conn.execute("SELECT 1 FROM character WHERE id = ?", (char_id,)).fetchone() is None:
             raise HTTPException(404, "no such character")
         content.save_character(conn, body, char_id)
         return get_character(char_id, conn)
 
     @app.delete("/api/content/characters/{char_id}")
-    def delete_character(char_id: int, with_object: bool = False, conn=Depends(get_conn)):
+    def delete_character(char_id: Int, with_object: bool = False, conn=Depends(get_conn)):
         content.delete_character(conn, char_id, with_object)
         return {"deleted": char_id}
 
@@ -555,7 +584,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return content.list_words(conn)
 
     @app.get("/api/content/words/{word_id}")
-    def get_word(word_id: int, conn=Depends(get_conn)):
+    def get_word(word_id: Int, conn=Depends(get_conn)):
         w = content.word_row(conn, word_id)
         if w is None:
             raise HTTPException(404, "no such word")
@@ -563,18 +592,18 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return readings.add_word_readings(resources.cedict_db(), w)
 
     @app.post("/api/content/words")
-    def create_word(body: dict[str, Any], conn=Depends(get_conn)):
+    def create_word(body: Data, conn=Depends(get_conn)):
         return get_word(content.save_word(conn, body), conn)
 
     @app.put("/api/content/words/{word_id}")
-    def update_word(word_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+    def update_word(word_id: Int, body: Data, conn=Depends(get_conn)):
         if conn.execute("SELECT 1 FROM word WHERE id = ?", (word_id,)).fetchone() is None:
             raise HTTPException(404, "no such word")
         content.save_word(conn, body, word_id)
         return get_word(word_id, conn)
 
     @app.delete("/api/content/words/{word_id}")
-    def delete_word(word_id: int, conn=Depends(get_conn)):
+    def delete_word(word_id: Int, conn=Depends(get_conn)):
         content.delete_word(conn, word_id)
         return {"deleted": word_id}
 
@@ -654,7 +683,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"q": q, "groups": content.search(conn, q)}
 
     @app.get("/api/content/{entity}/{item_id}/characters")
-    def item_characters(entity: str, item_id: int, limit: int = 60, conn=Depends(get_conn)):
+    def item_characters(entity: str, item_id: Int, limit: Int = 60, conn=Depends(get_conn)):
         """The characters that use a guest, place or object (lesson order): the first `limit` of them (hanzi,
         keyword, pinyin and tone, which is the spot of a place) and how many in all."""
         where = {
@@ -689,11 +718,11 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"item": content.existing_item(conn, entity, key)}
 
     @app.get("/api/lookup")
-    def lookup(type: str, q: str = "", limit: int = 12, conn=Depends(get_conn)):
+    def lookup(type: str, q: str = "", limit: Int = 12, conn=Depends(get_conn)):
         return content.lookup(conn, type, q, limit)
 
     @app.put("/api/content/places/{place_id}/spots")
-    def put_spots(place_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+    def put_spots(place_id: Int, body: Data, conn=Depends(get_conn)):
         """All spots of a place in one go: {"spots": [{"tone": 1, "name": ..., "notes": ...}, ...]}; all or nothing."""
         items = body.get("spots")
         if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
@@ -704,7 +733,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(404, "no such place")
 
     @app.put("/api/content/places/{place_id}/spots/{tone}")
-    def put_spot(place_id: int, tone: int, body: dict[str, Any], conn=Depends(get_conn)):
+    def put_spot(place_id: Int, tone: Int, body: Data, conn=Depends(get_conn)):
         try:
             return content.save_spot(conn, place_id, tone, body)
         except KeyError:
@@ -716,7 +745,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return content.suggest_palace(conn, pinyin)
 
     @app.get("/api/spot")
-    def resolve_spot(place_id: int | None = None, tone: str | None = None, conn=Depends(get_conn)):
+    def resolve_spot(place_id: Int | None = None, tone: str | None = None, conn=Depends(get_conn)):
         """The spot a place + tone resolves to (for the character editor's live preview)."""
         return {"spot": content.character_spot(conn, place_id, content.normalize_tone(tone) if tone else None)}
 
@@ -792,7 +821,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
                 return _simple_list(entity, conn)
 
             @app.get(f"/api/content/{entity}/{{item_id}}", name=f"get_{entity}")
-            def get_item(item_id: int, conn=Depends(get_conn)):
+            def get_item(item_id: Int, conn=Depends(get_conn)):
                 row = _one(entity, conn, item_id)
                 if row is None:
                     raise HTTPException(404, "not found")
@@ -810,18 +839,18 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
                 return row
 
             @app.post(f"/api/content/{entity}", name=f"create_{entity}")
-            def create_item(body: dict[str, Any], conn=Depends(get_conn)):
+            def create_item(body: Data, conn=Depends(get_conn)):
                 return _one(entity, conn, content.save_simple(conn, entity, body))
 
             @app.put(f"/api/content/{entity}/{{item_id}}", name=f"update_{entity}")
-            def update_item(item_id: int, body: dict[str, Any], conn=Depends(get_conn)):
+            def update_item(item_id: Int, body: Data, conn=Depends(get_conn)):
                 if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (item_id,)).fetchone() is None:
                     raise HTTPException(404, "not found")
                 content.save_simple(conn, entity, body, item_id)
                 return _one(entity, conn, item_id)
 
             @app.delete(f"/api/content/{entity}/{{item_id}}", name=f"delete_{entity}")
-            def delete_item(item_id: int, conn=Depends(get_conn)):
+            def delete_item(item_id: Int, conn=Depends(get_conn)):
                 content.delete_item(conn, entity, item_id)
                 return {"deleted": item_id}
 
@@ -833,7 +862,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return content.glyph_matches(conn, glyph)
 
     @app.post("/api/content/objects/{object_id}/unlink")
-    def unlink_object(object_id: int, conn=Depends(get_conn)):
+    def unlink_object(object_id: Int, conn=Depends(get_conn)):
         """Unlink an object from its character by hand. Answers the link as it was: what Undo sends to /relink."""
         row = conn.execute("SELECT character_id FROM object WHERE id = ?", (object_id,)).fetchone()
         if row is None:
@@ -846,7 +875,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return was
 
     @app.post("/api/content/objects/{object_id}/relink")
-    def relink_object(object_id: int, body: LinkIn, conn=Depends(get_conn)):
+    def relink_object(object_id: Int, body: LinkIn, conn=Depends(get_conn)):
         content.relink_object(conn, object_id, body.character_id, body.stroke_gif_path)
         return _one("objects", conn, object_id)
 
@@ -856,7 +885,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return reviews.levels_overview(conn, now())
 
     @app.put("/api/levels/{number}")
-    def put_level(number: int, body: dict[str, Any], conn=Depends(get_conn)):
+    def put_level(number: Int, body: Data, conn=Depends(get_conn)):
         with db.Tx(conn):
             return reviews.save_level(conn, number, body)
 
@@ -878,8 +907,8 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
     async def upload_media(
         file: UploadFile = File(...),
         kind: str = Form(...),  # audio | sketch | stroke
-        character_id: int | None = Form(None),
-        object_id: int | None = Form(None),
+        character_id: Int | None = Form(None),
+        object_id: Int | None = Form(None),
         label: str | None = Form(None),
         conn=Depends(get_conn),
     ):
@@ -909,7 +938,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return content.object_row(conn, object_id) if object_id is not None else content.character_full(conn, iid)
 
     @app.delete("/api/content/audio/{audio_id}")
-    def delete_audio(audio_id: int, conn=Depends(get_conn)):
+    def delete_audio(audio_id: Int, conn=Depends(get_conn)):
         conn.execute("DELETE FROM audio WHERE id = ?", (audio_id,))
         return {"deleted": audio_id}
 
@@ -995,7 +1024,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {**_settings_payload(conn, s), "schedulers": available(), "param_docs": PARAM_DOCS, "default_params": DEFAULT_PARAMS, "version": __version__}
 
     @app.put("/api/settings")
-    def settings_put(body: dict[str, Any], conn=Depends(get_conn)):
+    def settings_put(body: Data, conn=Depends(get_conn)):
         with db.Tx(conn):
             s = update_settings(conn, body)
             if "mastered_interval_days" in body:
@@ -1014,7 +1043,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"id": made["id"], "guest_categories": guest_categories.listed(conn)}
 
     @app.put("/api/guest-categories/{item_id}")
-    def category_rename(item_id: int, body: CategoryIn, conn=Depends(get_conn)):
+    def category_rename(item_id: Int, body: CategoryIn, conn=Depends(get_conn)):
         try:
             guest_categories.rename(conn, item_id, body.name)
         except KeyError:
@@ -1022,7 +1051,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {"id": item_id, "guest_categories": guest_categories.listed(conn)}
 
     @app.delete("/api/guest-categories/{item_id}")
-    def category_delete(item_id: int, conn=Depends(get_conn)):
+    def category_delete(item_id: Int, conn=Depends(get_conn)):
         try:
             gone = guest_categories.delete(conn, item_id)
         except KeyError:
@@ -1045,7 +1074,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return {**reviews.progress_counts(conn), "phrase": reviews.RESET_PHRASE}
 
     @app.post("/api/progress/reset")
-    def reset_progress(body: dict[str, Any], conn=Depends(get_conn)):
+    def reset_progress(body: Data, conn=Depends(get_conn)):
         """Forget all progress, keep the content. Guarded: the exact phrase must be typed, and a backup is made first."""
         if str(body.get("phrase", "")).strip().lower() != reviews.RESET_PHRASE:
             raise HTTPException(400, f'type "{reviews.RESET_PHRASE}" to confirm')

@@ -39,6 +39,7 @@ import Checkbox from '../components/Checkbox'
 import { invalidFields } from '../components/invalidFields'
 import { ReadingList, ReadingRow } from '../components/ReadingRows'
 import { Tipped, whenCut } from '../components/TipButton'
+import { isWebAddress, NO_WEB_ADDRESS } from '../webAddress'
 
 interface Form {
   hanzi: string
@@ -639,6 +640,9 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   )
   const fieldName = (f: string) =>
     ({ guest: L.lc('guest'), place: L.lc('place'), spot: `named ${L.lc('spot')}`, objects: `at least one ${L.lc('object')}` } as Record<string, string>)[f] ?? f
+  const source = form.source_url.trim()
+  // the one it came with stays as it is
+  const sourceWrong = !!source && !isWebAddress(source) && source !== start.current.form.source_url.trim()
   const wrong = (f: CharacterField) => (tried || serverMissing.includes(f) ? problemsNow[f] : undefined)
   const invalid = (f: CharacterField) => !!wrong(f)
   /** class of a field: marked when missing (after Save) or filled in automatically */
@@ -681,7 +685,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
       setWaiting(then)
       return
     } // the values of the hanzi or pinyin just typed are on their way
-    if (Object.keys(problemsNow).length) {
+    if (Object.keys(problemsNow).length || sourceWrong) {
       setTried(true)
       setFailed((n) => n + 1)
       return
@@ -1243,7 +1247,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
           <Field label="Notes" optional>
             <textarea rows={2} value={form.notes} onChange={set('notes')} />
           </Field>
-          <Field label="Source link" optional>
+          <Field label="Source link" optional className={tried && sourceWrong ? 'invalid' : ''} error={tried && sourceWrong ? NO_WEB_ADDRESS : undefined}>
             <input value={form.source_url} onChange={set('source_url')} placeholder="https://…" />
           </Field>
         </section>

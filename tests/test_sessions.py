@@ -284,7 +284,7 @@ def test_a_drawn_answer_keeps_its_mode_and_older_ones_have_none(loaded):
     sid = post(loaded, "/api/sessions", {"mode": "new", "kinds": ["scene_write"]})["session_id"]
     card = loaded.get(f"/api/sessions/{sid}/next").json()["card"]
     url = f"/api/sessions/{sid}/answer"
-    assert loaded.post(url, json={"card_id": card["card_id"], "rating": 3, "drawing": "by_state"}).status_code == 422
+    assert loaded.post(url, json={"card_id": card["card_id"], "rating": 3, "drawing": "by_state"}).status_code == 400
     assert loaded.post(url, json={"card_id": card["card_id"], "rating": 3, "drawing": "guided"}).status_code == 200
     kept = lambda: [h["drawing"] for h in loaded.get(f"/api/cards/{card['card_id']}/history").json()["history"]]  # noqa: E731
     assert kept() == ["guided"]

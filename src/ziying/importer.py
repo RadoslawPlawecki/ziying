@@ -22,11 +22,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import sqlite3
 from datetime import UTC
 from typing import Any
 
-from . import db, guest_categories
+from . import checks, db, guest_categories
 from .content import (
     MEDIA_FIELDS,
     blank,
@@ -97,12 +98,34 @@ def _norm(col: str, v: Any) -> Any:
         return normalize_tone(v)
     if col == "pinyin":
         return normalize_pinyin(v)
-    if col in INT_COLS and v is not None:
-        try:
-            return int(v)
-        except (TypeError, ValueError):
-            raise ValueError(f"{col} must be a whole number, got {v!r}") from None
+    if col in INT_COLS:
+        return checks.whole(v, col)
     return v
+
+
+LISTS = {"places": ("spots",), "characters": ("objects", "audio")}  # the fields of an item that are no text or number
+FLAGS = {"objects": ("unlinked",)}
+
+
+def _items(data: dict[str, Any], entity: str, rep: Report) -> list[dict[str, Any]]:
+    """The items of a file that can be read; each of the others is a problem."""
+    given = data.get(entity)
+    if given is not None and not isinstance(given, list):
+        rep.errors.append(f"{entity} must be a list")
+        return []
+    good = []
+    for i, item in enumerate(given or []):
+        try:
+            good.append(checks.row(item, LISTS.get(entity, ()), FLAGS.get(entity, ())))
+            for field in LISTS.get(entity, ()):
+                value = item.get(field)
+                if value is not None and not isinstance(value, list if field == "spots" else (list, str)):
+                    raise ValueError(f"{field} must be a list")
+                for x in value if isinstance(value, list) else ():
+                    checks.row(x) if field == "spots" or isinstance(x, dict) and field == "audio" else checks.text(x, field)
+        except ValueError as e:
+            rep.errors.append(f"{entity}[{i}]: {e}")
+    return good
 
 
 def _upsert(conn, rep: Report, entity: str, table: str, key_col: str, key: str, values: dict[str, Any]) -> int:
@@ -144,11 +167,18 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
     if not any(k in data for k in ("levels", "guests", "places", "spots", "objects", "characters", "words")):
         rep.errors.append("There is nothing in this file that Ziying knows: guests, places, spots, objects, characters or words")
         return
-    for i, item in enumerate(data.get("levels") or []):
+    kinds = ("levels", "guests", "places", "spots", "objects", "characters", "words")
+    before = len(rep.errors)
+    data = {**data, **{k: _items(data, k, rep) for k in kinds}}
+    if len(rep.errors) > before:
+        return  # what the rest refers to may be among them
+    for i, item in enumerate(data["levels"]):
         try:
-            number = int(item.get("number"))
-        except (TypeError, ValueError):
-            rep.errors.append(f"levels[{i}]: number must be a whole number")
+            number = checks.whole(item.get("number"), "number")
+            if number is None:
+                raise ValueError("number is missing")
+        except ValueError as e:
+            rep.errors.append(f"levels[{i}]: {e}")
             continue
         conn.execute("INSERT OR IGNORE INTO level(number) VALUES (?)", (number,))
         row = conn.execute("SELECT * FROM level WHERE number = ?", (number,)).fetchone()
@@ -160,7 +190,7 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
             rep.bump("levels", "unchanged")
 
     # a full export of 0.9 or before: the name its fourth category had
-    custom = next((json.loads(r["value_json"]) for r in data.get("table_setting") or [] if r.get("key") == guest_categories.OLD_SETTING), None)
+    custom = _old_label(checks.rows(data.get("table_setting"), "table_setting"))
     for entity, (table, key_col, cols, check) in ENTITY_SPECS.items():
         for i, item in enumerate(data.get(entity) or []):
             key = _norm(key_col, item.get(key_col))
@@ -202,12 +232,14 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
             continue
         if "lesson_order" not in item and "order" in item:
             item = {**item, "lesson_order": item["order"]}
+        exists = conn.execute("SELECT id, pinyin, tone, source_url FROM character WHERE hanzi = ?", (hanzi,)).fetchone()
         try:
             values = {c: _norm(c, item.get(c)) for c in CHAR_COLS}
+            if not (exists and values["source_url"] == exists["source_url"]):  # one of an earlier version stays while unchanged
+                values["source_url"] = checks.link(values["source_url"], "source_url")
         except ValueError as e:
             rep.errors.append(f"character {hanzi}: {e}")
             continue
-        exists = conn.execute("SELECT id, pinyin, tone FROM character WHERE hanzi = ?", (hanzi,)).fetchone()
         if not exists and values.get("level") is None:
             rep.errors.append(f"character {hanzi}: level is missing")
             continue
@@ -226,7 +258,7 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
         if isinstance(objs, str):
             objs = objs.split()
         if objs:
-            ids = [_ref(conn, rep, "object", "glyph", g.strip(), "object", owner) for g in objs if not blank(g)]
+            ids = [_ref(conn, rep, "object", "glyph", str(g).strip(), "object", owner) for g in objs if not blank(g)]
             if all(ids):
                 conn.execute("DELETE FROM character_object WHERE character_id = ?", (cid,))
                 for pos, oid in enumerate(dict.fromkeys(ids)):
@@ -422,14 +454,38 @@ CSV_HEADERS = {
 }
 
 
+# A spreadsheet takes a cell that starts like this for a formula. In words.csv an apostrophe goes before it, which makes it text, and
+# the import takes that one away again; a text that starts with apostrophes of its own before such a sign gets one more, so it comes
+# back as it was.
+FORMULA = re.compile(r"'*[=+\-@\t\r]")
+QUOTED = re.compile(r"'+[=+\-@\t\r]")
+
+
+def csv_cell(v: Any) -> str:
+    v = "" if v is None else str(v)
+    return f"'{v}" if FORMULA.match(v) else v
+
+
+def csv_line(cells: list[str]) -> str:
+    """One row. The csv module only quotes a carriage return in a cell when its own line ends have one."""
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\r\n").writerow(cells)
+    return buf.getvalue()[:-2] + "\n"
+
+
 def csv_to_dict(entity: str, text: str) -> dict[str, Any]:
     if entity not in CSV_HEADERS:
         raise ValueError(f"CSV entity must be one of {', '.join(CSV_HEADERS)}")
-    reader = csv.DictReader(io.StringIO(text.lstrip("﻿")))
     first = CSV_HEADERS[entity][0]
-    if first not in (reader.fieldnames or []):
-        raise ValueError(f"CSV for {entity} needs a '{first}' column")
-    rows = [{k.strip(): v for k, v in row.items() if k} for row in reader]
+    try:
+        reader = csv.DictReader(io.StringIO(text.lstrip("﻿"), newline=""))
+        if first not in (reader.fieldnames or []):
+            raise ValueError(f"CSV for {entity} needs a '{first}' column")
+        rows = [{k.strip(): v for k, v in row.items() if k} for row in reader]
+    except csv.Error as e:
+        raise ValueError(f"This CSV cannot be read: {e}") from None
+    if entity == "words":
+        rows = [{k: v[1:] if v and QUOTED.match(v) else v for k, v in row.items()} for row in rows]
     return {"format": CONTENT_FORMAT, entity: rows}
 
 
@@ -558,11 +614,39 @@ def export_full(conn: sqlite3.Connection) -> dict[str, Any]:
 def words_csv(conn: sqlite3.Connection) -> str:
     """All words as words.csv (the import columns), so a CSV export imports back unchanged."""
     buf = io.StringIO()
-    w = csv.writer(buf, lineterminator="\n")
-    w.writerow(CSV_HEADERS["words"])
+    buf.write(csv_line(CSV_HEADERS["words"]))
     for r in conn.execute("SELECT * FROM word ORDER BY level, COALESCE(lesson_order, 1000000), id"):
-        w.writerow([r["text"], r["pinyin"], r["meaning"], r["level"], "" if r["lesson_order"] is None else r["lesson_order"], r["notes"] or ""])
+        buf.write(csv_line([csv_cell(r[k]) for k in ("text", "pinyin", "meaning", "level", "lesson_order", "notes")]))
     return buf.getvalue()
+
+
+def _old_label(settings: list[dict[str, Any]]) -> str | None:
+    """The name an export of 0.9 or before has for its fourth category."""
+    stored = next((r.get("value_json") for r in settings if r.get("key") == guest_categories.OLD_SETTING), None)
+    return checks.text(_parsed(stored, "value_json"), "value_json") if stored is not None else None
+
+
+def _parsed(stored: Any, field: str) -> Any:
+    try:
+        return json.loads(stored)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError(f"{field} in this file is no JSON") from None
+
+
+def _checked_tables(conn: sqlite3.Connection, data: dict[str, Any]) -> None:
+    """Every row of a full export, before any is written: only columns the table has, values of a kind it can hold, and paths inside
+    the media folder."""
+    for t in FULL_TABLES:
+        columns = {r["name"] for r in conn.execute(f"PRAGMA table_info({t})")}
+        for row in data.get(f"table_{t}") or []:
+            if unknown := set(row) - columns:
+                raise ValueError(f"table_{t} has a column this version does not know: {', '.join(sorted(unknown))}")
+            checks.row(row)
+            for field, v in row.items():
+                if field in MEDIA_FIELDS or (t, field) == ("audio", "path"):
+                    media_path(v, field)
+                elif field.endswith("_json") and v is not None:
+                    _parsed(v, field)
 
 
 def _own_categories(data: dict[str, Any]) -> dict[str, Any]:
@@ -570,13 +654,13 @@ def _own_categories(data: dict[str, Any]) -> dict[str, Any]:
     guests, settings = data["table_guest"], data.get("table_setting") or []
     if not any("category" in g for g in guests):
         return data
-    label = next((json.loads(r["value_json"]) for r in settings if r["key"] == guest_categories.OLD_SETTING), None)
+    label = _old_label(settings)
     rows, ids = guest_categories.rows_from_fixed(guest_categories.from_fixed((g.get("category") for g in guests), label))
     return {
         **data,
         "table_guest_category": [dict(zip(("id", "name", "position"), r)) for r in rows],
         "table_guest": [{**{k: v for k, v in g.items() if k != "category"}, "category_id": ids.get(g.get("category"))} for g in guests],
-        "table_setting": [r for r in settings if r["key"] != guest_categories.OLD_SETTING],
+        "table_setting": [r for r in settings if r.get("key") != guest_categories.OLD_SETTING],
     }
 
 
@@ -586,14 +670,14 @@ def restore_full(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, in
         raise ValueError(
             f"Not a full export of this version (format {FULL_FORMAT} with table_guest). For data from an earlier version use `ziying migrate --from <folder>`."
         )
+    data = {**data, **{f"table_{t}": checks.rows(data.get(f"table_{t}"), f"table_{t}") for t in FULL_TABLES}}
+    for g in data["table_guest"]:
+        checks.row(g)
     data = _own_categories(data)
     nonempty = [t for t in FULL_TABLES if conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()]
     if nonempty:
         raise ValueError("Full restore needs an empty database; these tables have data: " + ", ".join(nonempty))
-    for t in FULL_TABLES:
-        for row in data.get(f"table_{t}") or []:
-            for field in {"path"} if t == "audio" else set(row).intersection(MEDIA_FIELDS):
-                media_path(row.get(field), field)
+    _checked_tables(conn, data)
     counts = {}
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -609,8 +693,10 @@ def restore_full(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, in
         db.migrate_to_v14(conn)  # and its free_drawing setting to drawing_mode
         db.migrate_labels(conn)
         conn.execute("COMMIT")
-    except Exception:
+    except BaseException as e:
         conn.execute("ROLLBACK")
+        if isinstance(e, sqlite3.IntegrityError):  # an id twice, or one that nothing has
+            raise ValueError(f"The tables of this file do not fit together: {e}") from None
         raise
     return counts
 
@@ -623,8 +709,11 @@ def parse_upload(filename: str, raw: bytes, entity: str | None = None) -> dict[s
     if filename.lower().endswith(".json"):
         try:
             data = json.loads(text)
-        except json.JSONDecodeError as e:
+        except RecursionError:
+            raise ValueError("Invalid JSON: too many lists inside each other") from None
+        except ValueError as e:  # also a number with thousands of digits
             raise ValueError(f"Invalid JSON: {e}") from None
+        checks.plain(data, "This file")
         if not isinstance(data, dict) or data.get("format") not in (CONTENT_FORMAT, FULL_FORMAT):
             raise ValueError(f'Not a Ziying file: JSON imports need "format": "{CONTENT_FORMAT}" (or a {FULL_FORMAT} export)')
         return data

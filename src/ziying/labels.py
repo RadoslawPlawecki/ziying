@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .checks import text
+
 TERMS = ("guest", "place", "spot", "object", "scene", "word")
 KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
 KEYS = (
@@ -54,7 +56,7 @@ def clean_custom(value: Any) -> dict[str, str]:
     unknown = set(value) - set(KEYS)
     if unknown:
         raise ValueError(f"Unknown label keys: {', '.join(sorted(unknown))}")
-    return {k: str(v).strip() for k, v in value.items() if v is not None and str(v).strip()}
+    return {k: str(v).strip() for k, v in value.items() if text(v, k) is not None and str(v).strip()}
 
 
 def effective(settings: dict[str, Any]) -> dict[str, str]:

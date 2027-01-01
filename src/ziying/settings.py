@@ -8,6 +8,7 @@ import sqlite3
 from datetime import UTC
 from typing import Any
 
+from . import checks
 from .scheduler import DEFAULT_PARAMS, make_scheduler
 
 DEFAULTS: dict[str, Any] = {
@@ -155,11 +156,12 @@ def update_settings(conn: sqlite3.Connection, patch: dict[str, Any]) -> dict[str
     if unknown:
         raise ValueError(f"Unknown settings: {', '.join(sorted(unknown))}")
     if "scheduler" in patch:
-        sch = patch["scheduler"]
-        _validate_scheduler(make_scheduler(sch.get("name", "sm2-steps"), sch.get("params")))
+        _validate_scheduler(patch["scheduler"])
     for key in INT_SETTINGS:
-        if key in patch and (isinstance(patch[key], bool) or not isinstance(patch[key], (int, float)) or patch[key] < 0):
-            raise ValueError(f"{key} must be a number of at least 0")
+        if key in patch:
+            if isinstance(patch[key], str) or (n := checks.whole(patch[key], key)) is None or n < 0:
+                raise ValueError(f"{key} must be a number of at least 0")
+            patch[key] = n
     if "day_start_hour" in patch and not 0 <= patch["day_start_hour"] <= 23:
         raise ValueError("day_start_hour must be between 0 and 23")
     if "rating_sound_volume" in patch and not 0 <= patch["rating_sound_volume"] <= 100:
@@ -195,12 +197,27 @@ def update_settings(conn: sqlite3.Connection, patch: dict[str, Any]) -> dict[str
     return get_settings(conn)
 
 
-def _validate_scheduler(sched) -> None:
-    """Run the scheduler on sample cards so bad parameters fail here, not mid-review."""
+MOST = 1_000_000  # of a parameter: in days almost 3,000 years, so every date stays one that can be written
+
+
+def _validate_scheduler(chosen: Any) -> None:
+    """Numbers where numbers belong, and then the scheduler runs on sample cards: bad parameters fail here, not mid-review."""
     from datetime import datetime
 
     from .scheduler import CardState, ReviewContext
 
+    name = chosen.get("name", "sm2-steps") if isinstance(chosen, dict) else None
+    params = (chosen.get("params") or {}) if isinstance(chosen, dict) else None
+    if not isinstance(name, str) or not isinstance(params, dict):
+        raise ValueError("scheduler must be an object with a name and its params")
+    for key, usual in DEFAULT_PARAMS.get(name, {}).items():
+        value = params.get(key, usual)
+        if value is None and usual is None:
+            continue
+        for x in value if isinstance(usual, list) and isinstance(value, list) else [value]:
+            if isinstance(value, list) != isinstance(usual, list) or isinstance(x, bool) or not isinstance(x, (int, float)) or abs(x) > MOST:
+                raise ValueError(f"Invalid scheduler parameters: {key} must be {'a list of numbers' if isinstance(usual, list) else 'a number'} up to {MOST:,}")
+    sched = make_scheduler(name, params)
     ctx = ReviewContext(now=datetime.now(UTC))
     try:
         for card in (

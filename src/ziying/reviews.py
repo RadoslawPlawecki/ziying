@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import cedict, hsk, readings, resources
+from . import cedict, checks, hsk, readings, resources
 from . import labels as labels_mod
 from .content import (
     CARD_KEY_SQL,
@@ -1441,6 +1441,7 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
 
 
 def save_level(conn: sqlite3.Connection, number: int, data: dict[str, Any]) -> dict[str, Any]:
+    checks.row(data)
     conn.execute("INSERT OR IGNORE INTO level(number) VALUES (?)", (number,))
     vals = {k: (str(data[k]).strip() or None) if data[k] is not None else None for k in ("title", "notes") if k in data}
     if vals:

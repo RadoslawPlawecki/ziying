@@ -17,18 +17,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import db, hsk, paths
+from . import checks, db, hsk, paths
+from .checks import FieldError, whole
 from .db import TONES, sync_levels
 from .pinyin import check_pinyin_tone, fold, has_tone_marks, split_tone, to_marked, word_to_marked
 from .settings import get_settings
-
-
-class FieldError(ValueError):
-    """A value the user typed that cannot be saved, with the field it is in (shown under that field)."""
-
-    def __init__(self, message: str, field: str):
-        self.field = field
-        super().__init__(message)
 
 
 class Incomplete(ValueError):
@@ -736,8 +729,8 @@ def _existing_id(conn, table: str, key_col: str, value: Any, what: str, by_id: b
     """Resolve a link given as an id or as a key. Unknown values are an error: never create silently."""
     if blank(value):
         return None
-    if by_id and (isinstance(value, int) or (isinstance(value, str) and value.isdigit())):
-        row = conn.execute(f"SELECT id FROM {table} WHERE id = ?", (int(value),)).fetchone()
+    if by_id and (isinstance(value, (int, float)) or value.isdecimal()):
+        row = conn.execute(f"SELECT id FROM {table} WHERE id = ?", (whole(value, what),)).fetchone()
     else:
         row = conn.execute(f"SELECT id FROM {table} WHERE {key_col} = ?", (str(value).strip(),)).fetchone()
     if row is None:
@@ -853,14 +846,18 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
     Object: an object with the same glyph is linked (link_same_glyph). `as_object` = true makes the character an object
     too, named `object_name` (see save_linked_object); false unlinks its object, which stays as an object of its own.
     """
+    checks.row(data, lists=("object_ids", "objects"), flags=("audio_remove", "as_object"))
+    for k in ("object_ids", "objects"):
+        if not isinstance(data.get(k) or [], (list, str) if k == "objects" else list):
+            raise FieldError(f"{k} must be a list", k)
     with db.Tx(conn):
-        before = conn.execute("SELECT pinyin, tone, level FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
+        before = conn.execute("SELECT pinyin, tone, level, source_url FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
         if char_id is None:
             if blank(data.get("hanzi")):
                 raise Incomplete("character", [("hanzi", "hanzi is missing")])
             if blank(data.get("level")):
                 raise Incomplete("character", [("level", "level is missing")])
-            char_id = conn.execute("INSERT INTO character(hanzi, level) VALUES (?, ?)", (str(data["hanzi"]).strip(), int(data["level"]))).lastrowid
+            char_id = conn.execute("INSERT INTO character(hanzi, level) VALUES (?, ?)", (str(data["hanzi"]).strip(), whole(data["level"], "level"))).lastrowid
         elif "hanzi" in data and not blank(data["hanzi"]):
             hanzi = str(data["hanzi"]).strip()
             conn.execute("UPDATE character SET hanzi = ? WHERE id = ?", (hanzi, char_id))
@@ -875,7 +872,7 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
             sets["pinyin"] = normalize_pinyin(sets["pinyin"])
         for k in ("level", "lesson_order"):
             if k in sets:
-                sets[k] = None if blank(sets[k]) else int(sets[k])
+                sets[k] = whole(sets[k], k)
         if "level" in sets and sets["level"] is None:
             raise Incomplete("character", [("level", "level is missing")])
         if before is not None and sets.get("level", before["level"]) != before["level"]:
@@ -883,6 +880,8 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
         for k, v in list(sets.items()):
             if k in MEDIA_FIELDS:
                 sets[k] = media_path(v, k)
+            elif k == "source_url" and not (before and v == before["source_url"]):  # one of an earlier version stays while unchanged
+                sets[k] = checks.link(v, k)
             elif isinstance(v, str):
                 sets[k] = v.strip() or None
         if sets:
@@ -895,13 +894,13 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
                     (_existing_id(conn, table, key_col, value, table, by_id=id_key in data), char_id),
                 )
         if "object_ids" in data:
-            ids = [_existing_id(conn, "object", "id", int(i), "object") for i in data["object_ids"] or []]
+            ids = [_existing_id(conn, "object", "id", whole(i, "object_ids"), "object") for i in data["object_ids"] or []]
             set_character_objects(conn, char_id, [i for i in ids if i])
         elif "objects" in data:
             objs = data["objects"]
             if isinstance(objs, str):
                 objs = objs.split()
-            ids = [_existing_id(conn, "object", "glyph", g, "object", by_id=False) for g in objs or []]
+            ids = [_existing_id(conn, "object", "glyph", checks.text(g, "objects"), "object", by_id=False) for g in objs or []]
             set_character_objects(conn, char_id, [i for i in ids if i])
         row = conn.execute("SELECT * FROM character WHERE id = ?", (char_id,)).fetchone()
         problems = character_problems(conn, dict(row))
@@ -992,22 +991,23 @@ def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = N
     (an empty name takes the keyword) and, on an existing one, null unlinks it; without it, the character with its glyph
     is linked (link_same_glyph)."""
     table, key, cols, check = SIMPLE[entity]
+    checks.row(data, lists=("spots",))
     vals = {k: data[k] for k in cols if k in data}
     for k, v in list(vals.items()):
         if k in MEDIA_FIELDS:
             vals[k] = media_path(v, k)
         elif isinstance(v, str):
             vals[k] = v.strip() or None
-    if "level" in vals and vals["level"] is not None:
-        vals["level"] = int(vals["level"])
+    for k in ("level", "category_id"):
+        if k in vals:
+            vals[k] = whole(vals[k], k)
     if vals.get("category_id") is not None:
-        vals["category_id"] = int(vals["category_id"])
         if conn.execute("SELECT 1 FROM guest_category WHERE id = ?", (vals["category_id"],)).fetchone() is None:
             raise FieldError("This category is gone. Choose another one", "category_id")
-    link = data.get("character_id") if entity == "objects" else None
+    link = whole(data.get("character_id"), "character_id") if entity == "objects" else None
     with db.Tx(conn):
         if link is not None and blank(vals.get("meaning")) and (item_id is None or "meaning" in vals):
-            ch = conn.execute("SELECT keyword FROM character WHERE id = ?", (int(link),)).fetchone()
+            ch = conn.execute("SELECT keyword FROM character WHERE id = ?", (link,)).fetchone()
             vals["meaning"] = ch["keyword"] if ch else None
         if entity == "objects" and item_id is not None and link is None:
             now_linked = conn.execute("SELECT glyph, character_id, stroke_gif_path FROM object WHERE id = ?", (item_id,)).fetchone()
@@ -1034,10 +1034,10 @@ def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = N
         if problems:
             raise Incomplete(f"{entity[:-1]} {row[key] or ''}".strip(), problems)
         if entity == "places" and "spots" in data:
-            for s in data["spots"] or []:
-                save_spot(conn, item_id, int(s.get("tone")), s)
+            for s in checks.rows(data["spots"], "spots"):
+                save_spot(conn, item_id, whole(s.get("tone"), "tone"), s)
         if link is not None:
-            link_object(conn, item_id, int(link))
+            link_object(conn, item_id, link)
         elif entity == "objects" and "character_id" not in data:
             link_same_glyph(conn, row["glyph"])
         sync_cards(conn)
@@ -1058,7 +1058,8 @@ def delete_item(conn, entity: str, item_id: int) -> None:
     conn.execute(f"DELETE FROM {table} WHERE id = ?", (item_id,))
 
 
-def save_spot(conn, place_id: int, tone: int, data: dict[str, Any]) -> dict[str, Any]:
+def save_spot(conn, place_id: int, tone: int | None, data: dict[str, Any]) -> dict[str, Any]:
+    checks.row(data)
     if tone not in TONES:
         raise ValueError("tone must be 1-5 (5 = neutral)")
     with db.Tx(conn):
@@ -1084,6 +1085,7 @@ def save_spots(conn, place_id: int, items: list[dict[str, Any]]) -> list[dict[st
     invalid (a spot where characters are set left without a name), none."""
     seen = set()
     for it in items:
+        checks.row(it)
         tone = it.get("tone")
         if tone not in TONES or tone in seen:
             raise ValueError("each spot needs a different tone 1-5 (5 = neutral)")
@@ -1165,12 +1167,15 @@ def word_problems(r: dict[str, Any]) -> list[tuple[str, str]]:
 
 def clean_word(data: dict[str, Any]) -> dict[str, Any]:
     """Typed values -> stored form; pinyin with tone numbers becomes tone marks."""
+    checks.row(data)
     vals: dict[str, Any] = {}
     for k in WORD_FIELDS:
         if k not in data:
             continue
         v = data[k]
-        vals[k] = (v.strip() or None) if isinstance(v, str) else v
+        if k not in ("level", "lesson_order"):
+            v = None if v is None else str(v).strip() or None
+        vals[k] = v
     if vals.get("text"):
         vals["text"] = re.sub(r"\s+", "", vals["text"])
     if vals.get("pinyin"):
@@ -1179,11 +1184,8 @@ def clean_word(data: dict[str, Any]) -> dict[str, Any]:
         except ValueError:
             pass  # reported by word_problems
     for k in ("level", "lesson_order"):
-        if k in vals and vals[k] is not None:
-            try:
-                vals[k] = int(vals[k])
-            except (TypeError, ValueError):
-                raise ValueError(f"{k} must be a whole number, got {data[k]!r}") from None
+        if k in vals:
+            vals[k] = whole(vals[k], k)
     return vals
 
 

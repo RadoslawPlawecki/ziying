@@ -1,5 +1,6 @@
 import { mediaUrl, type Character, type Guest, type Spot } from '../api'
 import { useLabels } from '../settings'
+import { isWebAddress } from '../webAddress'
 import SceneText from './SceneText'
 
 export const toneName = (t: number) => (t === 5 ? 'neutral tone' : `tone ${t}`)
@@ -204,11 +205,14 @@ export function CharacterBody({ ch }: { ch: Character }) {
         <div className="details-block">
           <div className="field-label">Notes</div>
           {ch.notes && <div className="notes-text">{ch.notes}</div>}
-          {ch.source_url && (
-            <a href={ch.source_url} target="_blank" rel="noreferrer">
-              Source
-            </a>
-          )}
+          {ch.source_url &&
+            (isWebAddress(ch.source_url) ? (
+              <a href={ch.source_url} target="_blank" rel="noreferrer">
+                Source
+              </a>
+            ) : (
+              <div className="notes-text">Source: {ch.source_url}</div>
+            ))}
         </div>
       )}
     </div>

@@ -63,7 +63,7 @@ def test_the_day_is_the_study_day(loaded):
     assert day(loaded, "2026-12-16") == {"date": "2026-12-16", "reviews": 0, "recall": None, "cards": []}
     for d in ("2026-12-14", DAY, "2026-12-16"):
         assert day(loaded, d)["reviews"] == square(loaded, d)
-    assert loaded.get("/api/activity/day", params={"date": "yesterday"}).status_code == 422
+    assert loaded.get("/api/activity/day", params={"date": "yesterday"}).status_code == 400
 
 
 def test_a_changed_rating_counts_once_and_a_deleted_item_not_at_all(loaded):
