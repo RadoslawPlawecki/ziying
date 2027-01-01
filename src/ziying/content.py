@@ -14,7 +14,6 @@ import shutil
 import sqlite3
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from . import checks, db, hsk, paths
@@ -1099,10 +1098,6 @@ def save_spots(conn, place_id: int, items: list[dict[str, Any]]) -> list[dict[st
             except ValueError as e:
                 raise ValueError(f"Tone {it['tone']}: {e}") from None
     return spots(conn, place_id, with_characters=True)
-
-
-def media_folder(kind: str) -> Path:
-    return db.media_dir() / {"audio": "audio", "sketch": "sketches", "stroke": "strokes"}[kind]
 
 
 def suggest_palace(conn: sqlite3.Connection, pinyin: str) -> dict[str, Any]:

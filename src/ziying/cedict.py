@@ -190,14 +190,6 @@ def common_readings(db_file: Path, hanzi: list[str]) -> dict[str, list[dict[str,
     return out
 
 
-def all_readings(db_file: Path) -> list[str]:
-    conn = sqlite3.connect(f"file:{Path(db_file).as_posix()}?mode=ro", uri=True)
-    try:
-        return [r[0] for r in conn.execute("SELECT DISTINCT numbered FROM reading")]
-    finally:
-        conn.close()
-
-
 def word_entries(lines: Iterable[str]) -> list[tuple[str, str, str, str, str, int]]:
     """(text, numbered pinyin, tone-mark pinyin, glosses joined by '/', short gloss, position) for every
     entry of two or more characters, under its simplified and (where different) traditional form."""

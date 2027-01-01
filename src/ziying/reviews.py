@@ -1641,13 +1641,6 @@ def end_session(conn: sqlite3.Connection, session_id: int, now: datetime) -> lis
         return check_milestones(conn, settings, now)
 
 
-def session_filter(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]:
-    s = conn.execute("SELECT filter_json FROM session WHERE id = ?", (session_id,)).fetchone()
-    if s is None:
-        raise KeyError(session_id)
-    return json.loads(s["filter_json"] or "{}")
-
-
 RESET_PHRASE = "reset progress"  # typed by hand to confirm a reset in the app
 
 
