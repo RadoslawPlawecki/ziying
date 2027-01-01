@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { api, type LinkedObject } from '../api'
 import { dismissToast, toastOf, showToast, showUndoToast } from './Toast'
+import { useStillOpen } from '../entry'
 import { failed, suspendedCard, suspendedItem } from '../toastText'
 import { useLabels } from '../settings'
 import Icon from './Icon'
@@ -193,6 +194,7 @@ export function DeleteDialog({
   const [typed, setTyped] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const stillOpen = useStillOpen()
   const ok = typed.trim() === keyText
   const run = async (f: () => Promise<void>) => {
     setBusy(true)
@@ -202,6 +204,7 @@ export function DeleteDialog({
       onClose()
     } catch (e) {
       setErr((e as Error).message)
+      if (!stillOpen()) showToast({ kind: 'error', text: failed.delete(`${what[0].toUpperCase()}${what.slice(1)}`, (e as Error).message) })
     } finally {
       setBusy(false)
     }

@@ -17,6 +17,7 @@ import {
   type WordChip,
 } from '../api'
 import { navigate, setLeaveGuard } from '../App'
+import { useStillOpen } from '../entry'
 import { CardLayout, CharHeader, GlyphSlot, LabelHeader, PinyinLine, UsedIn } from '../components/CardLayout'
 import { type DrawPadHandle } from '../components/DrawPad'
 import DrawingArea from '../components/DrawingArea'
@@ -459,11 +460,10 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const unsaved = !!waiting?.kept
   useEffect(() => {
     if (!unsaved) return
-    setLeaveGuard((to) => {
+    return setLeaveGuard((to) => {
       setLeaving({ then: () => navigate(to ?? '/') })
       return false
     })
-    return () => setLeaveGuard(null)
   }, [unsaved])
   const leaveUnsaved = () => {
     givenUp.current = waiting?.kept?.key ?? null
@@ -534,22 +534,28 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   }, [sid, busy, loadNext, waiting])
 
   const phone = useMedia(PHONE)
+  const stillOpen = useStillOpen()
   const end = useCallback(async () => {
     stopMedia()
     if (sid === null) return navigate('/')
     if (busy) return setEnding(true) // an answer is on its way: first what becomes of it
     if (waiting?.kept) return setLeaving({ then: () => navigate('/') })
-    justEnded.id = sid
+    // left while it was ending: the page opened since stays, and the summary's ratings stay closed
+    const openSummary = (reviewed: unknown) => {
+      if (!stillOpen()) return
+      justEnded.id = sid
+      navigate(reviewed ? `/summary/${sid}` : '/')
+    }
     try {
       const s = await api.post<Summary>(`/api/sessions/${sid}/end`)
-      if (s.new_milestones?.length) sessionStorage.setItem(MILESTONE_KEY, JSON.stringify(s.new_milestones))
-      navigate(s.reviewed ? `/summary/${sid}` : '/')
+      if (stillOpen() && s.new_milestones?.length) sessionStorage.setItem(MILESTONE_KEY, JSON.stringify(s.new_milestones))
+      openSummary(s.reviewed)
     } catch (e) {
       // not there: the summary's page waits for it; every answer is saved
-      if (isOffline(e)) navigate(data?.reviewed || waiting ? `/summary/${sid}` : '/')
+      if (isOffline(e)) openSummary(data?.reviewed || waiting)
       else showToast({ kind: 'error', text: failed.other((e as Error).message) })
     }
-  }, [sid, waiting, data, busy])
+  }, [sid, waiting, data, busy, stillOpen])
   useEffect(() => {
     if (ending && !busy) {
       setEnding(false)

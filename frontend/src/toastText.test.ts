@@ -37,6 +37,8 @@ describe('toast texts', () => {
     ['Backup **ziying.zip** made', T.backupMade('ziying.zip')],
     ['Schedules of **120 cards** rebuilt from 1,300 reviews', T.schedulesRebuilt(120, 1300)],
     ['**The backup** was not made / Disk full', T.failed.backup('Disk full')],
+    ['**冫 Ice** was not saved / The disk is full', T.failed.save('冫 Ice', 'The disk is full.')],
+    ['The recording of **一 yī** was not saved / The disk is full', T.failed.file('The recording', '一 yī', 'The disk is full.')],
     ['**冫 Ice** was not deleted / It is in use', T.failed.delete('冫 Ice', 'It is in use.')],
     ['The rating was not saved / Ziying is not running', T.failed.rating(null, 'Ziying is not running')],
     ['Ziying is not running', T.failed.other('Ziying is not running')],

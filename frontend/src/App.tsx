@@ -14,7 +14,7 @@ import ShortcutsDialog, { touchOnly } from './components/ShortcutsDialog'
 import NothingToReviewHost, { openReview } from './components/NothingToReview'
 import { installShortcuts } from './keyboard'
 import { fillGifsSoon } from './mediaFill'
-import { enter, hashOf, readEntry, type Entry } from './entry'
+import { enter, hashOf, Opening, readEntry, type Entry } from './entry'
 import { documentTitle, moreDepth, MORE, navItems, prefetchRoute, redirectOf, routeData, WHATS_NEW } from './nav'
 import { useLabels } from './settings'
 import DashboardPage from './pages/Dashboard'
@@ -48,7 +48,10 @@ export interface Route {
   params: URLSearchParams
   key: string
   entry: Entry
+  /** counts the openings: the same address opened again has another number */
+  nth: number
 }
+let opened = 0
 
 /** Where each history entry was scrolled to, for Back. */
 const scrollOf = new Map<string, number>()
@@ -65,9 +68,9 @@ function parseHash(from: string | null = null): Route {
   if (moved) {
     // an old address (the Cards tabs): show the library page and put its address in place, query and all
     window.history?.replaceState?.(window.history.state, '', `#${moved}${query ? `?${query}` : ''}`)
-    return { path: moved, params: new URLSearchParams(query || ''), key: entry.key, entry }
+    return { path: moved, params: new URLSearchParams(query || ''), key: entry.key, entry, nth: ++opened }
   }
-  return { path: path || '/', params: new URLSearchParams(query || ''), key: entry.key, entry }
+  return { path: path || '/', params: new URLSearchParams(query || ''), key: entry.key, entry, nth: ++opened }
 }
 
 /** The address without the dialog it names over the page (`open`). */
@@ -87,10 +90,14 @@ export function navigate(to: string) {
 }
 
 /** A page with unsaved changes sets a guard: leaving it (any link, Back, closing the tab) asks first.
- *  The guard returns true when leaving is fine. */
+ *  The guard returns true when leaving is fine. Answers how to take it away again: this one only, never the guard that
+ *  another page has set meanwhile. */
 let leaveGuard: ((to?: string) => boolean) | null = null
-export function setLeaveGuard(g: ((to?: string) => boolean) | null) {
+export function setLeaveGuard(g: ((to?: string) => boolean) | null): () => void {
   leaveGuard = g
+  return () => {
+    if (leaveGuard === g) leaveGuard = null
+  }
 }
 /** May the current page be left (for the address `to`)? Asks the guard, if there is one. */
 export function canLeave(to?: string): boolean {
@@ -369,17 +376,18 @@ export default function App() {
   const p = route.path
   const more = phone && moreDepth(p, route.params) === 0 // More, also at Settings' own address
   const seg = p.split('/')
+  const form = route.nth // a form is a new one each time it is opened, also while the same one is still fading out
   let page
   if (p === '/review') page = <ReviewPage params={route.params} />
   else if (/^\/summary\/\d+$/.test(p)) page = <SummaryPage key={seg[2]} id={Number(seg[2])} />
   else if (p === '/characters/new')
-    page = <CharacterEditor id={null} prefill={route.params.get('hanzi') ?? undefined} mainReading={route.params.get('reading') === 'main'} />
-  else if (/^\/characters\/\d+$/.test(p)) page = <CharacterEditor id={Number(seg[2])} />
+    page = <CharacterEditor key={form} id={null} prefill={route.params.get('hanzi') ?? undefined} mainReading={route.params.get('reading') === 'main'} />
+  else if (/^\/characters\/\d+$/.test(p)) page = <CharacterEditor key={form} id={Number(seg[2])} />
   else if (p === '/library/characters') page = <CharactersPage params={route.params} />
-  else if (/^\/words\/\d+$/.test(p)) page = <WordEditor id={Number(seg[2])} />
+  else if (/^\/words\/\d+$/.test(p)) page = <WordEditor key={form} id={Number(seg[2])} />
   else if (p === '/library/words') page = <WordsPage params={route.params} />
   else if (p === '/library/guests') page = <GuestsPage params={route.params} />
-  else if (/^\/places\/\d+$/.test(p)) page = <PlaceDetail id={Number(seg[2])} />
+  else if (/^\/places\/\d+$/.test(p)) page = <PlaceDetail key={form} id={Number(seg[2])} />
   else if (p === '/library/places') page = <PlacesPage params={route.params} />
   else if (p === '/library/objects') page = <ObjectsPage params={route.params} />
   else if (p === '/attention') page = <NeedsAttentionPage />
@@ -425,7 +433,9 @@ export default function App() {
                 <Icon name="search" size={20} />
               </button>
             )}
-            <ErrorBoundary at={route.key}>{page}</ErrorBoundary>
+            <Opening.Provider value={route.entry}>
+              <ErrorBoundary at={route.key}>{page}</ErrorBoundary>
+            </Opening.Provider>
           </PageFrame>
         </AnimatePresence>
       </main>

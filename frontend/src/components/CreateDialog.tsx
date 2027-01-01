@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api'
 import { navigate, refreshCounts } from '../App'
+import { useStillOpen } from '../entry'
 import { KEY_SUBMIT, KEY_SUBMIT_ANOTHER } from '../keys'
 import { DialogFields, type DialogField, type DialogValues } from './ItemDialog'
 import DiscardFoot from './DiscardFoot'
@@ -81,6 +82,7 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState<{ then: () => void } | null>(null)
   const saving = useRef(false)
+  const stillOpen = useStillOpen()
   const root = useRef<HTMLDivElement>(null)
   const create = useRef<HTMLButtonElement>(null)
   // where the focus goes after the next render: the first field, or the first one with an error
@@ -201,7 +203,10 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
       setStart(next)
       setFocus({ on: 'first' })
     } catch (e) {
-      if (e instanceof ApiError && e.field === key && (await existing.check())) {
+      const taken = stillOpen() && e instanceof ApiError && e.field === key && !!(await existing.check())
+      // the form holds what the created item would: the same keys, as text
+      if (!stillOpen()) showToast({ kind: 'error', text: failed.save(nameOf(values as unknown as T), (e as Error).message) })
+      else if (taken) {
         toKey()
         return
       }

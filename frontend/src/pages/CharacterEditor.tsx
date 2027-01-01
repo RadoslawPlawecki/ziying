@@ -32,7 +32,7 @@ import { isPinyinSyllable, pinyinChange, toneFromPinyin } from '../pinyinInput'
 import { gifName, strokeGifFor, uploadMedia } from '../media'
 import { ADD_FILE } from '../components/MissingMedia'
 import { useLabels } from '../settings'
-import { added, cleared, deleted, itemTitle, saved as savedText } from '../toastText'
+import { added, cleared, deleted, failed as notSaved, itemTitle, saved as savedText } from '../toastText'
 import { strokeDataUrl } from '../strokes'
 import { Presence } from '../components/Presence'
 import Checkbox from '../components/Checkbox'
@@ -715,10 +715,14 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     if (ch && glyph !== ch.hanzi && !ownGif && gif.state !== 'ready') body.stroke_gif_path = null // never the strokes of the old hanzi
     if (audio.remove) body.audio_remove = true
     if (audio.auto !== undefined && !audio.file) body.audio_auto = audio.auto
+    let saved: Character | null = null, // its recording and strokes come after it
+      file = ''
     try {
-      let saved = id === null ? await api.post<Character>('/api/content/characters', body) : await api.put<Character>(`/api/content/characters/${id}`, body)
-      if (audio.file) saved = await uploadMedia('audio', { character_id: saved.id }, audio.file, audio.file.name)
-      if (gif.blob && gif.state === 'ready') saved = await uploadMedia('stroke', { character_id: saved.id }, gif.blob, gifName(saved.hanzi))
+      saved = id === null ? await api.post<Character>('/api/content/characters', body) : await api.put<Character>(`/api/content/characters/${id}`, body)
+      file = 'The recording'
+      if (audio.file) saved = (await uploadMedia('audio', { character_id: saved.id }, audio.file, audio.file.name)) as Character
+      file = 'The stroke GIF'
+      if (gif.blob && gif.state === 'ready') saved = (await uploadMedia('stroke', { character_id: saved.id }, gif.blob, gifName(saved.hanzi))) as Character
       setServerMissing([])
       setProblems([])
       setAuto([])
@@ -732,11 +736,19 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
         text: id === null ? added(itemTitle(saved.hanzi, saved.pinyin), saved.level) : savedText(itemTitle(saved.hanzi, saved.pinyin)),
         link: { label: 'Open', href: `#/characters/${saved.id}` },
       })
+      if (!stillOpen()) return
       if (then === 'close') leave()
       else if (id === null) blank()
       else replaceWith('/characters/new')
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409 && e.field === 'hanzi' && (await existing.check())) {
+      const taken = stillOpen() && e instanceof ApiError && e.status === 409 && e.field === 'hanzi' && !!(await existing.check())
+      if (!stillOpen()) {
+        const item = itemTitle(glyph, form.pinyin),
+          why = (e as Error).message
+        showToast({ kind: 'error', text: saved ? notSaved.file(file, item, why) : notSaved.save(item, why) })
+        return
+      }
+      if (taken) {
         goToKey(hanziInput.current)
         return
       }
@@ -758,7 +770,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     void save(waiting)
   }, [settling, existing.known, following, taken, waiting]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { leave, go, back, dialog } = useLeaveForm({
+  const { leave, stillOpen, go, back, dialog } = useLeaveForm({
     list: '/library/characters',
     dirty: changed,
     busy: saving,

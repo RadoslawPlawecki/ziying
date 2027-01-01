@@ -27,7 +27,7 @@ import { dueColumn, endColumns, NAME } from '../components/tableColumns'
 import { filledNote, formatDue } from '../format'
 import { pinyinChange } from '../pinyinInput'
 import { useLabels } from '../settings'
-import { deleted, itemTitle, saved as savedText } from '../toastText'
+import { deleted, failed as notSaved, itemTitle, saved as savedText } from '../toastText'
 import { forgetPeeked, PeekPanel, prefetchPeek, useListPeek } from '../components/Peek'
 import { Presence } from '../components/Presence'
 import { Tipped } from '../components/TipButton'
@@ -374,7 +374,7 @@ export function WordEditor({ id }: { id: number }) {
     void save()
   }, [fill.settling, existing.known, taken, queued]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const { leave, go, back, dialog } = useLeaveForm({
+  const { leave, stillOpen, go, back, dialog } = useLeaveForm({
     list: '/library/words',
     busy: saving,
     save,
@@ -403,11 +403,11 @@ export function WordEditor({ id }: { id: number }) {
       })
       leave()
     } catch (e) {
-      if (e instanceof ApiError && e.field === 'text' && (await existing.check())) {
-        goToKey(wordInput.current)
-        return
-      }
-      setErr(e instanceof ApiError && e.problems?.length ? e.problems.join('; ') : (e as Error).message)
+      const taken = stillOpen() && e instanceof ApiError && e.field === 'text' && !!(await existing.check())
+      const why = e instanceof ApiError && e.problems?.length ? e.problems.join('; ') : (e as Error).message
+      if (!stillOpen()) showToast({ kind: 'error', text: notSaved.save(itemTitle(text, form.pinyin), why) })
+      else if (taken) goToKey(wordInput.current)
+      else setErr(why)
     } finally {
       setSaving(false)
     }

@@ -46,7 +46,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/components/`: shared parts. Dialogs: `Modal` in `Pickers.tsx` on `DialogFrame.tsx`; `CreateDialog.tsx`,
   `ItemDialog.tsx`, `Select.tsx`, `Field.tsx`, `Toast.tsx`, `GroupedList.tsx`, `CardRows.tsx`, `StateBar.tsx`, `Peek.tsx`, `History.tsx`, `Pager.tsx`, `TipButton.tsx` (every tooltip: `Tipped`, `TipButton`); the tables' columns: `tableColumns.ts` (Places has its own)
 - `frontend/src/autoFill.ts`: values filled in for a hanzi, `ExistingCard.tsx`: "You already have this"; `frontend/src/components/anchor.ts`: popovers on `<body>`; `DayPanel.tsx` beside it: a day's cards in the panel
-- `frontend/src/entry.ts`: where a page was opened from; `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages; `frontend/src/motion.ts`: the motion tokens;
+- `frontend/src/entry.ts`: where a page was opened from, and whether that very opening is still shown (`useStillOpen()`); `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages; `frontend/src/motion.ts`: the motion tokens;
   `frontend/src/layoutMove.ts`, `frontend/src/peekRoom.ts`: the layout moves
 - `frontend/src/format.ts`: every date, time and number shown; `frontend/src/toastText.ts`: every toast's text
 - `frontend/src/sceneMarks.ts`: a scene's formatting, plain text (`**bold**`, `{guest:Linda}`), drawn by `SceneText.tsx`, never as HTML;

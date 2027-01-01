@@ -1,11 +1,12 @@
 /* Leaving a full-page form (a character, a word, a place), by Esc or its back link, and saving it from the keyboard.
    Esc goes back to where the page was opened from: that list with its filters, scroll position and peek panel,
    or the page's own list when the app was opened right here. With unsaved changes it asks first. A list, menu
-   or dialog that is open takes the Esc for itself. */
+   or dialog that is open takes the Esc for itself. An answer that comes once the page was left changes nothing on the
+   page shown by then: leave() goes back only from this very opening of the form (isOpen() in entry.ts). */
 import { matches } from '../shortcuts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { navigate, setLeaveGuard } from '../App'
-import { readEntry } from '../entry'
+import { readEntry, useStillOpen } from '../entry'
 import { pageName } from '../nav'
 import { useLabels } from '../settings'
 import { dialogOpen } from './DialogFrame'
@@ -41,7 +42,10 @@ export function useLeaveForm({
   /** what Esc ends instead of leaving the page (editing the spots of a place) */
   stop?: () => void
 }): {
+  /** back to where it was opened from, unless the page was left already */
   leave: () => void
+  /** is this opening of the form still the page shown? Asked after waiting for the server */
+  stillOpen: () => boolean
   /** another way out: asks first only when `loses` */ go: (then: () => void, loses: boolean) => void
   back: ReactNode
   dialog: ReactNode
@@ -51,7 +55,9 @@ export function useLeaveForm({
   const from = always && entry !== list ? null : entry
   const [asking, setAsking] = useState<{ then: () => void } | null>(null)
 
+  const stillOpen = useStillOpen()
   const leave = () => {
+    if (!stillOpen()) return
     setLeaveGuard(null)
     if (from !== null) window.history.back()
     else navigate(list)
@@ -64,7 +70,7 @@ export function useLeaveForm({
   // a way out the page does not see: refused, asked about, and taken once the changes are given up
   useEffect(() => {
     if (!always || !dirty) return
-    setLeaveGuard((to) => {
+    return setLeaveGuard((to) => {
       setAsking({
         then: () => {
           if (to === undefined || to === list) leave()
@@ -76,7 +82,6 @@ export function useLeaveForm({
       })
       return false
     })
-    return () => setLeaveGuard(null)
   }, [always, dirty]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
@@ -101,6 +106,7 @@ export function useLeaveForm({
   const keep = () => setAsking(null)
   return {
     leave,
+    stillOpen,
     go: (then, loses) => {
       if (loses) setAsking({ then })
       else then()

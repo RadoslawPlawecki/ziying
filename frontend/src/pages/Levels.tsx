@@ -10,7 +10,7 @@ import { matches } from '../shortcuts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, peek, type CharacterRow, type Guest, type LevelRow, type Obj, type Place, type Word } from '../api'
 import { LevelBar, StateLegend } from '../components/StateBar'
-import { readEntry, replaceWith } from '../entry'
+import { readEntry, replaceWith, useStillOpen } from '../entry'
 import { routeData } from '../nav'
 import EmptyState from '../components/EmptyState'
 import GuestDialog from '../components/GuestDialog'
@@ -338,8 +338,9 @@ export default function LevelsPage({ params }: { params?: URLSearchParams }) {
     over.current = { open, it: found, at: over.current?.open === open ? over.current.at : l == null ? null : { key: keyOf(found), level: l, index } }
   }
   const shown = open && over.current?.open === open ? over.current.it : null
+  const stillOpen = useStillOpen()
   const close = () => {
-    if (shut) return
+    if (shut || !stillOpen()) return // saved or deleted once the user had gone on: that page stays
     setShut(true)
     const from = readEntry().from
     if (from && /^\/levels(\?(?!.*\bopen=)|$)/.test(from)) window.history.back()

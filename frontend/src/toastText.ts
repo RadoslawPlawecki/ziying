@@ -135,6 +135,10 @@ const line = (s: string) => s.trim().replace(/\.$/, '')
 /** The failure, then the reason as the server gave it. */
 const because = (t: ToastText, reason: string) => (reason.trim() ? also(t, say`${soft(line(reason))}`) : t)
 export const failed = {
+  /** a save that failed once its form was left: the form itself says it while it is open */
+  save: (item: string, reason: string) => because(say`${item} was not saved`, reason),
+  /** the item was saved, its recording or strokes were not */
+  file: (what: string, item: string, reason: string) => because(say`${soft(what)} of ${item} was not saved`, reason),
   backup: (reason: string) => because(say`${'The backup'} was not made`, reason),
   delete: (item: string, reason: string) => because(say`${item} was not deleted`, reason),
   rating: (item: string | null, reason: string) => because(item ? say`Rating of ${item} was not saved` : say`The rating was not saved`, reason),

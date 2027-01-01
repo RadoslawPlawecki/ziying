@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Field from '../components/Field'
 import { api, ApiError, peek, type CharRef, type Place } from '../api'
 import { navigate, setLeaveGuard } from '../App'
+import { useStillOpen } from '../entry'
 import { toneName } from '../components/Details'
 import CardRows, { ownCard } from '../components/CardRows'
 import EditCell from '../components/EditCell'
@@ -300,13 +301,17 @@ export function PlaceDetail({ id }: { id: number }) {
   }, [id])
   useEffect(load, [load])
 
+  const stillOpen = useStillOpen()
+  // a field saves itself when it is left, also by leaving the page: what fails then is said in a toast
+  const sayNotSaved = (why: string) => showToast({ kind: 'error', text: notSaved.save(itemTitle(p?.final ?? '', p?.name), why) })
   const save = async (patch: Record<string, unknown>) => {
     setErr('')
     try {
       await api.put(`/api/content/places/${id}`, patch)
       load()
     } catch (e) {
-      setErr((e as Error).message)
+      if (stillOpen()) setErr((e as Error).message)
+      else sayNotSaved((e as Error).message)
       throw e
     }
   }
@@ -315,11 +320,14 @@ export function PlaceDetail({ id }: { id: number }) {
   const existing = useExisting('places', p && final.trim() !== p.final ? final.trim() : '', id)
   const taken = existing.item
   const saveFinal = async (v: string) => {
-    if (await existing.check(v.trim())) return false
+    if (await existing.check(v.trim())) {
+      if (!stillOpen()) sayNotSaved(`${v.trim()} already exists`)
+      return false
+    }
     try {
       await save({ final: v })
     } catch (e) {
-      if (!(e instanceof ApiError && e.field === 'final' && (await existing.check(v.trim())))) throw e
+      if (!(stillOpen() && e instanceof ApiError && e.field === 'final' && (await existing.check(v.trim())))) throw e
       setErr('')
       return false
     }
@@ -573,6 +581,7 @@ export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
   const [draft, setDraft] = useState<SpotDraft[]>([])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const stillOpen = useStillOpen()
   const saved = draftOf(p)
   const dirty = editing && draft.some((d, i) => d.name !== saved[i]?.name || d.notes !== saved[i]?.notes)
 
@@ -596,16 +605,17 @@ export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
       showToast({ text: spotsSaved(L.t('spots'), p ? itemTitle(p.final, p.name) : `this ${L.lc('place')}`) })
       reload()
     } catch (e) {
-      setError((e as Error).message) // the changes stay, so they can be corrected
+      const why = (e as Error).message
+      if (stillOpen()) setError(why) // the changes stay, so they can be corrected
+      else showToast({ kind: 'error', text: notSaved.save(itemTitle(p?.final ?? '', p?.name), why) })
     } finally {
       setBusy(false)
     }
-  }, [id, draft, reload, p, L])
+  }, [id, draft, reload, p, L, stillOpen])
 
   useEffect(() => {
     if (!dirty) return
-    setLeaveGuard(() => window.confirm('The spots have unsaved changes. Leave without saving them?'))
-    return () => setLeaveGuard(null)
+    return setLeaveGuard(() => window.confirm('The spots have unsaved changes. Leave without saving them?'))
   }, [dirty])
 
   return { editing, draft, dirty, error, busy, start, cancel, change, save }

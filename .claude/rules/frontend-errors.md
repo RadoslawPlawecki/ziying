@@ -15,6 +15,9 @@ paths:
 - One tile, panel or dialog: `PartError` in its place. Data on screen stays when a refresh fails
 - `useKeepTrying()` (`frontend/src/connection.ts`) asks every 3 s, only while the tab is visible and at once when it is shown again;
   the event `BACK` tells parts without an error of their own (the sidebar's counts) to load again
+- Before anything changes the page after an `await` (`navigate()`, `history.back()`, `leave()`, closing a dialog with an address), ask `useStillOpen()`
+  (`entry.ts`): the user may have gone on. Opened again, also by Back, a page is another opening. A form left meanwhile says what was not saved or
+  deleted in a toast, an open one says it itself. `setLeaveGuard()` answers how to take that guard away: never clear another page's
 - A write that fails: a toast (`failed` in `toastText.ts`), the reason on line 2. Undo says "nothing to undo" only for a 404
 
 ## An answer the server did not take

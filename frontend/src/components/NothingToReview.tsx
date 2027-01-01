@@ -7,6 +7,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { navigate } from '../App'
+import { isOpen, opening } from '../entry'
 import { DAY_START, formatDayMonth, formatDate, formatTime } from '../format'
 import { useSettings } from '../settings'
 import { inView } from './anchor'
@@ -55,7 +56,9 @@ let count = 0
 /** Opens the review of every due card, unless there is nothing to review: then the page stays and the message
  *  shows beside `anchor`. Other review scopes (by type, by level) are not checked here. */
 export async function openReview(href: string, anchor: HTMLElement | null) {
+  const page = opening()
   const s = await api.get<ReviewStatus>('/api/review/status').catch(() => null)
+  if (!isOpen(page)) return // another page was opened meanwhile
   if (!s || s.available > 0 || !anchor) {
     navigate(href)
     return

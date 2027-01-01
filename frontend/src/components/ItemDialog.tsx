@@ -10,7 +10,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type For
 import { flushSync } from 'react-dom'
 import { api, ApiError } from '../api'
 import { navigate, refreshCounts, setLeaveGuard } from '../App'
-import { readEntry } from '../entry'
+import { readEntry, useStillOpen } from '../entry'
 import { pinyinChange } from '../pinyinInput'
 import CardRows, { type CardRow } from './CardRows'
 import DiscardFoot from './DiscardFoot'
@@ -20,7 +20,7 @@ import { existingHref, goToKey, useExisting } from './existing'
 import { DeleteDialog, suspendItem, type ItemEntity } from './ItemActions'
 import { Modal } from './Pickers'
 import { toastOf, showToast } from './Toast'
-import { deleted, moved, saved } from '../toastText'
+import { deleted, failed, moved, saved } from '../toastText'
 import { UsedBySection, useUsedChars } from './UsedBy'
 import { TipInput } from './TipButton'
 
@@ -245,21 +245,24 @@ export default function ItemDialog({
     else if (!busy) ask(onClose)
   } // Esc again: back to the form
   // the ways out the dialog does not see (a link in it, the browser's Back, closing the tab): refused, then asked about
+  // `unguard` takes away the dialog's own guard only: an answer may come once another page has set one
+  const unguard = useRef(() => {})
+  const stillOpen = useStillOpen()
   useEffect(() => {
     if (!dirty) return
-    setLeaveGuard((to) => {
+    unguard.current = setLeaveGuard((to) => {
       question(() => {
         if (to === undefined || to === readEntry().from) window.history.back()
         else navigate(to)
       })
       return false
     })
-    return () => setLeaveGuard(null)
+    return unguard.current
   }, [dirty])
   const openExisting = () => {
     const to = existing.item!.id
     const go = () => {
-      setLeaveGuard(null)
+      unguard.current()
       if (onOpenExisting) onOpenExisting(to)
       else navigate(existingHref(entity, to))
     }
@@ -267,7 +270,7 @@ export default function ItemDialog({
     else go()
   }
   const discard = () => {
-    setLeaveGuard(null)
+    unguard.current()
     asking?.then()
   }
   const gone = useRef(false)
@@ -299,10 +302,12 @@ export default function ItemDialog({
         id: toastOf('item', `${entity}/${id}`),
         text: went?.movedTo !== undefined ? moved((values.name ?? values.meaning ?? '').trim() || keyText, went.movedTo) : saved(named(values)),
       })
-      setLeaveGuard(null)
+      unguard.current()
       onClose()
     } catch (x) {
-      if (x instanceof ApiError && x.field === keyField && (await existing.check())) {
+      const taken = stillOpen() && x instanceof ApiError && x.field === keyField && !!(await existing.check())
+      if (!stillOpen()) showToast({ kind: 'error', text: failed.save(named(values), (x as Error).message) })
+      else if (taken) {
         toKey()
         return
       }
@@ -328,7 +333,7 @@ export default function ItemDialog({
         onDelete={async () => {
           await api.del(`/api/content/${entity}/${id}`)
           gone.current = true
-          setLeaveGuard(null)
+          unguard.current()
           showToast({ id: toastOf('item', `${entity}/${id}`), text: deleted(named(initial)) })
           onDeleted?.()
           await onSaved()

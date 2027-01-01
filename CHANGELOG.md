@@ -30,6 +30,8 @@ Imports, uploads and backups are safer.
 - Imports and restores accept only files inside the data folder.
 - Source links have to be web addresses. Anything else saved earlier shows as plain text.
 - In a spreadsheet, every cell of words.csv opens as text, never as a formula.
+- Leaving a form while it saves no longer leads back to the list.
+- If saving fails after the form was left, a message says so.
 
 ## [0.10.0] - 2026-12-31
 
