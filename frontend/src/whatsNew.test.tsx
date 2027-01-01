@@ -73,6 +73,13 @@ const cells = (item: Element, e: Element = item.querySelector('.wn-head') ?? ite
 ]
 const all = (sel: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(sel)]
 const bands = () => all('.wn-band').map((b) => [...cells(b), text(b.querySelector('.wn-say'))])
+/** The rows marked "Installed", by their number: a series, a version or a band. */
+const installedOn = () => [...all('.wn-band'), ...all('.wn-series'), ...all('.wn-version')].filter((e) => cells(e)[1] === 'Installed').map((e) => cells(e)[0])
+/** The row of a version: x.y.0 has the one of its series, x.0.0 the band, any other its own. */
+const rowOf = (v: string) => {
+  const [major, minor, patch] = v.split('.')
+  return patch !== '0' ? v : minor === '0' && major !== '0' ? `Version ${major}` : `${major}.${minor}`
+}
 /** Every row that opens, by its number: open or not. */
 const opened = () => Object.fromEntries(all('.wn-row').map((b) => [text(b.querySelector('.wn-num')), b.getAttribute('aria-expanded') === 'true']))
 const button = (n: string) => all('.wn-row').find((b) => text(b.querySelector('.wn-num')) === n)!
@@ -121,17 +128,12 @@ describe('CHANGELOG.md', () => {
     about(installed)
     render(<WhatsNewPage />)
     await screen.findByRole('link', { name: /^Changelog on GitHub/ })
-    const name = (v: string) => (v.endsWith('.0') ? v.split('.').slice(0, 2).join('.') : v)
     const open = Object.entries(opened())
       .filter(([, on]) => on)
       .map(([n]) => n)
-    expect(new Set(open)).toEqual(new Set([installed.split('.').slice(0, 2).join('.'), name(installed)]))
-    expect(all('.wn-series').map((s) => cells(s)[1])).toEqual([
-      'Installed',
-      ...all('.wn-series')
-        .slice(1)
-        .map(() => ''),
-    ])
+    const series = installed.split('.').slice(0, 2).join('.')
+    expect(new Set(open)).toEqual(new Set(rowOf(installed).startsWith('Version') ? [] : [series, rowOf(installed)]))
+    expect(installedOn()).toEqual([rowOf(installed)])
     expect(all('.wn-series').map((s) => cells(s)[0])).toEqual([...new Set(CHANGELOG.slice(1).map((v) => v.version.split('.').slice(0, 2).join('.')))])
     // no older version, whatever was added to the file about it, is ever new
     for (const v of CHANGELOG.slice(2)) expect(isNew(v.version, before, installed), v.version).toBe(false)
@@ -175,6 +177,20 @@ describe('What’s new: the levels', () => {
     expect(document.querySelector('[data-version="0.9.0"]')).toBeNull()
     expect(all('li', box('0.9'))).toHaveLength(5)
     expect(box('0.9').firstElementChild!.className).toBe('wn-changes')
+  })
+  it.each([
+    ['0.9.0', '0.9', 'x.y.0: the row of its series'],
+    ['1.1.0', '1.1', 'x.y.0 with patch versions after it: the row of its series, none of theirs'],
+    ['0.8.7', '0.8.7', 'a patch version with a row that opens: its own, not that of its series'],
+    ['1.1.1', '1.1.1', 'a patch version with few changes: its own, not that of its series'],
+    ['1.0.0', 'Version 1', 'x.0.0: the band'],
+  ])('%s is installed: the mark is on %s and nowhere else (%s)', async (installed, row) => {
+    await openPage(installed)
+    expect(rowOf(installed)).toBe(row)
+    expect(installedOn()).toEqual([row])
+    cleanup()
+    await openPage('2.0.0', { installed }) // also when newer versions are in the file
+    expect(installedOn()).toEqual([row])
   })
   it('1.0.0 alone: its changes stand under the band Version 1, always visible; everything before it under Before 1.0', async () => {
     await openPage('1.0.0')
