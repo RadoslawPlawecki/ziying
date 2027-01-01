@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import threading
-import uuid
 from collections.abc import Callable, Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -18,10 +16,11 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Upload
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette._utils import get_route_path
 from starlette.concurrency import run_in_threadpool
 from starlette.types import Receive, Scope, Send
 
-from . import __version__, about, backup, cedict, content, db, guest_categories, hsk, importer, labels, pronounce, readings, resources, reviews
+from . import __version__, about, backup, cedict, content, db, guest_categories, hsk, importer, labels, media, paths, pronounce, readings, resources, reviews
 from .request_layer import RequestLayer
 from .scheduler import DEFAULT_PARAMS, PARAM_DOCS, available
 from .settings import get_settings, update_settings
@@ -156,6 +155,19 @@ def install_idempotency(app: FastAPI, now: Callable[[], datetime]) -> None:
             return Response(content=body, status_code=response.status_code, headers=headers)
         finally:
             give(key, entry)
+
+
+def checked(path: str) -> str:
+    try:
+        return paths.relative(path)
+    except paths.BadPath:
+        raise HTTPException(404, "not found") from None
+
+
+class Assets(StaticFiles):
+    def get_path(self, scope: Scope) -> str:
+        checked(get_route_path(scope).removeprefix("/"))
+        return super().get_path(scope)
 
 
 class App(FastAPI):
@@ -862,8 +874,6 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         return pronounce.missing_media(conn, pronounce.FILL.left)
 
     # ------------------------------------------------------------------ media
-    SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
-
     @app.post("/api/media")
     async def upload_media(
         file: UploadFile = File(...),
@@ -885,21 +895,17 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
             raise HTTPException(404, f"no such {table}")
         if table == "object" and row["character_id"]:  # a linked object shares its character's GIF
             table, iid = "character", row["character_id"]
-        name = SAFE_NAME.sub("_", Path(file.filename or "file").name)[-80:]
         raw = await file.read()
-        if kind == "stroke" and not raw.startswith((b"GIF87a", b"GIF89a")):
-            raise HTTPException(400, "The stroke-order animation must be a GIF file")
-        rel = Path({"audio": "audio", "sketch": "sketches", "stroke": "strokes"}[kind]) / f"{uuid.uuid4().hex[:8]}-{name}"
+        rel = media.place_for(kind, file.filename, raw)
         dest = db.media_dir() / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(raw)
-        rel_s = rel.as_posix()
         if kind == "audio":  # your own recording replaces the attached one
             content.remove_audio(conn, iid)
-            conn.execute("INSERT INTO audio(character_id, path, label, source) VALUES (?, ?, ?, 'user')", (iid, rel_s, label))
+            conn.execute("INSERT INTO audio(character_id, path, label, source) VALUES (?, ?, ?, 'user')", (iid, rel, label))
         else:
             column = "sketch_path" if kind == "sketch" else "stroke_gif_path"
-            conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (rel_s, iid))
+            conn.execute(f"UPDATE {table} SET {column} = ? WHERE id = ?", (rel, iid))
         return content.object_row(conn, object_id) if object_id is not None else content.character_full(conn, iid)
 
     @app.delete("/api/content/audio/{audio_id}")
@@ -907,22 +913,21 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
         conn.execute("DELETE FROM audio WHERE id = ?", (audio_id,))
         return {"deleted": audio_id}
 
-    def _safe_file(root: Path, path: str) -> Path:
-        root = root.resolve()
-        target = (root / path).resolve()
-        if root not in target.parents or not target.is_file():
+    def _file(root: Path, path: str) -> Path:
+        found = paths.inside(root, path)
+        if found is None:
             raise HTTPException(404, "not found")
-        return target
+        return found
 
     @app.get("/media/{path:path}")
-    def media(path: str):
-        return FileResponse(_safe_file(db.media_dir(), path))
+    def media_file(path: str):
+        return media.response(_file(db.media_dir(), path))
 
     @app.get("/resources/{path:path}")
     def resource_file(path: str):
         if not (path.startswith("audio/") or path.startswith("strokes/")):
             raise HTTPException(404, "not found")
-        return FileResponse(_safe_file(resources.root(), path))
+        return media.response(_file(resources.root(), path))
 
     # ------------------------------------------------------------------ import / export / backup
     @app.post("/api/import")
@@ -978,10 +983,7 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     @app.get("/api/backups/{name}")
     def backup_download(name: str):
-        p = (db.backups_dir() / name).resolve()
-        if p.parent != db.backups_dir().resolve() or not p.is_file():
-            raise HTTPException(404, "not found")
-        return FileResponse(p, filename=name)
+        return FileResponse(_file(db.backups_dir(), name), filename=name)
 
     # ------------------------------------------------------------------ settings and labels
     def _settings_payload(conn, s: dict[str, Any]) -> dict[str, Any]:
@@ -1074,15 +1076,14 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ front end
     if (STATIC_DIR / "index.html").exists():
-        app.mount("/assets", StaticFiles(directory=STATIC_DIR / "assets"), name="assets")
+        app.mount("/assets", Assets(directory=STATIC_DIR / "assets"), name="assets")
 
         @app.get("/{full_path:path}", include_in_schema=False)
         def spa(full_path: str):
             if full_path.startswith("api/"):
                 raise HTTPException(404, "not found")
-            candidate = (STATIC_DIR / full_path).resolve()
-            if full_path and candidate.is_file() and STATIC_DIR.resolve() in candidate.parents:
-                return FileResponse(candidate)
+            if full_path and (found := paths.inside(STATIC_DIR, checked(full_path))):
+                return FileResponse(found)
             # no-cache: the browser must ask again each time, so a rebuilt front end (new hashed assets) is
             # picked up; without it the browser may keep an old index.html that points at the old bundle
             return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})

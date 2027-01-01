@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import db, hsk
+from . import db, hsk, paths
 from .db import TONES, sync_levels
 from .pinyin import check_pinyin_tone, fold, has_tone_marks, split_tone, to_marked, word_to_marked
 from .settings import get_settings
@@ -54,6 +54,19 @@ def iso(dt: datetime | None) -> str | None:
 
 def blank(v: Any) -> bool:
     return v is None or (isinstance(v, str) and v.strip() == "")
+
+
+MEDIA_FIELDS = ("sketch_path", "stroke_gif_path", "image_path")
+
+
+def media_path(v: Any, field: str) -> str | None:
+    """A file of the media folder as it is stored: a path inside it (paths.relative()). Empty -> None."""
+    if blank(v):
+        return None
+    try:
+        return paths.relative(v.strip() if isinstance(v, str) else "")
+    except paths.BadPath:
+        raise FieldError(f"{field} must name a file in the media folder, such as sketches/tree.png", field) from None
 
 
 def normalize_tone(v: Any) -> int | None:
@@ -772,6 +785,7 @@ def unlink_object(conn, object_id: int, by_hand: bool = True) -> dict[str, Any]:
 
 def relink_object(conn, object_id: int, char_id: int, own_gif: str | None) -> None:
     """Undo of unlink_object(): the link and both stroke GIFs exactly as they were, unless a GIF was made since then."""
+    own_gif = media_path(own_gif, "stroke_gif_path")
     with db.Tx(conn):
         o = conn.execute("SELECT character_id, stroke_gif_path FROM object WHERE id = ?", (object_id,)).fetchone()
         ch = conn.execute("SELECT stroke_gif_path FROM character WHERE id = ?", (char_id,)).fetchone()
@@ -867,7 +881,9 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
         if before is not None and sets.get("level", before["level"]) != before["level"]:
             sets.setdefault("lesson_order", None)  # moved: to the end of its new level, where the old position means nothing
         for k, v in list(sets.items()):
-            if isinstance(v, str):
+            if k in MEDIA_FIELDS:
+                sets[k] = media_path(v, k)
+            elif isinstance(v, str):
                 sets[k] = v.strip() or None
         if sets:
             conn.execute(f"UPDATE character SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?", (*sets.values(), char_id))
@@ -978,7 +994,9 @@ def save_simple(conn, entity: str, data: dict[str, Any], item_id: int | None = N
     table, key, cols, check = SIMPLE[entity]
     vals = {k: data[k] for k in cols if k in data}
     for k, v in list(vals.items()):
-        if isinstance(v, str):
+        if k in MEDIA_FIELDS:
+            vals[k] = media_path(v, k)
+        elif isinstance(v, str):
             vals[k] = v.strip() or None
     if "level" in vals and vals["level"] is not None:
         vals["level"] = int(vals["level"])

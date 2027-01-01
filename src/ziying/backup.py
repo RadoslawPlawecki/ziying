@@ -13,7 +13,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
-from . import db
+from . import db, paths
 
 KEEP = {"auto": 14, "before-import": 14}  # how many of the newest; every other kind stays until the user deletes it
 
@@ -117,6 +117,13 @@ def undo_broken_restore() -> bool:
     return True
 
 
+def _stays_inside(name: str) -> bool:
+    try:
+        return bool(paths.relative(name))
+    except paths.BadPath:
+        return False
+
+
 def _unpack(archive: Path, new: Path) -> None:
     """The archive's database (as ziying.db) and media/ in the folder `new`, or a RestoreError."""
     if not archive.is_file():
@@ -129,7 +136,7 @@ def _unpack(archive: Path, new: Path) -> None:
             db_name = "ziying.db" if "ziying.db" in dbs else (dbs[0] if len(dbs) == 1 else None)
             if db_name is None:
                 raise RestoreError(f"{no_backup}: there is no database in it. {UNCHANGED}")
-            if any(i.filename.startswith("/") or ".." in Path(i.filename).parts or ":" in i.filename for i in files):
+            if not all(_stays_inside(i.orig_filename) for i in files):
                 raise RestoreError(f"{no_backup}: it would write outside the data folder. {UNCHANGED}")
             files = [i for i in files if i.filename == db_name or i.filename.startswith("media/")]
             if sum(i.file_size for i in files) > shutil.disk_usage(db.data_dir()).free:

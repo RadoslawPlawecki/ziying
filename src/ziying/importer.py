@@ -28,6 +28,7 @@ from typing import Any
 
 from . import db, guest_categories
 from .content import (
+    MEDIA_FIELDS,
     blank,
     character_problems,
     clean_word,
@@ -35,6 +36,7 @@ from .content import (
     guest_problems,
     link_object,
     link_same_glyph,
+    media_path,
     normalize_pinyin,
     normalize_tone,
     object_problems,
@@ -89,6 +91,8 @@ def _norm(col: str, v: Any) -> Any:
         v = v.strip()
         if v == "":
             return None
+    if col in MEDIA_FIELDS:
+        return media_path(v, col)
     if col == "tone":
         return normalize_tone(v)
     if col == "pinyin":
@@ -233,7 +237,11 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
         named = set()
         for entry in audio or []:
             path, label, source = (entry.get("path"), entry.get("label"), entry.get("source") or "user") if isinstance(entry, dict) else (entry, None, "user")
-            path = _norm("path", path)
+            try:
+                path = media_path(path, "audio")
+            except ValueError as e:
+                rep.errors.append(f"{owner}: {e}")
+                continue
             named.add(path)
             if path and not conn.execute("SELECT 1 FROM audio WHERE character_id = ? AND path = ?", (cid, path)).fetchone():
                 conn.execute(
@@ -582,6 +590,10 @@ def restore_full(conn: sqlite3.Connection, data: dict[str, Any]) -> dict[str, in
     nonempty = [t for t in FULL_TABLES if conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone()]
     if nonempty:
         raise ValueError("Full restore needs an empty database; these tables have data: " + ", ".join(nonempty))
+    for t in FULL_TABLES:
+        for row in data.get(f"table_{t}") or []:
+            for field in {"path"} if t == "audio" else set(row).intersection(MEDIA_FIELDS):
+                media_path(row.get(field), field)
     counts = {}
     conn.execute("BEGIN IMMEDIATE")
     try:
