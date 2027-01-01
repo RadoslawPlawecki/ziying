@@ -503,6 +503,9 @@ def answer(
         if session_id is not None:
             s = conn.execute("SELECT phase FROM session WHERE id = ?", (session_id,)).fetchone()
             phase = s["phase"] if s else None
+            if phase == "reviews" and row["state"] == "new":  # a new card came because nothing was due (session_next()): from here on
+                start_new_phase(conn, session_id, now)
+                phase = "new"
         before = row_to_state(row)
         after = sched.apply(before, rating, make_ctx(settings, now, card_id, think_ms))
         conn.execute(
@@ -1545,9 +1548,13 @@ def session_summary(conn: sqlite3.Connection, session_id: int) -> dict[str, Any]
 
 
 def start_session(conn: sqlite3.Connection, flt: dict[str, Any], now: datetime) -> int:
-    """A session of mode 'new' has new cards only, so it starts in that phase; the others start with Reviews."""
+    """A session of mode 'new' has new cards only, so it starts in that phase, and so does one without anything to review; the others
+    start with Reviews."""
     clean = {k: flt[k] for k in SCOPE_KEYS if flt.get(k) is not None}
-    new_only = clean.get("mode") == "new"
+    settings = get_settings(conn)
+    new_only = clean.get("mode") == "new" or (
+        next_card(conn, clean, settings, now, "reviews") is None and queue_counts(conn, clean, settings, now, "new")["new"] > 0
+    )
     return conn.execute(
         "INSERT INTO session(started_at, filter_json, phase, new_phase_at) VALUES (?, ?, ?, ?)",
         (iso(now), json.dumps(clean), "new" if new_only else "reviews", iso(now) if new_only else None),
@@ -1566,7 +1573,8 @@ def session_next(conn: sqlite3.Connection, session_id: int, now: datetime, after
     1. Reviews: cards in learning and due review cards;
     2. New cards: today's new cards, and the learning steps of those just introduced.
     When Reviews is over and new cards are left, the answer is a transition (no card): the user chooses to
-    go on (start_new_phase) or to finish. A session without due cards starts in New cards at once; one
+    go on (start_new_phase) or to finish. A session without due cards starts in New cards at once (start_session();
+    when they went before any was answered, here, and answer() keeps it: reading writes nothing); one
     without new cards ends after Reviews. `progress` counts within the phase: done + left. `spoiler`: naming the item of
     the card before it (`after`, else the session's last answer) could answer this one."""
     s = conn.execute("SELECT * FROM session WHERE id = ?", (session_id,)).fetchone()
@@ -1589,7 +1597,6 @@ def session_next(conn: sqlite3.Connection, session_id: int, now: datetime, after
         card = next_card(conn, flt, settings, now, "reviews", session_id)
         if card is None and queue_counts(conn, flt, settings, now, "new")["new"] > 0:
             if done_in("reviews") == 0:  # nothing was due: straight to the new cards, no transition
-                start_new_phase(conn, session_id, now)
                 phase = "new"
             else:
                 last = conn.execute("SELECT MAX(reviewed_at) FROM review_log WHERE session_id = ? AND session_phase = 'reviews'", (session_id,)).fetchone()[0]

@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from conftest import FIXTURES, T0, Clock, post, rows
+from conftest import BASE_URL, FIXTURES, T0, Clock, post, rows
 from fastapi.testclient import TestClient
 
 OLD = {int(p.stem[1:]): p for p in sorted((FIXTURES / "old_databases").glob("v*.sql"))}
@@ -101,7 +101,7 @@ def test_an_update_keeps_every_row_after_a_backup(version, tmp_path, monkeypatch
 
     # the app goes on with it: an answer, and Undo gives the card back as it was
     clock = Clock(T0.replace(day=28))
-    client = TestClient(create_app(clock))
+    client = TestClient(create_app(clock), base_url=BASE_URL)
     sid = post(client, "/api/sessions", {"mode": "due"})["session_id"]
     card = client.get(f"/api/sessions/{sid}/next").json()["card"]
     post(client, f"/api/sessions/{sid}/answer", {"card_id": card["card_id"], "rating": 3})

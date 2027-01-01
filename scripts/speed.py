@@ -151,7 +151,7 @@ def main() -> None:
         from ziying.cli import prepare_database
 
         prepare_database()
-        with TestClient(create_app()) as client:
+        with TestClient(create_app(), base_url="http://127.0.0.1") as client:
             fill(client, a.characters, a.words, a.answers)
             rows = measure(client)
     print(f"{a.characters:,} characters, {a.words:,} words, {a.answers:,} answers. Median of {RUNS} runs.\n\n| What | ms |\n| --- | ---: |")

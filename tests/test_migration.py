@@ -7,7 +7,7 @@ import zipfile
 from contextlib import closing
 
 import pytest
-from conftest import T0, Clock
+from conftest import BASE_URL, T0, Clock
 from fastapi.testclient import TestClient
 from test_updates import OLD, old_database
 
@@ -112,7 +112,7 @@ def test_a_preset_that_is_gone_keeps_its_words_under_custom(tmp_path, monkeypatc
         (gone,) = (json.loads(c.execute("SELECT value_json FROM setting WHERE key = 'labels_preset'").fetchone()[0]),)
         assert gone not in PRESETS
     cli.prepare_database()
-    client = TestClient(create_app(Clock(T0)))
+    client = TestClient(create_app(Clock(T0)), base_url=BASE_URL)
     got = client.get("/api/labels").json()
     assert (got["preset"], got["labels"]) == ("custom", RETIRED[gone]) and gone not in got["preset_titles"]
     assert client.put("/api/settings", json={"labels_preset": gone}).status_code == 400

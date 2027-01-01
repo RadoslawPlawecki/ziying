@@ -13,6 +13,7 @@ export interface GifHandle {
  *  Under reduced motion it starts on its last frame and plays once, only when asked to. */
 export default function GifPlayer({
   src,
+  file,
   autoplay: wantsAutoplay,
   loop: wantsLoop,
   size = 160,
@@ -20,6 +21,8 @@ export default function GifPlayer({
   ref,
 }: {
   src: string
+  /** the GIF itself, when it is not on the server yet: the page may only ask the app for data, not an address of its own (blob:) */
+  file?: Blob | null
   autoplay: boolean
   loop: boolean
   size?: number
@@ -94,8 +97,7 @@ export default function GifPlayer({
       setFallback(true)
       return
     }
-    fetch(src)
-      .then((r) => r.arrayBuffer())
+    ;(file ? file.arrayBuffer() : fetch(src).then((r) => r.arrayBuffer()))
       .then((buf) => {
         if (!live) return
         const gif = parseGIF(buf)

@@ -19,8 +19,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from . import __version__, about, backup, cedict, content, db, guest_categories, hsk, importer, labels, pronounce, readings, resources, reviews
+from .request_layer import RequestLayer
 from .scheduler import DEFAULT_PARAMS, PARAM_DOCS, available
 from .settings import get_settings, update_settings
 
@@ -156,8 +158,21 @@ def install_idempotency(app: FastAPI, now: Callable[[], datetime]) -> None:
             give(key, entry)
 
 
+class App(FastAPI):
+    """Every request goes through the request layer first, and every answer leaves through it: also the one to a fault of our own,
+    which Starlette makes outside everything added with add_middleware()."""
+
+    def __init__(self, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.requests = RequestLayer(super().__call__, STATIC_DIR / "index.html")
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        await self.requests(scope, receive, send)
+
+
 def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
-    app = FastAPI(title="Ziying 字影", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    # no pages with the API's documentation: they load their scripts from other servers
+    app = App(title="Ziying 字影", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.clock = clock or (lambda: datetime.now(UTC))
     db.ensure_layout()
     with closing(db.connect()) as c:  # closing(): `with conn` alone would leave the file open
@@ -911,14 +926,22 @@ def create_app(clock: Callable[[], datetime] | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ import / export / backup
     @app.post("/api/import")
-    async def import_file(
+    def import_file(
         file: UploadFile = File(...),
         entity: str | None = Form(None),
         dry_run: bool = Form(True),
         conn=Depends(get_conn),
     ):
-        data = importer.parse_upload(file.filename or "", await file.read(), entity)
-        return importer.import_content(conn, data, dry_run=dry_run)
+        """With `dry_run` only the report. Without it the file is checked the same way first; once nothing is wrong, a backup is made and
+        then it is written."""
+        data = importer.parse_upload(file.filename or "", file.file.read(), entity)
+        checked = importer.import_content(conn, data, dry_run=True)
+        if dry_run:
+            return checked
+        if checked["errors"]:
+            return {**checked, "dry_run": False}
+        backup.create_backup("before-import")
+        return importer.import_content(conn, data, dry_run=False)
 
     @app.get("/api/import/templates/{entity}.csv")
     def csv_template(entity: str):

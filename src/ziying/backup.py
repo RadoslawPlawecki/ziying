@@ -15,8 +15,10 @@ from pathlib import Path
 
 from . import db
 
+KEEP = {"auto": 14, "before-import": 14}  # how many of the newest; every other kind stays until the user deletes it
 
-def create_backup(prefix: str = "manual", keep_auto: int = 14) -> Path:
+
+def create_backup(prefix: str = "manual") -> Path:
     db.ensure_layout()
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     target = db.backups_dir() / f"ziying-{prefix}-{stamp}.zip"
@@ -39,9 +41,8 @@ def create_backup(prefix: str = "manual", keep_auto: int = 14) -> Path:
             part.replace(target)
         finally:
             part.unlink(missing_ok=True)
-    if prefix == "auto":
-        autos = sorted(db.backups_dir().glob("ziying-auto-*.zip"))
-        for old in autos[:-keep_auto]:
+    if prefix in KEEP:
+        for old in sorted(db.backups_dir().glob(f"ziying-{prefix}-*.zip"))[: -KEEP[prefix]]:
             old.unlink(missing_ok=True)
     return target
 

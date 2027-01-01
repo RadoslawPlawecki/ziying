@@ -130,7 +130,7 @@ def test_the_newest_version_is_the_apps_everywhere(client):
         "uv.lock": locked["version"],
         "about": client.get("/api/about").json()["version"],
         "settings": client.get("/api/settings").json()["version"],
-        "openapi": client.get("/api/openapi.json").json()["info"]["version"],
+        "openapi": client.app.openapi()["info"]["version"],
     }
     assert seen == dict.fromkeys(seen, project["version"])  # uv.lock behind: run `uv lock`
 

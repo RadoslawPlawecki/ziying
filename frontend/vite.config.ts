@@ -3,6 +3,11 @@ import { defineConfig } from 'vite'
 import appearance from './vite-theme-plugin.ts'
 import libraries from './vite-libraries-plugin.ts'
 
+// The app behind the dev server. It only takes writes from its own page, and the dev server's has another port: the proxy names the
+// app's own address for both.
+const APP = 'http://127.0.0.1:8714'
+const app = { target: APP, changeOrigin: true, headers: { origin: APP } }
+
 // Builds straight into the Python package so `uv run ziying` serves it.
 export default defineConfig({
   plugins: [react(), appearance(), libraries()],
@@ -24,5 +29,5 @@ export default defineConfig({
     },
   },
   // CHANGELOG.md, one folder up, is part of the What's new page
-  server: { fs: { allow: ['..'] }, proxy: { '/api': 'http://127.0.0.1:8714', '/media': 'http://127.0.0.1:8714' } },
+  server: { fs: { allow: ['..'] }, proxy: { '/api': app, '/media': app } },
 })

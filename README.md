@@ -618,5 +618,4 @@ GitHub stops the nightly run after 60 days without a commit; **Actions → Night
 Layout: `src/ziying/` has `db.py` (schema and migrations), `scheduler/`, `reviews.py` (queue, answers,
 undo, rebuild, progress), `content.py` (items, completeness, lookup), `pinyin.py`, `cedict.py`,
 `resources.py` (setup), `pronounce.py`, `labels.py`, `importer.py`, `backup.py`, `api.py` and `cli.py`.
-`frontend/src/` holds the React + TypeScript interface. The API is documented at
-<http://127.0.0.1:8714/api/docs> while the app runs.
+`frontend/src/` holds the React + TypeScript interface.

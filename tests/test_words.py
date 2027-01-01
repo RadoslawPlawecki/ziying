@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from datetime import timedelta
 
-from conftest import CONTENT, T0, drain, install_fake_resources, post, upload
+from conftest import BASE_URL, CONTENT, T0, drain, install_fake_resources, post, upload
 
 # 甲 丙 (level 14) and 丁 (level 15) are characters of the fixture; 口 is only an object there.
 WORD = {"text": "甲丙", "pinyin": "jiǎbǐng", "meaning": "First and third", "level": 14, "lesson_order": 2}
@@ -207,7 +207,7 @@ def test_cross_references_read_as_pinyin():
     from ziying.cedict import readable_gloss
 
     assert readable_gloss(["see 過來|过来[guo4 lai2]"]) == "See guòlái"
-    assert readable_gloss(["to come over", "variant of 個|个[ge4]", "also pr. [shang4 mian5]"]) == ("to come over; variant of gè; also pr. shàngmian")
+    assert readable_gloss(["to walk over here", "variant of 個|个[ge4]", "also pr. [shang4 mian5]"]) == ("to walk over here; variant of gè; also pr. shàngmian")
     assert readable_gloss(["population"]) == "population"
     assert readable_gloss(["thing", "stuff", "CL:個|个[ge4],件[jian4]"]) == "thing; stuff"  # a classifier note is no meaning
     assert readable_gloss(["see also 個|个[ge4],件[jian4]"]) == "See also gè,jiàn"
@@ -279,7 +279,7 @@ def test_words_round_trip_through_json_and_csv(loaded, tmp_path, monkeypatch):
 
     from ziying.api import create_app
 
-    fresh = TestClient(create_app(lambda: T0))
+    fresh = TestClient(create_app(lambda: T0), base_url=BASE_URL)
     upload(fresh, CONTENT, dry_run=False)
     rep = upload(fresh, csv_text, dry_run=False, name="words.csv")
     assert rep["applied"] and rep["counts"]["words"]["added"] == 2

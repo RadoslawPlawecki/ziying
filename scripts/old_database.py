@@ -32,7 +32,7 @@ def main() -> None:
 
         c.install_fake_resources(Path(tmp))
         clock = c.Clock(c.T0)
-        client = TestClient(create_app(clock))
+        client = TestClient(create_app(clock), base_url=c.BASE_URL)
         content = json.loads(json.dumps(c.CONTENT))
         content["objects"].append({"glyph": "丁", "meaning": "Nail", "notes": "A note."})
         assert c.upload(client, content, dry_run=False)["applied"]

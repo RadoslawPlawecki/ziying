@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from conftest import FIXTURES, post, rows, upload
+from conftest import BASE_URL, FIXTURES, post, rows, upload
 
 URL = "/api/guest-categories"
 
@@ -116,7 +116,7 @@ def restored(tmp_path, monkeypatch, name: str, data: dict):
     (tmp_path / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
     monkeypatch.setenv("ZIYING_HOME", str(tmp_path / name))
     cli.main(["--data", str(tmp_path / name), "import", str(tmp_path / f"{name}.json"), "--full"])
-    return TestClient(create_app())
+    return TestClient(create_app(), base_url=BASE_URL)
 
 
 def test_a_full_export_keeps_everything_and_doubles_as_an_import(client, tmp_path, monkeypatch):
@@ -138,7 +138,7 @@ def test_a_full_export_keeps_everything_and_doubles_as_an_import(client, tmp_pat
     from ziying.api import create_app
 
     cli.prepare_database()
-    part = TestClient(create_app())
+    part = TestClient(create_app(), base_url=BASE_URL)
     r = part.post("/api/import", files={"file": ("full.json", io.BytesIO(json.dumps(data).encode()))}, data={"dry_run": "false"}).json()
     assert r["applied"] and r["new_categories"] == ["From films"] and guests(part) == {"m-": "From films", "n-": None}
 

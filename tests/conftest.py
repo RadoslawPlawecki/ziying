@@ -7,10 +7,13 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import unquote
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
+BASE_URL = "http://127.0.0.1"  # the app answers to no other name (request_layer.py)
 T0 = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -129,7 +132,7 @@ def env(tmp_path, monkeypatch, prepared):
     shutil.copyfile(empty, db.db_path())
     clock = Clock(T0)
     app.state.clock = clock
-    client = TestClient(app)
+    client = TestClient(app, base_url=BASE_URL)
     client.portal = portal
     return client, clock, tmp_path
 
@@ -147,6 +150,42 @@ def rows(path) -> dict:
     with closing(sqlite3.connect(path)) as c:
         tables = [t for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
         return {t: ([r[1] for r in c.execute(f'PRAGMA table_info("{t}")')], c.execute(f'SELECT * FROM "{t}" ORDER BY rowid').fetchall()) for t in tables}
+
+
+def ask(client, method: str, path: str, headers: dict | list, body: bytes = b""):
+    """A request with exactly this address and these headers, a repeated or a missing one too, past the test client, which would tidy
+    them up: (status, headers, body)."""
+    pairs = list(headers.items()) if isinstance(headers, dict) else headers
+    sent, read = [], [0]
+
+    async def receive():
+        read[0] += 1
+        if read[0] > 1:  # the browser stays connected
+            await anyio.sleep_forever()
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    async def send(message):
+        sent.append(message)
+
+    raw = path.encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": unquote(path.split("?")[0]),
+        "raw_path": raw,
+        "query_string": raw.partition(b"?")[2],
+        "headers": [(k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in pairs],
+        "client": ("127.0.0.1", 50000),
+        "server": ("127.0.0.1", 80),
+    }
+    client.portal.call(client.app, scope, receive, send)
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    found = {k.decode().lower(): v.decode("latin-1") for k, v in start["headers"]}
+    found["body-was-read"] = str(read[0])
+    return start["status"], found, b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
 
 
 def upload(client, payload, dry_run, name="c.json", entity=None):

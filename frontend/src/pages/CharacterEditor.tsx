@@ -937,7 +937,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
       {/* 200 × 200 in the same frame as every stroke box (radius, hairline); a GIF's own paper stays inside it */}
       <div className="stroke-frame">
         {gif.url ? (
-          <GifPlayer key={gif.url} src={gif.url} autoplay loop size={200} label={`Stroke order of ${glyph || ch?.hanzi}`} />
+          <GifPlayer key={gif.url} src={gif.url} file={gif.blob} autoplay loop size={200} label={`Stroke order of ${glyph || ch?.hanzi}`} />
         ) : (
           <span className="muted tiny stroke-frame-note">
             {taken ? '' : gif.state === 'making' ? 'Making the stroke-order GIF…' : glyph ? '' : 'Type a hanzi to make its stroke-order GIF.'}
