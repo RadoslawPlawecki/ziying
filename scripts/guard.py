@@ -5,9 +5,11 @@
     ... guard.py text FILE...                      a release, an issue or a pull request, before it is published ("-": from a pipe)
     ... guard.py tree | history                    every file | and every commit, without my database (for CI, which must not know it)
 
-It stops for my own words (private_data.py, against the real database, read only), databases, backups, exports, recordings, pictures,
-feedback, keys, e-mail addresses, local paths with a user name and names of courses. It says where and of what kind, never the text.
-A check that can't run stops too: exit code 0 only means that everything was looked at.
+It stops for my own words (private_data.py, against the real database, read only), databases, backups, exports, tables, recordings,
+pictures, feedback, keys, e-mail addresses, local paths with a user name and names of courses. It says where and of what kind, never the
+text. Every changed file is read whole, in UTF-8, UTF-16 or UTF-32, also one that git takes for binary; one that can't be read as text
+stops it, except the fonts in their two folders. So does a check that can't run: exit code 0 means that every file was read.
+What it can't know: words of mine that are not in the database, and a text that is packed or encoded in some other way.
 """
 
 from __future__ import annotations
@@ -30,6 +32,11 @@ PLACES = [
     (re.compile(r"\.(db|sqlite3?|db3)([-.].*)?$", re.I), "a database", None),
     (re.compile(r"\.(zip|bak|tar|t?gz|7z|rar)$", re.I), "a backup or an archive", None),
     (re.compile(r"(ziying-export[^/]*|-export|(^|/)export[^/]*)\.(json|csv)$", re.I), "an export", None),
+    (
+        re.compile(r"\.[ct]sv$", re.I),
+        "a table, such as an export",
+        re.compile(r"^src/ziying/(hsk2025/(characters|words)|main_readings|other_readings|word_pinyin)\.tsv$"),
+    ),
     (re.compile(r"\.(mp3|wav|ogg|opus|m4a|aac|flac|webm|mp4|mov|mkv)$", re.I), "a recording", None),
     (re.compile(r"\.(png|jpe?g|gif|webp|bmp|tiff?|heic|avif|pdf)$", re.I), "a picture or a screenshot", None),
     (re.compile(r"(^|/)(\.env[^/]*|id_(rsa|ed25519|ecdsa)[^/]*|credentials[^/]*\.json)$|\.(pem|key|p12|pfx|kdbx)$", re.I), "a key", None),
@@ -53,7 +60,6 @@ LOCAL = re.compile(r"(?i:[a-z]:[\\/]+(users|documents and settings)[\\/]+|(?<![\
 DEPENDABOT = re.compile(r"^Signed-off-by: dependabot\[bot\] <support@github\.com>$", re.M)
 LICENCES = "src/ziying/licenses/"  # the authors' own notices, addresses included
 BUILT = "src/ziying/static/"  # whole libraries, and the texts of files that are looked through themselves
-OWN_BUILD = re.compile(r"^src/ziying/static/|^frontend/src/assets/fonts/")
 
 
 class Stop(Exception):
@@ -109,15 +115,15 @@ class Check:
         for kind in [*by_place(name), *(mine_.in_name(self.own, name) if self.own else ())]:
             self.add(f"{where}{name} (the file)", kind)
 
-    def text(self, name: str, text: str, where: str, number=lambda n: n) -> None:
+    def text(self, name: str, text: str, where: str) -> None:
         for line, kind in by_rule(name, text):
-            self.add(f"{where}{name}:{number(line)}", kind)
+            self.add(f"{where}{name}:{line}", kind)
         if not mine_.LOCK_FILES.search(name) and not name.startswith(BUILT):
             for m in self.courses(name, text):
-                self.add(f"{where}{name}:{number(text.count(chr(10), 0, m.start()) + 1)}", "the name of a course or an app")
+                self.add(f"{where}{name}:{text.count(chr(10), 0, m.start()) + 1}", "the name of a course or an app")
         if self.own and not mine_.LOCK_FILES.search(name):
             for line, kind in mine_.in_text(self.own, name, text):
-                self.add(f"{where}{name}:{number(line)}", kind)
+                self.add(f"{where}{name}:{line}", kind)
 
     def message(self, text: str, where: str) -> None:
         text = DEPENDABOT.sub("", text)
@@ -128,10 +134,16 @@ class Check:
         ]:
             self.add(f"{where}, line {line}", kind)
 
-    def changes(self, diff: str, where: str) -> None:
-        for name, text, numbers in mine_.added(diff):
-            self.file(name, where)
-            self.text(name, text, where, lambda n: numbers[n - 1])
+    def content(self, name: str, raw: bytes, where: str = "") -> None:
+        if mine_.is_font(name, raw):
+            return
+        for kind in by_content(raw[:32]):
+            self.add(f"{where}{name} (the file)", kind)
+        found = mine_.texts(raw)
+        if found is None:
+            self.add(f"{where}{name} (the file)", mine_.UNREADABLE)
+        for text in found or ():
+            self.text(name, text, where)
 
     def person(self, who: str, where: str) -> None:
         if "noreply" not in who:
@@ -156,45 +168,44 @@ def lines(*args: str) -> list[str]:
     return [x for x in git(*args).decode("utf-8", "replace").split("\0" if "-z" in args else "\n") if x]
 
 
-DIFF = ("--format=", "--unified=0", "--no-color", "--no-ext-diff", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/")
+RAW = ("--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff")
 
 
-def blobs(check: Check, found: dict[str, tuple[str, str]]) -> None:
-    """The first bytes of each file by its content's id: {id: (where, name)}."""
-    out, at = git("cat-file", "--batch", stdin="".join(f"{b}\n" for b in found).encode()) if found else b"", 0
-    for blob, (where, name) in found.items():
+def blobs(ids: list[str]):
+    """The content of each file by its id, in the same order."""
+    out, at = git("cat-file", "--batch", stdin="".join(f"{b}\n" for b in ids).encode()) if ids else b"", 0
+    for _ in ids:
         head, _, _ = out[at : at + 200].partition(b"\n")
         if not re.fullmatch(rb"[0-9a-f]+ blob \d+", head):
             raise Stop("a file could not be read")
-        size = int(head.split()[2])
-        for kind in by_content(out[at + len(head) + 1 : at + len(head) + 33]):
-            if not (OWN_BUILD.match(name) and name.endswith(".woff2")):
-                check.add(f"{where}{name} (the file)", kind)
-        at += len(head) + size + 2
+        size, start = int(head.split()[2]), at + len(head) + 1
+        yield out[start : start + size]
+        at = start + size + 1
 
 
-def changed_blobs(raw: list[str], where: str) -> dict[str, tuple[str, str]]:
-    """From the lines of `git diff --raw --no-abbrev`."""
-    found = {}
-    for line in raw:
-        fields, _, name = line.partition("\t")
-        mode, blob = fields.split()[1], fields.split()[3]
-        if mode in ("100644", "100755", "120000") and set(blob) != {"0"}:
-            found.setdefault(blob, (where, name))
-    return found
+def changes(check: Check, raw: list[str], where: str, seen: set[tuple[str, str]]) -> None:
+    """Every file that a commit adds or changes, whole: from `git diff --raw -z`, which also lists what git takes for binary."""
+    changed = []
+    for about, name in zip(raw[::2], raw[1::2], strict=True):
+        _, mode, _, blob, *_ = about.split()
+        check.file(name, where)
+        if mode in ("100644", "100755", "120000") and (blob, name) not in seen:  # not one that is deleted
+            seen.add((blob, name))
+            changed.append((name, blob))
+    for (name, _), content in zip(changed, blobs([b for _, b in changed]), strict=True):
+        check.content(name, content, where)
 
 
 def staged() -> int:
     check = Check()
     check.person(git("var", "GIT_AUTHOR_IDENT").decode(), "the author of the commit")
     check.person(git("var", "GIT_COMMITTER_IDENT").decode(), "the committer")
-    check.changes(git("diff", "--cached", *DIFF[1:]).decode("utf-8", "replace"), "")
-    blobs(check, changed_blobs(lines("diff", "--cached", "--raw", "--no-abbrev", "--no-renames"), ""))
+    changes(check, lines("diff", "--cached", *RAW), "", set())
     return check.done("this commit")
 
 
 def message(path: str) -> int:
-    text = Path(path).read_text(encoding="utf-8", errors="replace").split("# ------------------------ >8", 1)[0]
+    text = Path(path).read_bytes().decode("utf-8", "replace").replace("\r\n", "\n").split("# ------------------------ >8", 1)[0]
     check = Check()
     check.message("\n".join("" if x.startswith("#") else x for x in text.split("\n")), "the commit message")
     return check.done("this commit message")
@@ -230,19 +241,14 @@ def refused(refs: list[list[str]]) -> list[str]:
 
 def commits(check: Check, new: list[str]) -> None:
     """Authors, messages and changes of these commits."""
-    found: dict[str, tuple[str, str]] = {}
+    seen: set[tuple[str, str]] = set()
     for c in new:
         where = f"{c[:7]} "
         author, committer, text = git("log", "-1", "--format=%ae%x00%ce%x00%B", c).decode("utf-8", "replace").split("\0", 2)
         check.person(author, f"{where}(its author)")
         check.person(committer, f"{where}(its committer)")
         check.message(text, f"{where}message")
-        check.changes(git("show", "-m", "--first-parent", *DIFF, c).decode("utf-8", "replace"), where)
-        for blob, place in changed_blobs(
-            lines("show", "-m", "--first-parent", "--root", "--format=", "--raw", "--no-abbrev", "--no-renames", c), where
-        ).items():
-            found.setdefault(blob, place)
-    blobs(check, found)
+        changes(check, lines("show", "-m", "--first-parent", "--root", "--format=", *RAW, c), where, seen)
 
 
 def push(remote: str, given: str) -> int:
@@ -271,25 +277,20 @@ def push(remote: str, given: str) -> int:
 
 def tree(check: Check, commit: str) -> None:
     entries = [(x.split("\t", 1)[1], x.split()[2]) for x in lines("ls-tree", "-r", "-z", commit) if x.split()[1] == "blob"]
-    out, at = git("cat-file", "--batch", stdin="".join(f"{b}\n" for _, b in entries).encode()), 0
-    for name, blob in entries:
-        head, _, _ = out[at : at + 200].partition(b"\n")
-        size, start = int(head.split()[2]), at + len(head) + 1
-        raw, at = out[start : start + size], start + size + 1
+    for (name, _), raw in zip(entries, blobs([b for _, b in entries]), strict=True):
         check.file(name)
-        for kind in by_content(raw[:32]):
-            check.add(f"{name} (the file)", kind)
-        try:
-            check.text(name, raw.decode("utf-8"), "")
-        except UnicodeDecodeError:
-            continue
+        check.content(name, raw)
 
 
 def text(paths: list[str]) -> int:
     check = Check()
     for p in paths:
-        given = sys.stdin.buffer.read().decode("utf-8") if p == "-" else Path(p).read_text(encoding="utf-8")
-        check.message(given, "the text" if p == "-" else Path(p).name)
+        name = "the text" if p == "-" else Path(p).name
+        found = mine_.texts(sys.stdin.buffer.read() if p == "-" else Path(p).read_bytes())
+        if found is None:
+            raise Stop(f"{name} cannot be read as text")
+        for given in found:
+            check.message(given, name)
     return check.done("this text")
 
 

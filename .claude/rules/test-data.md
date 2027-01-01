@@ -24,5 +24,7 @@ paths:
   every commit and push. It prints where a match is and of what kind, never the text, and runs only on the user's computer. A name of the set that turns
   out to be one of the user's is replaced. A match is mended before the commit, never noted down here or left "because it is common"
 - An ordinary word the user has allowed stands in a list in their data folder (`APPROVED` in `private_data.py`), never here: only the user adds one, or says so
-- `guard.py` has every table and column of the database in a list (`TEXTS`, `HARMLESS` in `private_data.py`): a new one is added there in the same change
+- `guard.py` has every table and column of the database in a list (`TEXTS`, `HARMLESS` in `private_data.py`): a new one is added there in the same change,
+  and so is a new setting (`SETTINGS`) once it is clear that it holds no text of the user's
+- `guard.py` reads every changed file whole; one that is no text (except the fonts) or a table (`.csv`, `.tsv`, except the five in `src/ziying/`) stops it
 - Something of the user's that did get out is a reason to stop and say so at once

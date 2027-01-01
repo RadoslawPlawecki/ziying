@@ -80,7 +80,7 @@ def test_cedict_parsing(tmp_path):
     assert cedict.short_gloss(["erhua variant of 一點|一点[yi1 dian3]", "a bit"]) == "a bit"
     assert cedict.short_gloss(["also pr. [shang4 mian5]", "above; the aforementioned"]) == "above; the aforementioned"
     assert cedict.short_gloss(["see 上面|上面[shang4 mian4]", "variant of 跡|迹[ji4]", "CL:個|个[ge4]", "trace"]) == "trace"
-    assert cedict.short_gloss(["a little (Taiwan pr. for 一點|一点[yi1 dian3])"]) == "a little"
+    assert cedict.short_gloss(["a small amount (Taiwan pr. for 一點|一点[yi1 dian3])"]) == "a small amount"
     # only pointers: a reading's hint keeps them, a word's meaning stays empty
     assert cedict.short_gloss(["variant of 跡|迹[ji4]"]) == "variant of 跡|迹[ji4]"
     assert cedict.short_gloss(["variant of 跡|迹[ji4]", "see 跡[ji4]"], fallback=False) == ""

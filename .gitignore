@@ -28,6 +28,11 @@ frontend/node_modules/
 
 # Export files
 ziying-export*.json
+words.csv
+/*.csv
+/*.tsv
+export*.csv
+*-export.csv
 *-export.json
 export*.json
 
