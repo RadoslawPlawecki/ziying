@@ -24,12 +24,13 @@ def create_backup(prefix: str = "manual") -> Path:
     target = db.backups_dir() / f"ziying-{prefix}-{stamp}.zip"
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / "ziying.db"
-        src = sqlite3.connect(db.db_path())
-        dst = sqlite3.connect(copy)
-        with dst:
-            src.backup(dst)  # online backup API: consistent even while the app runs
-        src.close()
-        dst.close()
+        # written anew from what is there, so nothing deleted comes along; consistent even while the app runs
+        with closing(sqlite3.connect(db.db_path())) as src:
+            src.execute("VACUUM INTO ?", (str(copy),))
+        with closing(sqlite3.connect(copy, isolation_level=None)) as dst:
+            if "idempotency" in db.tables(dst):  # kept answers may hold an item that is gone
+                dst.execute("DELETE FROM idempotency")
+                dst.execute("VACUUM")
         part = target.with_suffix(".part")  # a backup that breaks off (a full disk) never looks like a whole one
         try:
             with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as z:

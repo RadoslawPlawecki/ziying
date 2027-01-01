@@ -45,7 +45,7 @@ Everything is in one data folder, by default `~/Ziying` (on Windows `C:\Users\<y
 | `ziying.db` | SQLite database: content, cards, review history, settings |
 | `media/` | Audio, sketches and stroke-order GIFs attached to your items |
 | `resources/` | What `ziying setup` downloaded |
-| `backups/` | Zips made automatically at every start (the last 14 are kept) |
+| `backups/` | Zips made automatically at every start and before every import (the last 14 of each are kept) |
 
 Use another folder with `uv run ziying --data D:\Chinese\Ziying` or the `ZIYING_HOME` variable.
 
@@ -516,10 +516,16 @@ Media paths are relative to `media/`. Only files in the `ziying-*` formats are a
 
 ## Backup, restore, export
 
-- **Automatic backup** at every start; **Back up now** on the Import and backup page; or `uv run ziying backup`.
+- **Automatic backup** at every start and before every import (the last 14 of each are kept); **Back up now** on the Import
+  and backup page; or `uv run ziying backup`.
 - **Restore:** stop the app, then `uv run ziying restore <backup>.zip`. The current data is kept next to it.
 - **Export:** one JSON file with all content, cards, history and settings (`uv run ziying export out.json`);
   `uv run ziying import out.json --full` restores it into an empty data folder.
+- **Who can read it:** the database, the backups and the exports are not encrypted, so other programs on the same computer
+  can read them. Encrypt the disk to protect them when the computer is lost (BitLocker on Windows, FileVault on macOS, LUKS
+  on Linux).
+- **Deleted items:** what you delete is overwritten in the database and is in no later backup. Backups and exports made before
+  that still have it: delete them by hand when it has to be gone.
 
 ## Commands
 

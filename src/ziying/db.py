@@ -12,10 +12,13 @@ environment variable or `--data`):
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
-from datetime import UTC
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 # PRAGMA user_version of a database this app writes. Those before OLDEST_SCHEMA_VERSION (before 0.2) are refused.
 # v0.2 databases (6) are upgraded by migrate_to_v7(), which adds words, and v0.3/v0.4 ones (7) by migrate_to_v8(), which adds
@@ -318,7 +321,23 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA secure_delete = ON")  # what is deleted is overwritten, not only marked as free
     return conn
+
+
+IDEMPOTENCY_KEEP = timedelta(hours=24)  # how long the answer to a write is kept for a repeat of it
+
+
+def tidy(conn: sqlite3.Connection, now: datetime) -> None:
+    """At every start, after the backup: drop the kept answers that are too old, and write the file anew when it has empty pages, which
+    may still hold what was deleted. Whatever fails (a full disk) leaves the data as it is and never stops the app."""
+    try:
+        conn.execute("DELETE FROM idempotency WHERE created_at < ?", ((now - IDEMPOTENCY_KEEP).isoformat(),))
+        if conn.execute("PRAGMA freelist_count").fetchone()[0]:
+            conn.execute("VACUUM")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error as e:
+        log.warning("The database was not tidied up: %s", e)
 
 
 # --------------------------------------------------------------------------- schema and migrations

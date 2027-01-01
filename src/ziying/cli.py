@@ -60,10 +60,12 @@ def _ask(question: str) -> bool:
 def cmd_run(args) -> None:
     import uvicorn
 
-    from . import db, pronounce
+    from . import content, db, pronounce
     from .api import create_app
 
     prepare_database(auto_backup=not args.no_backup)
+    with closing(db.connect()) as c:
+        db.tidy(c, content.utcnow())
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Data folder: {db.data_dir()}")
     print(f"Ziying 字影 running at {url}  (Ctrl+C to stop)")

@@ -7,7 +7,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import closing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from datetime import date as date_type
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -112,7 +112,6 @@ class ConfirmIn(BaseModel):
 
 
 IDEMPOTENCY_HEADER = "Idempotency-Key"
-IDEMPOTENCY_KEEP = timedelta(hours=24)
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -149,7 +148,7 @@ def install_idempotency(app: FastAPI, now: Callable[[], datetime]) -> None:
             if "idempotency" not in db.tables(c):  # a restore just replaced the database: nothing to keep it in
                 return
             with db.Tx(c):
-                c.execute("DELETE FROM idempotency WHERE created_at < ?", (content.iso(t - IDEMPOTENCY_KEEP),))
+                c.execute("DELETE FROM idempotency WHERE created_at < ?", (content.iso(t - db.IDEMPOTENCY_KEEP),))
                 c.execute(
                     "INSERT OR REPLACE INTO idempotency(key, method, path, status, media_type, body, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     (key, method, path, status, media_type, body, content.iso(t)),
