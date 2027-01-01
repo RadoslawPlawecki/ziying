@@ -48,8 +48,10 @@ paths:
 
 ## Adding an API route
 
-- Routes live inside `create_app()` in `src/ziying/api.py`, before the catch-all `spa` route
-- Request models are module-level classes; item payloads are plain dicts that `content.py` validates
+- Routes live in `src/ziying/routes/`, a module with its own `APIRouter` for each part, listed in `ROUTERS` (`src/ziying/api.py`); the catch-all `spa` route
+  (`pages.py`) stays last. A route that needs the time takes `now=Depends(clock)` and calls it
+- A GET changes nothing: another page can make the browser ask
+- Request models are module-level classes; item payloads are plain dicts (`Data`) that `content.py` validates; whole numbers are `Int`, in SQLite's range
 - Raise `ValueError` for bad input (400), `FieldError` to name the field, `Incomplete` for missing fields
 - An `IntegrityError` becomes a 409 by itself; catch `KeyError` and raise a 404
 - A destructive route makes a backup first and needs an explicit confirmation (`/api/rebuild`)
@@ -59,6 +61,16 @@ paths:
 - An answer may carry `answered_at` (one kept while the server was down): `answer_time()` moves it to the nearest allowed time,
   `stored_answer()` finds one stored before, also after its key was dropped
 - Test it with the `client` or `loaded` fixture of `tests/conftest.py` (temporary folder, fake clock)
+
+## What comes from outside
+
+- Every write goes through the request layer (`src/ziying/request_layer.py`), the outermost: Host, Origin, sizes, and the headers of every answer. Nothing goes
+  around it; the dev server adapts to it (`frontend/vite.config.ts`), never the other way round. A test client needs `base_url="http://127.0.0.1"`
+- Every path from a request or a file goes through `paths.relative()`, before anything touches the disk, then `paths.inside()` for the folder
+- A new type of upload needs its extension and its first bytes (`UPLOADS`), and its content type (`TYPES`), in `src/ziying/media.py`
+- A new source of scripts, pictures or sounds in the page needs a place in `content_security_policy()`; the walkthrough's round `policy` has to show it
+- Types and ranges are checked where the data comes in (`src/ziying/checks.py`), with a readable `ValueError`. Never a general `except TypeError`
+- A cell of a CSV export that a spreadsheet would take for a formula gets an apostrophe (`csv_cell()`), which the import takes off again
 
 ## Scheduler
 

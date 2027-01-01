@@ -106,9 +106,16 @@ def test_the_apps_own_page_and_a_command_line_may_write(client, more):
     assert ask(client, method, path, {"Host": "127.0.0.1:8714", "Content-Type": "application/json", **more}, body)[0] == 200
 
 
+def routes(client):
+    """Those of each part of the API, and those of the app itself."""
+    from ziying.api import ROUTERS
+
+    return [r for part in ROUTERS for r in part.router.routes] + list(client.app.routes)
+
+
 def test_every_writing_route_is_behind_the_same_rule(client):
     """Not only those of today: whatever is not GET, HEAD or OPTIONS."""
-    writing = [(m, r.path) for r in client.app.routes for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD", "OPTIONS")]
+    writing = [(m, r.path) for r in routes(client) for m in getattr(r, "methods", None) or () if m not in ("GET", "HEAD", "OPTIONS")]
     assert len(writing) > 30
     for method, path in writing:
         assert ask(client, method, re.sub(r"\{[^}]*\}", "1", path), {"Host": "127.0.0.1", "Sec-Fetch-Site": "cross-site"})[0] == 403, (method, path)
@@ -134,7 +141,7 @@ def test_reading_changes_nothing(loaded):
     values = {"sid": sid, "entity": "characters", "hanzi": "甲", "name": "x.zip", "path": "audio/x.mp3", "full_path": "x"}
     query = {"date": "2026-12-06", "glyph": "甲", "levels": "1", "entity": "characters", "type": "guest", "pinyin": "jiǎ"}
     asked = 0
-    for route in loaded.app.routes:
+    for route in routes(loaded):
         if "GET" in (getattr(route, "methods", None) or ()):
             loaded.get(re.sub(r"\{(\w+)[^}]*\}", lambda m: str(values.get(m[1], 1)), route.path), params=query)
             asked += 1

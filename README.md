@@ -624,5 +624,6 @@ GitHub stops the nightly run after 60 days without a commit; **Actions → Night
 
 Layout: `src/ziying/` has `db.py` (schema and migrations), `scheduler/`, `reviews.py` (queue, answers,
 undo, rebuild, progress), `content.py` (items, completeness, lookup), `pinyin.py`, `cedict.py`,
-`resources.py` (setup), `pronounce.py`, `labels.py`, `importer.py`, `backup.py`, `api.py` and `cli.py`.
+`resources.py` (setup), `pronounce.py`, `labels.py`, `importer.py`, `backup.py`, `request_layer.py` (what may ask the server for
+something), `paths.py`, `media.py` and `checks.py` (everything that comes from outside), `api.py`, `routes/` and `cli.py`.
 `frontend/src/` holds the React + TypeScript interface.

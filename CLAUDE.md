@@ -39,26 +39,26 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `src/ziying/content.py`: items, completeness, card sync, levels, word unlocking
 - `src/ziying/reviews.py`: queue, sessions, answering, undo, rebuild, statistics
 - `src/ziying/importer.py`: import, export, full restore; `src/ziying/backup.py`: backup zips
-- `src/ziying/api.py`: every route; `src/ziying/cli.py`: every command
+- `src/ziying/api.py`: the app, error answers, idempotency; `src/ziying/routes/`: every route, a module a part, `pages.py` last; `src/ziying/cli.py`: every command
+- From outside: `src/ziying/request_layer.py` (who may ask, sizes, headers), `src/ziying/paths.py`, `src/ziying/media.py` (file types), `src/ziying/checks.py` (types, ranges)
 - `src/ziying/resources.py`: what `setup` downloads; `src/ziying/licenses/`: licence texts; `src/ziying/pronounce.py`: recordings
 - `frontend/src/pages/`: one file per page, routed in `frontend/src/App.tsx`
 - `frontend/src/components/`: shared parts. Dialogs: `Modal` in `Pickers.tsx` on `DialogFrame.tsx`; `CreateDialog.tsx`,
   `ItemDialog.tsx`, `Select.tsx`, `Field.tsx`, `Toast.tsx`, `GroupedList.tsx`, `CardRows.tsx`, `StateBar.tsx`, `Peek.tsx`, `History.tsx`, `Pager.tsx`, `TipButton.tsx` (every tooltip: `Tipped`, `TipButton`); the tables' columns: `tableColumns.ts` (Places has its own)
 - `frontend/src/autoFill.ts`: values filled in for a hanzi, `ExistingCard.tsx`: "You already have this"; `frontend/src/components/anchor.ts`: popovers on `<body>`; `DayPanel.tsx` beside it: a day's cards in the panel
-- `frontend/src/theme/`: colours (`themes.ts`), fonts (`fonts.ts`), background patterns (`patterns.ts`)
-- `frontend/src/entry.ts`: where a page was opened from; `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages
+- `frontend/src/entry.ts`: where a page was opened from; `frontend/src/components/LeaveForm.tsx`: Esc and saving on form pages; `frontend/src/motion.ts`: the motion tokens;
+  `frontend/src/layoutMove.ts`, `frontend/src/peekRoom.ts`: the layout moves
 - `frontend/src/format.ts`: every date, time and number shown; `frontend/src/toastText.ts`: every toast's text
 - `frontend/src/sceneMarks.ts`: a scene's formatting, plain text (`**bold**`, `{guest:Linda}`), drawn by `SceneText.tsx`, never as HTML;
   written in `SceneEditor.tsx` (Tiptap, loaded on its own; `sceneDoc.ts`: a highlight is one node); an unchanged line stays as it was
 - `frontend/src/scroll.ts`: where the page scrolls (`<main>` from 760 px up); `frontend/src/viewport.ts`: what a phone's keyboard leaves (`--vvh`)
 - `frontend/src/settingsIndex.ts`: every setting by name, for the global search and Settings' pages on a phone (`More.tsx`); `frontend/src/importFile.ts`: a file to import, read once
-- `frontend/src/motion.ts`: the motion tokens; `frontend/src/layoutMove.ts`, `frontend/src/peekRoom.ts`: the layout moves
 - `CHANGELOG.md`: the text of What's new (`WhatsNew.tsx`), a sentence a series in its introduction (`frontend/src/changelog.ts`); `pyproject.toml` alone holds the version (`about.py`)
 - `frontend/src/api.ts`: typed API client. GET cache: a page whose data is fresh (60 s) and untouched by a write
   since (`affects()`) opens at once, never with old numbers; every write carries an idempotency key
-- `frontend/src/connection.ts`: asking a stopped server again; `frontend/src/keptAnswer.ts`: the one answer it did not take
-- `frontend/src/shortcuts.ts`: every keyboard shortcut; `frontend/src/nav.ts`: pages and their G keys
-- `tests/`: backend tests and repository scans; frontend tests: `frontend/src/*.test.ts(x)`; CI: `.github/workflows/`, `.claude/rules/ci.md`
+- `frontend/src/connection.ts`: asking a stopped server again; `frontend/src/keptAnswer.ts`: the one answer it did not take; `frontend/src/shortcuts.ts`: every keyboard shortcut;
+  `frontend/src/nav.ts`: pages and their G keys; `frontend/src/webAddress.ts`: source links
+- `frontend/src/theme/`: colours, fonts, patterns; `tests/`: backend tests and repository scans; `frontend/src/*.test.ts(x)`; CI: `.github/workflows/`, `.claude/rules/ci.md`
 
 ## Domain vocabulary
 
@@ -117,9 +117,9 @@ Playwright walkthrough, against a scratch app (never the user's):
 
 - `~/Ziying` is the user's real data and the default of every command. Pass `--data` or set `ZIYING_HOME`
 - On Windows a running app locks `ziying.exe`: after a version change `uv run` fails until the app is stopped. `uv run --no-sync <command>` works meanwhile. Never stop the user's app
-- SQLite connections need `check_same_thread=False`, and each request gets its own (`get_conn` in `api.py`)
+- SQLite connections need `check_same_thread=False`, and each request gets its own (`get_conn` in `src/ziying/routes/common.py`)
 - `with db.connect() as c` does not close the connection: use `contextlib.closing`
-- Pydantic request models live at module level in `api.py`; inside a function FastAPI reads the body as a query parameter and answers 422
+- Pydantic request models live at module level in `src/ziying/routes/`; inside a function FastAPI reads the body as a query parameter and answers 400
 - CLI commands open the database through `_open()` or `prepare_database()`: `connect()` alone fails when the data folder is missing, and skips the backup before a migration
 - New cards are ordered by the lesson position of characters of the item's own level only: a character of another
   level that uses the same guest, place or object must not move it (`ORDER_SQL` in `reviews.py`). Without a stored position
