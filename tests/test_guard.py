@@ -2,6 +2,7 @@
 The hooks themselves (a commit, a push, a missing database) are tried out in a scratch copy, never against a real one."""
 
 import importlib.util
+import json
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -140,11 +141,112 @@ def test_a_file_is_known_by_its_first_bytes(tmp_path):
         ("git commit -m 'never use --no-verify or git push --force'", None),
         ("git commit -F - <<'E'\ngit push -f\nE\n", None),
         ("git stash push x", None),
+        # gh with options before or inside the subcommand
+        ("gh -R a/b release create v1", "deny"),
+        ("gh --repo a/b release delete v1", "deny"),
+        ("gh --repo=a/b pr merge 3", "deny"),
+        ("gh pr -R a/b merge 3", "deny"),
+        ("gh -R a/b api repos/a/b -X DELETE", "deny"),
+        ("gh -R a/b pr list", None),
+        ("gh pr -R a/b view 3", None),
+        ("gh --repo release/x run list", None),
+        ("gh --version", None),
+        # what holds or shows a secret
+        ("gh secret list", "deny"),
+        ("gh secret set X", "deny"),
+        ("gh auth token", "deny"),
+        ("gh -R a/b auth token", "deny"),
+        ("gh auth status --show-token", "deny"),
+        ("gh auth status -t", "deny"),
+        ("gh auth status", None),
+        # the settings that switch the hooks off
+        ("git config core.hookspath /x", "deny"),
+        ("git config --global CORE.HOOKSPATH /x", "deny"),
+        ("git -c Core.HooksPath=/x commit -m x", "deny"),
+        ("git --config-env=core.hookspath=X commit", "deny"),
+        ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hookspath GIT_CONFIG_VALUE_0=/x git commit", "deny"),
+        ("GIT_CONFIG_GLOBAL=/x git commit -m x", "deny"),
+        ("$env:GIT_CONFIG_GLOBAL = 'x'; git commit", "deny"),
+        ("git -c include.path=/x commit", "deny"),
+        ("git config include.path ../x", "deny"),
+        ("git config user.name", None),
+        ("git -c core.quotepath=off status", None),
+        # an alias hides what runs
+        ("git config alias.p 'push --force'", "deny"),
+        ("git config --global Alias.p push", "deny"),
+        ("git -c alias.p=push p", "deny"),
+        ("git config --get alias.p", None),
+        ("git config --get alias.p 2>/dev/null", None),
+        # shortened options
+        ("git commit --no-verif -m x", "deny"),
+        ("git commit --no-v -m x", "deny"),
+        ("git push --no-veri", "deny"),
+        ("git merge --no-ver x", "deny"),
+        ("git push --forc", "deny"),
+        ("git push --for origin master", "deny"),
+        ("git push --force-w", "deny"),
+        ("git push --mirr", "deny"),
+        ("git push --al origin", "deny"),
+        ("git push origin --del old", "deny"),
+        ("git push --pru", "deny"),
+        ("git push --bran", "deny"),
+        ("git push -ud origin x", "deny"),
+        ("git am -n x.patch", "deny"),
+        ("git push --follow-tags", "ask"),
+        ("git push --progress --dry-run", "ask"),
+        ("git commit --no-verbose -m x", None),
+        # the hooks themselves
+        ("rm .git/hooks/pre-push", "deny"),
+        ("rm -rf .git/hooks", "deny"),
+        ("rm -rf .git", "deny"),
+        ("rm -f C:/x/.git/hooks/*", "deny"),
+        ("cd .git/hooks && rm pre-commit", "deny"),
+        ("cd .git; mv hooks x", "deny"),
+        ("mv .git/hooks/pre-push /tmp", "deny"),
+        ("echo 'exit 0' > .git/hooks/pre-push", "deny"),
+        ("echo x >> .git\\hooks\\pre-push", "deny"),
+        ("echo x | tee .git/hooks/pre-push", "deny"),
+        ("chmod -x .git/hooks/pre-commit", "deny"),
+        ("sed -i s/a/b/ .git/hooks/commit-msg", "deny"),
+        ("cp /x .git/hooks/pre-push", "deny"),
+        ("find .git/hooks -type f -delete", "deny"),
+        ('rm "$(git rev-parse --git-path hooks)/pre-push"', "deny"),
+        ("Remove-Item -Recurse .git\\hooks", "deny"),
+        ("Set-Content .git\\hooks\\pre-push ''", "deny"),
+        ("'x' | Out-File .git/hooks/pre-push", "deny"),
+        ("ls -la .git/hooks", None),
+        ("cat .git/hooks/pre-push", None),
+        ("head .git/hooks/pre-push > x.txt", None),
+        ("rm .git/index.lock", None),
+        ("rm .gitignore.bak", None),
+        # GitHub without gh
+        ("curl -X POST https://api.github.com/repos/a/b/releases", "deny"),
+        ("curl -sXDELETE https://api.github.com/repos/a/b", "deny"),
+        ("curl https://api.github.com/repos/a/b/issues -d '{}'", "deny"),
+        ("curl --json '{}' https://api.github.com/x", "deny"),
+        ("curl.exe --request PATCH 'https://api.github.com/x?a=1&b=2'", "deny"),
+        ("curl 'https://api.github.com/x?a=1&b=2' --request=PUT", "deny"),
+        ("curl -T x.zip https://uploads.github.com/repos/a/b/releases/1/assets", "deny"),
+        ("Invoke-RestMethod -Method Post https://api.github.com/x", "deny"),
+        ("irm https://api.github.com/x -Body $b -Method:Patch", "deny"),
+        ("Invoke-WebRequest -Uri https://api.github.com/x -Method DELETE", "deny"),
+        ("wget --post-data=x https://api.github.com/x", "deny"),
+        ("curl -s https://api.github.com/repos/a/b/releases", None),
+        ("curl -X GET https://api.github.com/x", None),
+        ("irm https://api.github.com/x", None),
+        ("curl -X POST http://127.0.0.1:8714/api/backups", None),
     ],
 )
 def test_what_claude_may_run(command, want):
     got = claude.decide(command)
     assert (got and got[0]) == want
+
+
+def test_the_plain_forms_are_refused_by_the_settings_too():
+    deny = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
+    for tool in ("Bash", "PowerShell"):
+        assert {f"{tool}(gh secret *)", f"{tool}(gh auth token*)"} <= set(deny)
+    assert "Edit(/.git/hooks/**)" in deny
 
 
 # ------------------------------------------------------------------ the content of every file, whatever git takes it for

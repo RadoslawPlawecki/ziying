@@ -36,7 +36,8 @@
       "PowerShell(gh gist delete *)", "PowerShell(gh cache delete *)", "PowerShell(gh api -X*)", "PowerShell(gh api * -X*)",
       "PowerShell(gh api --method*)", "PowerShell(gh api * --method*)", "PowerShell(gh api -f*)", "PowerShell(gh api * -f*)",
       "PowerShell(gh api -F*)", "PowerShell(gh api * -F*)", "PowerShell(gh api --field*)", "PowerShell(gh api * --field*)",
-      "PowerShell(gh api --raw-field*)", "PowerShell(gh api * --raw-field*)", "PowerShell(gh api --input*)", "PowerShell(gh api * --input*)"
+      "PowerShell(gh api --raw-field*)", "PowerShell(gh api * --raw-field*)", "PowerShell(gh api --input*)", "PowerShell(gh api * --input*)",
+      "Bash(gh secret *)", "PowerShell(gh secret *)", "Bash(gh auth token*)", "PowerShell(gh auth token*)", "Edit(/.git/hooks/**)"
     ]
   },
   "hooks": {
