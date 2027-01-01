@@ -17,6 +17,16 @@ What is different in Ziying, version by version.
 
 ## [Unreleased]
 
+### Fixed
+- Only the app's own page can read or change the data. Other websites in the same browser can't.
+- Before an import changes anything, the app makes a backup. The newest 14 of these are kept.
+- Deleted items are gone from the database and from every new backup. Older backups may still hold them.
+- Uploads take only real recordings and pictures, up to 20 MiB. Files to import can have up to 50 MiB.
+- Broken import files and numbers that are too large get a message that says what is wrong.
+- Imports and restores only take files that stay inside the data folder.
+- Source links have to be web addresses. Anything else saved earlier shows as plain text.
+- In a spreadsheet, every cell of words.csv opens as text, never as a formula.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added
