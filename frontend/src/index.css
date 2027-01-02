@@ -1116,7 +1116,7 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--draw-gap);
 }
 .drawpad-surface {
   position: relative;
@@ -4059,10 +4059,6 @@ button.heat:focus-visible {
 .attention-section {
   margin-top: var(--space-5);
 }
-.attention-section h2 {
-  display: flex;
-  align-items: center;
-}
 .fixer {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -5027,6 +5023,8 @@ a[lang='zh-CN'],
 /* the toolbar over the canvas, one height in both modes; "Yours" and "Correct" stand on its line once the drawing is compared */
 .card-prompt {
   --draw-bar: 32px;
+  /* from the toolbar, and from the captions, to the square: in both modes, while it is measured and after Show answer */
+  --draw-gap: var(--space-3);
 }
 @media (pointer: coarse) {
   .card-prompt {
@@ -5036,7 +5034,7 @@ a[lang='zh-CN'],
 .writing-area {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--draw-gap);
 }
 .writing-head {
   display: flex;
@@ -5113,7 +5111,7 @@ a[lang='zh-CN'],
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--draw-gap);
 }
 .correct-box {
   position: relative;
@@ -5358,6 +5356,12 @@ a[lang='zh-CN'],
 .card-answer > .used-in:not(:first-child) {
   border-top: 1px solid var(--border);
   padding-top: var(--space-5);
+}
+/* a heading with the number of what stands under it in a chip (UsedIn, Needs attention) */
+.count-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .used-in-title {
   margin: 0;

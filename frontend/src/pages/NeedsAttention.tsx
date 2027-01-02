@@ -52,7 +52,7 @@ export default function NeedsAttentionPage() {
   const section = (entity: Entity, title: string, rows: AttentionRow[]) =>
     rows.length > 0 && (
       <section className="attention-section">
-        <h2>
+        <h2 className="count-title">
           {title} <span className="count-chip">{rows.length}</span>
         </h2>
         {rows.map((r) => (

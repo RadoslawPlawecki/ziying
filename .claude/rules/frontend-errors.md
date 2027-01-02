@@ -34,7 +34,7 @@ paths:
 
 - Scene (write) and Object cards are only drawn: no field, the canvas in the middle, nothing takes the focus, so D, C and Enter act at once
 - Over the canvas and exactly as wide, the same in Guided and Free: the control at its left edge with D's cap in the mode it leads to, Clear
-  at its right edge, off while the canvas is empty (Guided: until a stroke is accepted); 8 px to the canvas. From 220 px (200 without caps)
+  at its right edge, off while the canvas is empty (Guided: until a stroke is accepted); 12 px to the canvas (`--draw-gap`, under "Yours" and "Correct" too). From 220 px (200 without caps)
   up everything fits, 12 px or more between the two; D and C: 17 px square, 11 px letter, 6 px after the word, none on touch screens
 - No text under the canvas: the card is as high in Guided as in Free. A mistake (2 s, `SAY_MS`), then the result ("Finished with 1
   correction") take the place of the sentence under the keyword (`PromptLine.tsx`, the room of the longest text kept) and colour the frame,

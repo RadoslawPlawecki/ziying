@@ -349,7 +349,7 @@ export function UsedIn({
   const shown = all ? chips : chips.slice(0, SHOWN)
   return (
     <section className="used-in" aria-label={title}>
-      <h3 className="used-in-title">
+      <h3 className="used-in-title count-title">
         {title}
         {!noCount && (
           <>

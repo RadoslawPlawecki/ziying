@@ -5258,12 +5258,12 @@ async function ratingRound(browser) {
       h = g0.boxes,
       near = (a, b) => Math.abs(a - b) <= 1
     step(
-      `drawing toolbar, ${name}: slider and Clear in the same boxes in both modes, the canvas still${touch ? '' : '; D in the mode it leads to'}; as wide as the canvas, 8 px over it, Clear off while it is empty`,
+      `drawing toolbar, ${name}: slider and Clear in the same boxes in both modes, the canvas still${touch ? '' : '; D in the mode it leads to'}; as wide as the canvas, 12 px over it, Clear off while it is empty`,
       m.bars.every((x) => JSON.stringify({ ...x.boxes, options: touch && x.boxes.options }) === JSON.stringify({ ...h, options: touch && h.options })) &&
         [g0.off, f0.off, f1.off].join() === 'true,true,false' &&
         near(h.head[0], h.canvas[0]) &&
         near(h.head[2], h.canvas[2]) &&
-        near(h.canvas[1] - h.head[1] - h.head[3], 8) &&
+        near(h.canvas[1] - h.head[1] - h.head[3], 12) &&
         near(h.slider[0], h.head[0]) &&
         near(h.clear[0] + h.clear[2], h.head[0] + h.head[2]) &&
         h.clear[0] - h.slider[0] - h.slider[2] >= 8 &&
@@ -5274,12 +5274,12 @@ async function ratingRound(browser) {
     {
       const { yours, correct, under } = m.pair
       step(
-        `after a free drawing, ${name}: a number where each stroke began, none for a tap and none before the answer, the same disc as in "Correct", whole at the edge; 8 px under the captions`,
+        `after a free drawing, ${name}: a number where each stroke began, none for a tap and none before the answer, the same disc as in "Correct", whole at the edge; 12 px under the captions`,
         early === 0 &&
           yours.map((x) => x.n).join() === '1,2' &&
           yours[0].at.every((v) => Math.abs(v - start) <= 1) &&
           yours.every((x) => x.whole && x.look === correct[0]) &&
-          under === 8,
+          under === 12,
         JSON.stringify({ early, start, yours, correct: correct[0], under }),
       )
       delete m.pair.yours
@@ -7299,12 +7299,24 @@ async function tabCapRound(browser) {
       await page.keyboard.press('Enter')
       await page.waitForSelector('.rating-buttons')
       const after = await page.locator('.key-hint').count()
+      const heads = await page.evaluate(() =>
+        [...document.querySelectorAll('h2, h3')]
+          .filter((t) => t.querySelector('.count-chip'))
+          .map((t) => {
+            const r = document.createRange()
+            r.selectNodeContents(t.firstChild)
+            const a = r.getBoundingClientRect(),
+              b = t.querySelector('.count-chip').getBoundingClientRect()
+            return [b.left - a.right, Math.abs(b.top + b.bottom - a.top - a.bottom) / 2].map((v) => Math.round(v * 10) / 10)
+          }),
+      )
       all[`${kind} ${name}`] = {
         caps: [none, first, second].map((m) => m.map((f) => f.cap).join('|')).join(' '),
         still: new Set([none, first, second].map((m) => m.map((f) => f.still).join())).size === 1,
         room: [...new Set(first.map((f) => f.room))].join(),
         said,
         after,
+        heads,
       }
       await context.close()
     }
@@ -7322,6 +7334,35 @@ async function tabCapRound(browser) {
     JSON.stringify(all),
   )
   await put('/api/settings', { word_unlock: unlock })
+  // Needs attention: the same heading
+  const { context, page } = await newPage(browser, { width: 1300, height: 900 })
+  // an import cannot leave a guest without its name any more: the answer is made up
+  await page.route('**/api/needs-attention', (r) =>
+    r.fulfill({
+      json: {
+        total: 1,
+        guests: [{ id: 1, key: 'd-', name: null, level: 1, problems: ['name is missing'], fields: ['name'], values: {}, spot: null }],
+        places: [],
+        objects: [],
+        characters: [],
+      },
+    }),
+  )
+  await go(page, '#/attention')
+  await page.waitForSelector('.attention-section')
+  const attention = await page.evaluate(() => {
+    const t = document.querySelector('.attention-section h2')
+    const r = document.createRange()
+    r.selectNodeContents(t.firstChild)
+    return Math.round((t.querySelector('.count-chip').getBoundingClientRect().left - r.getBoundingClientRect().right) * 10) / 10
+  })
+  await context.close()
+  const heads = Object.values(all).flatMap((m) => m.heads)
+  step(
+    'a heading with a number (Used in words, Characters, Needs attention): 8 px between them, the chip on the middle of the line',
+    heads.length >= 2 && heads.every(([gap, off]) => Math.abs(gap - 8) <= 0.5 && off <= 1) && Math.abs(attention - 8) <= 0.5,
+    JSON.stringify({ heads, attention }),
+  )
 }
 
 /** Every way out of a form with unsaved changes: Keep editing leaves it all as it was, Discard goes where the user was going. */
