@@ -1,9 +1,11 @@
 // What is typed on a page that is no form of its own (Settings on a wide screen, the small forms of Needs attention, New category): every
-// way out asks first, as in a form.
+// way out asks first, as in a form. And a review opened again is a new one, also while the last one is still fading out.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearApiCache } from './api'
 import App, { navigate, setLeaveGuard } from './App'
+import { MotionGlobalConfig } from 'motion/react'
+import { MOTION } from './motion'
 import { SettingsProvider } from './settings'
 import { errorResponse, mockFetch, testSettings, tick, toastTexts, type Call } from './testUtils'
 
@@ -26,6 +28,8 @@ const row = (id: number, key: string) => ({
   spot: null,
 })
 const attention = (rows: unknown[]) => ({ total: rows.length, characters: rows, guests: [], places: [], objects: [] })
+const fade = MOTION as { page: number },
+  usualFade = fade.page
 let calls: Call[]
 let answers: (url: string, method: string) => unknown // for one test: undefined takes the usual answer
 
@@ -50,6 +54,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   setLeaveGuard(null)
+  fade.page = usualFade
+  MotionGlobalConfig.skipAnimations = true
   vi.unstubAllGlobals()
 })
 const settle = (ms = 80) =>
@@ -229,4 +235,29 @@ describe('Needs attention, a small form that saves', () => {
     await waitFor(() => expect(page().querySelectorAll('.fixer')).toHaveLength(1))
     expect(browserAsks()).toBe(false)
   })
+})
+
+it('a review opened again while the last one still fades out is a new one, with its own card types', async () => {
+  const started: unknown[] = []
+  const post = window.fetch
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+    if (url === '/api/sessions') started.push(JSON.parse(String(init?.body)).kinds)
+    return post(url, init)
+  })
+  answers = (url) => {
+    if (url === '/api/sessions') return { session_id: started.length }
+    if (/^\/api\/sessions\/\d+\/next/.test(url)) return new Promise(() => {}) // its first card is on its way
+  }
+  await open('#/review?mode=all&kinds=guest', '*')
+  await waitFor(() => expect(started).toEqual([['guest']]))
+  MotionGlobalConfig.skipAnimations = false
+  fade.page = 3000 // drawing a page takes longer here than the fade itself
+  act(() => {
+    window.location.hash = '#/levels'
+  })
+  await waitFor(() => expect(document.querySelectorAll('.page-frame')).toHaveLength(2)) // the review is on its way out
+  act(() => {
+    window.location.hash = '#/review?mode=all&kinds=object'
+  })
+  await waitFor(() => expect(started).toEqual([['guest'], ['object']]), SLOW)
 })

@@ -7571,6 +7571,32 @@ async function leavingRound(browser) {
   }
   await put('/api/settings', { ui_font: font })
   step('New category, "Discard this new category?": both buttons on one line at the right edge', feet.join() === 'true,0,true,0', feet.join())
+
+  // a review left and opened again at once, with other card types, while it still fades out
+  const { context, page } = await newPage(browser, { width: 1300, height: 900 })
+  const started = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/sessions')) started.push(JSON.parse(r.postData()).kinds.join())
+  })
+  await go(page, '#/review?mode=new&kinds=guest')
+  await page.waitForSelector('.card-layout')
+  const frames = await page.evaluate(async () => {
+    const two = () => document.querySelectorAll('main .page-frame').length
+    location.hash = '#/settings/licences'
+    for (let n = 0; n < 300 && two() < 2; n++) await new Promise(requestAnimationFrame)
+    const were = two()
+    location.hash = '#/review?mode=new&kinds=object'
+    return were
+  })
+  for (let n = 0; n < 50 && started.length < 2; n++) await pause(100)
+  await settled(page)
+  const shown = await page.locator('.page-frame:not([inert]) .card-layout').count()
+  step(
+    'a review left and opened again with other card types while it still fades out is a new one',
+    frames === 2 && started.join('|') === 'guest|object' && shown === 1,
+    JSON.stringify({ frames, started, shown }),
+  )
+  await context.close()
 }
 
 /** A drawn card, Scene (write) and Object: no field, the canvas in the middle and on phones as wide as the card's content; the row over it

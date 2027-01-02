@@ -413,7 +413,7 @@ export default function App() {
   const seg = p.split('/')
   const form = route.nth // a form is a new one each time it is opened, also while the same one is still fading out
   let page
-  if (p === '/review') page = <ReviewPage params={route.params} />
+  if (p === '/review') page = <ReviewPage key={form} params={route.params} />
   else if (/^\/summary\/\d+$/.test(p)) page = <SummaryPage key={seg[2]} id={Number(seg[2])} />
   else if (p === '/characters/new')
     page = <CharacterEditor key={form} id={null} prefill={route.params.get('hanzi') ?? undefined} mainReading={route.params.get('reading') === 'main'} />
