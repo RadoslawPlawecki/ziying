@@ -93,7 +93,7 @@ PARAM_DOCS: dict[str, str] = {
     "lapse_multiplier": "Share of the old interval kept after Incorrect (0 = full reset)",
     "minimum_lapse_interval": "Shortest interval (days) after relearning",
     "maximum_interval": "In days",
-    "fuzz": "0.05 makes intervals up to 5% shorter or longer, so that cards learned together do not all return on one day.",
+    "fuzz": "0.05 makes intervals up to 5% shorter or longer, so that cards learned together do not all return on one day",
     "fuzz_min_interval": "Intervals shorter than this (days) are not randomised",
     "slow_answer_seconds": "If set: thinking longer than this shortens Good/Too easy intervals",
     "slow_answer_factor": "Multiplier used by the slow-answer adjustment",

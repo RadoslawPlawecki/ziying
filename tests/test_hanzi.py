@@ -1,5 +1,6 @@
 """Which characters count as Chinese: the same in the app and on the server, and what that means for saving and importing."""
 
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -60,6 +61,25 @@ def test_a_new_character_is_one_chinese_character(stocked):
         assert not rep["applied"] and rep["errors"] == [f"character {h}: it must be one Chinese character"]
     assert post(stocked, "/api/content/characters", {**WHOLE, "hanzi": "〇"})["hanzi"] == "〇"
     assert upload(stocked, {"characters": [{**WHOLE, "hanzi": "二"}]}, dry_run=False)["applied"]
+
+
+def test_a_full_export_always_goes_back_in(stocked, tmp_path):
+    assert upload(stocked, {"characters": [{**WHOLE, "hanzi": "二"}]}, dry_run=False)["applied"]
+    with closing(sqlite3.connect(stocked.home / "ziying.db")) as c, c:  # as an earlier version took them
+        c.executemany("UPDATE character SET hanzi = ? WHERE hanzi = ?", [("あ", "十"), ("ㅎ", "二")])
+    raw = stocked.get("/api/export").content
+    full = json.loads(raw)
+    assert {ch["hanzi"] for ch in full["characters"]} == {"あ", "ㅎ"}
+    with closing(db.connect(tmp_path / "empty.db")) as c:
+        db.init_db(c)
+        # the same characters in a content file are new ones, and refused
+        content = {"format": importer.CONTENT_FORMAT, **{k: full[k] for k in ("levels", "guests", "places", "objects", "characters")}}
+        rep = importer.import_content(c, content, dry_run=False)
+        assert not rep["applied"] and sorted(rep["errors"]) == [f"character {h}: it must be one Chinese character" for h in "あㅎ"]
+        for dry_run in (True, False):
+            rep = importer.import_content(c, importer.parse_upload("export.json", raw), dry_run=dry_run)
+            assert rep["errors"] == [] and rep["applied"] is not dry_run
+        assert importer.export_full(c)["characters"] == full["characters"]
 
 
 def test_what_is_saved_already_stays(stocked, tmp_path):

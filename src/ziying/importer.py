@@ -244,7 +244,8 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
         if not exists and values.get("level") is None:
             rep.errors.append(f"character {hanzi}: level is missing")
             continue
-        if not exists and not is_character(hanzi):
+        # a full export holds what was saved already, also before that rule: it always goes back in
+        if not exists and fmt != FULL_FORMAT and not is_character(hanzi):
             rep.errors.append(f"character {hanzi}: it must be one Chinese character")
             continue
         before = _snapshot_links(conn, hanzi)
