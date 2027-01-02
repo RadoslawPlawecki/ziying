@@ -45,6 +45,7 @@ paths:
 - After Show answer its room stays, "Yours" and "Correct" stand in it, both with `StrokeNumbers.tsx`: where each stroke began, in the order drawn.
   A red disc (`--wrong-ink`, its number `--on-wrong`): in "Yours" out of order, backwards or not in the character, in "Correct" not drawn. `strokeCheck.ts`, once, in
   the browser; not sure: nothing red. The strokes keep their colour, only screen readers get a sentence; no rating is suggested, nothing is kept or sent
+- Two answer fields: the Tab cap stands after the label of the field Tab goes to (`.key-hint`), the head as high without it; none on phones and touch screens
 - The canvas gives way to the button (`canvasSize.ts`): from its size (300 px, an object's 260; on a phone the card's content)
   down to 220 px, then the card's gaps (`is-tight`); phones and touch: the gaps first, then down to 200 px. Measured once a card, kept from the first touch on and on the answer side. A new card starts at the page's top
 

@@ -987,6 +987,7 @@ function CardView({
   const it = shown?.item
   const readOnly = phase !== 'prompt'
   const twoFields = TWO_FIELDS.has(card.kind)
+  const [inField, setInField] = useState<'first' | 'pinyin' | null>(null) // the answer field that has the focus
   const [say, setSay] = useState<QuizSay | null>(null) // what Guided says in place of the prompt's sentence
 
   /** Two-field cards: Tab and Shift+Tab move between the two fields only (Enter reveals, as everywhere). */
@@ -996,9 +997,8 @@ function CardView({
     const other = e.currentTarget === inputRef.current ? pinyinRef.current : inputRef.current
     other?.focus()
   }
-  /** Two-field cards: while the first field has the focus, a small `Tab` key cap sits in its top-right corner
-   *  (the input keeps that corner free, so typed text never runs under it); screen readers get the sentence
-   *  instead. The Pinyin field shows nothing. */
+  /** Two-field cards: while one field has the focus, a `Tab` key cap stands after the label of the other, where Tab goes; screen
+   *  readers get a sentence with each field instead. */
   const field = (
     label: string,
     placeholder: string,
@@ -1008,39 +1008,42 @@ function CardView({
     ref: React.RefObject<HTMLInputElement | null> | null = inputRef,
     pinyin = false,
   ) => {
-    const hint = twoFields && !pinyin
-    const hintId = hint ? 'tab-hint-first' : undefined
+    const id = pinyin ? 'pinyin' : 'first'
+    const goesTo = pinyin ? (card.kind === 'scene_read' ? 'Keyword' : 'Meaning') : 'Pinyin'
+    const hintId = twoFields ? `tab-hint-${id}` : undefined
     return (
       <div className="answer-field">
         <div className="field-head">
-          <span className="field-label">{label}</span>
-          {optional && <span className="muted tiny">Optional</span>}
-        </div>
-        <div className={hint ? 'hint-input' : undefined}>
-          <input
-            ref={ref ?? undefined}
-            className="answer-input"
-            value={value}
-            placeholder={placeholder}
-            readOnly={readOnly}
-            onChange={(e) => (pinyin ? pinyinChange(e, onChange) : onChange(e.target.value))}
-            onKeyDown={trapTab}
-            autoComplete="off"
-            spellCheck={false}
-            aria-label={label}
-            aria-describedby={hintId}
-          />
-          {hint && (
-            <>
+          <span className="field-name">
+            <span className="field-label key-label">{label}</span>
+            {twoFields && !readOnly && inField !== null && inField !== id && (
               <kbd className="key-hint" aria-hidden="true">
                 Tab
               </kbd>
-              <span id={hintId} className="sr-only">
-                Press Tab to move to Pinyin
-              </span>
-            </>
-          )}
+            )}
+          </span>
+          {optional && <span className="muted tiny">Optional</span>}
         </div>
+        <input
+          ref={ref ?? undefined}
+          className="answer-input"
+          value={value}
+          placeholder={placeholder}
+          readOnly={readOnly}
+          onChange={(e) => (pinyin ? pinyinChange(e, onChange) : onChange(e.target.value))}
+          onKeyDown={trapTab}
+          onFocus={() => setInField(id)}
+          onBlur={() => setInField(null)}
+          autoComplete="off"
+          spellCheck={false}
+          aria-label={label}
+          aria-describedby={hintId}
+        />
+        {hintId && (
+          <span id={hintId} className="sr-only">
+            Press Tab to move to {goesTo}
+          </span>
+        )}
         {pinyin && card.kind === 'scene_read' && <ReadingNote reading={other} scene={!!p.has_scene} />}
       </div>
     )

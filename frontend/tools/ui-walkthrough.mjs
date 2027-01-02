@@ -7207,6 +7207,77 @@ async function redNumbers(browser) {
   )
 }
 
+/** The two answer fields: the Tab cap after the label of the field Tab goes to. And the heading with a number on an answer. */
+async function tabCapRound(browser) {
+  const look = (page) =>
+    page.evaluate(() => {
+      const n = (v) => Math.round(v * 10) / 10
+      return [...document.querySelectorAll('.answer-field')].map((f) => {
+        const r = (q) => f.querySelector(q)?.getBoundingClientRect(),
+          k = r('.key-hint'),
+          l = r('.field-label'),
+          i = r('input')
+        return {
+          cap: k?.width ? [n(k.left - l.right), n(k.height)].join() : '',
+          still: [r('.field-head')?.height ?? 0, i.top, i.left, i.width, r('.field-head > .tiny')?.right ?? 0].map(n).join(),
+          room: getComputedStyle(f.querySelector('input')).paddingRight,
+        }
+      })
+    })
+  const all = {},
+    unlock = (await get('/api/settings')).settings.word_unlock
+  for (const kind of ['scene_read', 'word_read']) {
+    if (kind === 'word_read') {
+      // a word card needs the reading cards of its characters: each answered once
+      await put('/api/settings', { word_unlock: 'introduced' })
+      const sid = (await post('/api/sessions', { mode: 'new', kinds: ['scene_read'] })).session_id
+      await rateCards(sid, 60, 3)
+      await post(`/api/sessions/${sid}/end`)
+    }
+    for (const [name, size, touch] of [
+      ['wide', { width: 1300, height: 900 }],
+      ['phone', { width: 390, height: 844 }, { hasTouch: true, isMobile: true }],
+    ]) {
+      const { context, page } = await newPage(browser, size, touch)
+      await go(page, `#/review?mode=new&kinds=${kind}`)
+      await page.waitForSelector('.answer-pair')
+      await page.evaluate(() => document.activeElement.blur())
+      const none = await look(page)
+      await page.locator('.answer-input').first().focus()
+      const first = await look(page)
+      await page.keyboard.press('Tab')
+      const second = await look(page)
+      const said = await page.evaluate(() =>
+        [...document.querySelectorAll('.answer-input')].map((i) => document.getElementById(i.getAttribute('aria-describedby'))?.textContent).join(),
+      )
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('.rating-buttons')
+      const after = await page.locator('.key-hint').count()
+      all[`${kind} ${name}`] = {
+        caps: [none, first, second].map((m) => m.map((f) => f.cap).join('|')).join(' '),
+        still: new Set([none, first, second].map((m) => m.map((f) => f.still).join())).size === 1,
+        room: [...new Set(first.map((f) => f.room))].join(),
+        said,
+        after,
+      }
+      await context.close()
+    }
+  }
+  step(
+    'two answer fields: the Tab cap 8 px after the label of the field Tab goes to, 19 px high, and nothing moves for it; none without the focus, after the answer or on a phone; each field says where Tab goes',
+    Object.entries(all).every(
+      ([k, m]) =>
+        m.caps === (k.endsWith('wide') ? '| |8,19 8,19|' : '| | |') &&
+        m.still &&
+        m.room === '16px' &&
+        m.after === 0 &&
+        m.said === `Press Tab to move to Pinyin,Press Tab to move to ${k.startsWith('scene') ? 'Keyword' : 'Meaning'}`,
+    ),
+    JSON.stringify(all),
+  )
+  await put('/api/settings', { word_unlock: unlock })
+}
+
 /** Every way out of a form with unsaved changes: Keep editing leaves it all as it was, Discard goes where the user was going. */
 async function leavingRound(browser) {
   const field = (page, label) => page.locator('.field', { has: page.locator('.field-label', { hasText: new RegExp(`^${label}`) }) }).locator('input, textarea')
@@ -9917,6 +9988,7 @@ const ROUNDS = {
   errors: errorsRound,
   whatsNew: whatsNewRound,
   redNumbers,
+  tabCap: tabCapRound,
   leaving: leavingRound,
   answer: answerRound,
   guidedSay: guidedSayRound,

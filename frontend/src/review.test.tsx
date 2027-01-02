@@ -224,7 +224,15 @@ describe('free drawing', () => {
     expect(document.querySelector('.card-layout.card-word_read')).not.toBeNull()
     expect(document.querySelector('.drawpad, .correct-strokes, .writing')).toBeNull()
     expect([...document.querySelectorAll('.answer-pair > .answer-field .field-label')].map((l) => l.textContent)).toEqual(['Meaning', 'Pinyin'])
-    expect(document.querySelector('.answer-pair > .answer-field:first-child .key-hint')?.textContent).toBe('Tab')
+    const caps = () => [...document.querySelectorAll('.answer-pair > .answer-field')].map((f) => f.querySelector('.field-head .key-hint')?.textContent ?? '')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Meaning')))
+    expect(caps()).toEqual(['', 'Tab'])
+    fireEvent.keyDown(screen.getByLabelText('Meaning'), { key: 'Tab' })
+    expect(caps()).toEqual(['Tab', ''])
+    expect(['Meaning', 'Pinyin'].map((l) => document.getElementById(screen.getByLabelText(l).getAttribute('aria-describedby')!)?.textContent)).toEqual([
+      'Press Tab to move to Pinyin',
+      'Press Tab to move to Meaning',
+    ])
   })
 })
 
@@ -309,20 +317,30 @@ describe('review playback', () => {
     await waitFor(() => expect(document.querySelector('.scene-mark.is-keyword')?.textContent).toBe('Clay'))
   })
 
-  it('scene_read: a Tab key cap in the Keyword field, hidden from screen readers, described in words', async () => {
+  it('scene_read: the Tab key cap stands after the label of the field that Tab goes to, none without the focus; screen readers get a sentence', async () => {
     await startReview()
     const keyword = screen.getByLabelText('Keyword') as HTMLInputElement
     const pinyin = screen.getByLabelText('Pinyin') as HTMLInputElement
-    const hintOf = (el: HTMLElement) => el.parentElement!.querySelector('.key-hint')!
-    expect(hintOf(keyword).textContent).toBe('Tab')
-    expect(hintOf(keyword).tagName).toBe('KBD')
-    expect(pinyin.parentElement!.querySelector('.key-hint')).toBeNull() // the Pinyin field shows nothing
-    expect(hintOf(keyword).getAttribute('aria-hidden')).toBe('true')
-    expect(document.getElementById(keyword.getAttribute('aria-describedby')!)?.textContent).toBe('Press Tab to move to Pinyin')
-    // the input keeps room at the top right for the key cap, so it never covers what is typed
-    expect(keyword.parentElement!.className).toBe('hint-input')
+    const caps = () => [...document.querySelectorAll<HTMLElement>('.key-hint')].map((k) => [k.tagName, k.textContent, k.previousElementSibling?.textContent])
+    act(() => keyword.focus())
+    expect(caps()).toEqual([['KBD', 'Tab', 'Pinyin']])
     fireEvent.keyDown(keyword, { key: 'Tab' })
     expect(document.activeElement).toBe(pinyin)
+    expect(caps()).toEqual([['KBD', 'Tab', 'Keyword']])
+    fireEvent.keyDown(pinyin, { key: 'Tab', shiftKey: true })
+    expect(caps()).toEqual([['KBD', 'Tab', 'Pinyin']])
+    expect(document.querySelector('.key-hint')!.getAttribute('aria-hidden')).toBe('true')
+    // "Optional" stays the last in both heads, and neither field keeps room for a cap
+    expect([...document.querySelectorAll('.field-head')].map((h) => h.lastElementChild!.textContent)).toEqual(['Optional', 'Optional'])
+    expect(document.querySelector('.hint-input')).toBeNull()
+    const said = (el: HTMLElement) => document.getElementById(el.getAttribute('aria-describedby')!)?.textContent
+    expect([said(keyword), said(pinyin)]).toEqual(['Press Tab to move to Pinyin', 'Press Tab to move to Keyword'])
+    act(() => keyword.blur())
+    expect(caps()).toEqual([])
+    act(() => pinyin.focus())
+    fireEvent.keyDown(pinyin, { key: 'Enter' })
+    await waitFor(() => expect(document.querySelector('.typed-compare')).not.toBeNull())
+    expect(caps()).toEqual([])
   })
 
   it('scene_read: the pinyin field turns tone numbers into marks and stays editable', async () => {

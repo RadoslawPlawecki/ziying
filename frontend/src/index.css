@@ -10351,33 +10351,20 @@ button.peek-row:focus-visible::before {
 .page-skeleton .skeleton-line.short {
   width: 40%;
 }
-/* review: the key that moves between the two answer fields, inside the focused one */
-.hint-input {
-  position: relative;
+/* review: the Tab key cap, after the label of the answer field that Tab goes to, 19 px high with its border: lower than the label's line,
+   so that the head is as high without it */
+.field-name {
+  display: inline-flex;
+  align-items: center;
 }
-.hint-input .answer-input {
-  padding-right: 3.25rem;
-}
-/* the Tab key cap: inside the Keyword field's border, 6 px from its top and right edges, only while it has the focus */
 .key-hint {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  margin: 0;
-  pointer-events: none;
-  padding: 0 var(--space-1);
-  line-height: 1.35;
-  font-size: 0.68rem;
-  color: var(--text-muted);
-  border-color: var(--border);
-  opacity: 0;
-  transition: opacity 120ms ease-out;
+  line-height: 17px;
+  color: var(--text-secondary);
 }
-.hint-input:focus-within .key-hint {
-  opacity: 1;
-}
-.hint-input .answer-input[readonly] ~ .key-hint {
-  display: none;
+@media (pointer: coarse) {
+  .key-hint {
+    display: none;
+  }
 }
 
 /* ------------------------------------------------------------------ phones: the bottom bar (BottomBar.tsx)

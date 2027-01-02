@@ -19,6 +19,7 @@ What is different in Ziying, version by version.
 
 ### Changed
 - After a free drawing, "Yours" shows where each stroke began, numbered as in "Correct". Wrong and missing strokes have a red number.
+- The Tab hint stands next to the field that Tab goes to.
 
 ### Fixed
 - Leaving a form with unsaved changes asks first, also by a link, Back or closing the tab.
