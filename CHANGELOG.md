@@ -17,6 +17,10 @@ What is different in Ziying, version by version.
 
 ## [Unreleased]
 
+## [0.10.3] - 2027-01-02
+
+Pages open much faster, and more forms ask before changes are lost.
+
 ### Changed
 - New characters have to be one Chinese character, in the form and in an import. Everything saved earlier stays as it is.
 - In Settings, the hints for the scene font, the ease, the maximum interval and Fuzz say more.
