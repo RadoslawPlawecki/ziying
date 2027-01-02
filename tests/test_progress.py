@@ -1,7 +1,7 @@
 """Levels and level-scoped sessions; today's goal (every due card), streaks, mastery, heatmap and milestones."""
 
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from conftest import drain, post, upload
@@ -108,7 +108,7 @@ def add_reviews(client, times, card_id=1):
         conn.execute(
             "INSERT INTO review_log(card_id, reviewed_at, rating, state_before_json, state_after_json, scheduler, "
             "scheduler_version, params_hash) VALUES (?, ?, 3, '{}', '{}', 'sm2-steps', '1', 'h')",
-            (card_id, t.isoformat()),
+            (card_id, t.astimezone(UTC).isoformat()),
         )
     conn.close()
 

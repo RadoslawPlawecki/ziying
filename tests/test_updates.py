@@ -138,7 +138,7 @@ def test_the_cards_of_a_character_have_an_index(tmp_path):
 # What 0.10.2 itself said about this database: what a session holds, and for each level what one of it would offer, how much of that is
 # due, what one of it and every level below would offer, and its due cards by card type.
 SAID_BY_0_10_2 = {
-    "2026-12-28": ((5, 2, 1), {14: (7, 5, 7, {"guest": 2, "object": 1, "scene_read": 1, "scene_write": 1}), 15: (2, 0, 7, {})}),
+    "2026-12-27": ((5, 2, 1), {14: (7, 5, 7, {"guest": 2, "object": 1, "scene_read": 1, "scene_write": 1}), 15: (2, 0, 7, {})}),
     "2027-01-02": ((8, 2, 1), {14: (10, 8, 10, {"guest": 2, "object": 3, "scene_read": 2, "scene_write": 1}), 15: (2, 0, 10, {})}),
     "2027-02-20": ((9, 2, 1), {14: (11, 9, 11, {"guest": 2, "place": 1, "object": 3, "scene_read": 2, "scene_write": 1}), 15: (2, 0, 11, {})}),
 }

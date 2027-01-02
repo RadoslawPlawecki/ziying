@@ -66,6 +66,7 @@ paths:
 - An answer may carry `answered_at` (one kept while the server was down): `answer_time()` moves it to the nearest allowed time,
   `stored_answer()` finds one stored before, also after its key was dropped
 - Test it with the `client` or `loaded` fixture of `tests/conftest.py` (temporary folder, fake clock)
+- A fixed number for a day must hold in every time zone (a card is due at the local start of a study day): check it in UTC too, as CI runs there (`TZ=UTC0`)
 
 ## What comes from outside
 
