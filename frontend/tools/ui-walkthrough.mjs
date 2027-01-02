@@ -7117,6 +7117,52 @@ async function whatsNewRound(browser) {
   )
 }
 
+/** What's new in every font, wide and narrow: no date under its sentence and none at its version's mark. */
+async function whatsNewWidths(browser) {
+  const was = (await get('/api/settings')).settings,
+    all = [],
+    bad = []
+  for (const ui_font of ['source-sans-3', 'inter', 'ibm-plex-sans', 'system']) {
+    await put('/api/settings', { ui_font })
+    for (const width of [1440, 1300, 1000, 800]) {
+      const { context, page } = await newPage(browser, { width, height: 800 })
+      await go(page, '#/whats-new')
+      await page.waitForSelector('.wn-series')
+      const m = await page.evaluate(() => {
+        for (const b of document.querySelectorAll('.wn-row[aria-expanded="false"]')) b.click()
+        const box = (e) => {
+          const r = document.createRange()
+          r.selectNodeContents(e)
+          return r.getBoundingClientRect()
+        }
+        const rows = [...document.querySelectorAll('.wn-row, .wn-cells')].filter((e) => e.getClientRects().length),
+          lefts = (q) => new Set([...document.querySelectorAll(q)].map((e) => Math.round(e.getBoundingClientRect().left))).size
+        // a range over two years: the longest date there is
+        const long = [...document.querySelectorAll('.wn-date')].find((e) => e.querySelectorAll('span').length === 2 && /\d{4}.*\d{4}/.test(e.textContent))
+        return {
+          narrow: document.querySelector('.wn-table').clientWidth <= 860,
+          mark: Math.min(...rows.map((e) => box(e.querySelector('.wn-date')).left - box(e.querySelector('.wn-name')).right)),
+          say: Math.min(
+            ...rows.filter((e) => e.querySelector('.wn-say')).map((e) => box(e.querySelector('.wn-say')).left - box(e.querySelector('.wn-date')).right),
+          ),
+          lines: long && new Set([...long.querySelectorAll('span')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
+          columns: lefts('.wn-date'),
+        }
+      })
+      const line = `${ui_font} ${width}: ${m.mark.toFixed(1)} ${m.say.toFixed(1)} ${m.lines}`
+      all.push(line)
+      if (m.mark < 12 || m.say < 23.5 || m.columns !== 1 || m.lines !== (m.narrow ? 2 : 1)) bad.push(`${line} ${m.columns}`)
+      await context.close()
+    }
+  }
+  await put('/api/settings', { ui_font: was.ui_font })
+  step(
+    'What’s new in every font and width: 12 px or more between "Installed" and the date, 24 px between the date and its sentence; a range over two years on one line, in a narrow table on two, every row on the same columns',
+    bad.length === 0,
+    JSON.stringify({ bad, all }),
+  )
+}
+
 /** "Yours" and "Correct" after a free drawing: a red number for a wrong and a missing stroke, drawn here from the card's own stroke data. */
 async function redNumbers(browser) {
   const before = (await get('/api/settings')).settings,
@@ -9987,6 +10033,7 @@ const ROUNDS = {
   days: daysRound,
   errors: errorsRound,
   whatsNew: whatsNewRound,
+  whatsNewWidths,
   redNumbers,
   tabCap: tabCapRound,
   leaving: leavingRound,

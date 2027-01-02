@@ -10699,7 +10699,12 @@ a.more-row:active {
   }
 }
 .wn-table {
-  --wn-cols: 15.2em 12.6em 7.2em minmax(0, 1fr);
+  /* the widths of one font, and only here: the version with its mark and 12 px ("0.10.1 Installed"); the date with 24 px, a range over
+     two years on one line, and in a narrow table broken after its dash */
+  --wn-name: 11.9em;
+  --wn-date: 16.5em;
+  --wn-date-narrow: 10.8em;
+  --wn-cols: var(--wn-name) var(--wn-date) 7.2em minmax(0, 1fr);
   --wn-top: 0px;
   --wn-pad: calc(var(--space-3) / 2);
   --wn-icon: 16px;
@@ -10708,6 +10713,17 @@ a.more-row:active {
   font-size: 0.9rem;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
+}
+[data-ui-font='ibm-plex-sans'] .wn-table {
+  --wn-name: 12.7em;
+  --wn-date: 18.5em;
+  --wn-date-narrow: 12.2em;
+}
+/* the system's own can be any font: as wide as the widest */
+:is([data-ui-font='inter'], [data-ui-font='system']) .wn-table {
+  --wn-name: 12.9em;
+  --wn-date: 19.7em;
+  --wn-date-narrow: 12.8em;
 }
 .wn-band,
 .wn-row,
@@ -10760,11 +10776,14 @@ a.more-row:active {
 .wn-date,
 .wn-type {
   color: var(--text-secondary);
-  white-space: nowrap;
 }
+.wn-date :is(span, time),
+.wn-type {
+  white-space: nowrap;
+} /* two dates may break after the dash, nowhere else */
 .wn-date span {
   display: inline-block;
-} /* two full dates break after the dash */
+}
 .wn-say {
   grid-column: 3 / -1;
 }
@@ -10939,7 +10958,7 @@ a.more-row:active {
   .wn-changes,
   .wn-group,
   .wn-cells {
-    grid-template-columns: 11em 10.8em 5.4em minmax(0, 1fr);
+    grid-template-columns: var(--wn-name) var(--wn-date-narrow) 5.4em minmax(0, 1fr);
   }
 }
 /* a phone: number, label and date on one line, which alone sticks; the sentence and the changes under it at full width, the
