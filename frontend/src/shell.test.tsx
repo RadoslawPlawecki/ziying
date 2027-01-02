@@ -337,6 +337,7 @@ describe('the forecast', () => {
       fire!(150)
     }) // 30 × 6 + 29 × 2 = 238 px needed
     expect(document.querySelectorAll('.fc-bar')).toHaveLength(5)
+    expect(screen.getAllByRole('img', { name: /due/ })).toHaveLength(5) // a role, so that their names are read out
     expect(document.querySelector('.fc-note')?.textContent).toBe('One bar per week: too many days for this width.')
   })
 })

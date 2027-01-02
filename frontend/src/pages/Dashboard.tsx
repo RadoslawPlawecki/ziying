@@ -487,8 +487,10 @@ export function Forecast({ initial, range, onDay }: { initial: ForecastDay[]; ra
           <div key={b.key} className="fc-col" style={{ minWidth: BAR_MIN }}>
             <div className="fc-plot">
               {weekly || !onDay ? (
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- they only show the tooltip, which says what its name says
                 <div
                   className="fc-bar"
+                  role="img" // without one a screen reader may leave out its name
                   // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the arrow keys go from bar to bar
                   tabIndex={i === at ? 0 : -1}
                   data-fc={i}
