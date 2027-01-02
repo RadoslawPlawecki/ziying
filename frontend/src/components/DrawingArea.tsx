@@ -4,15 +4,17 @@
    No text stands under the canvas: what Guided says is under the keyword (PromptLine.tsx), so both modes are as high.
    All of it fits over the smallest canvas, the caps of D and C too; a touch screen has none.
    After Show answer the toolbar leaves its room empty; a free drawing stays beside the correct character, "Yours" and
-   "Correct" where the toolbar was, two grids of one size; with nothing drawn only the correct one is shown.
+   "Correct" where the toolbar was, two grids of one size; with nothing drawn only the correct one is shown. The character's stroke data
+   comes once for both, and with it, once, which numbers are red (strokeCheck.ts); the drawing is not rated.
    The gaps and the canvas give way so that Show answer is on the screen (canvasSize.ts): its size is settled as the card is shown, for
    both modes alike, and keeps still from the first touch on and on the answer side. */
 import { useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
-import type { DrawingMode } from '../api'
+import { api, type DrawingMode } from '../api'
 import { fitCanvas, type Fit } from '../canvasSize'
 import type { QuizResult } from '../quiz'
+import { checkStrokes, type StrokeCheck } from '../strokeCheck'
 import DrawPad, { PadGrid, type DrawPadHandle } from './DrawPad'
-import CorrectStrokes, { type StrokesHandle } from './CorrectStrokes'
+import CorrectStrokes, { type StrokeData, type StrokesHandle } from './CorrectStrokes'
 import { PHONE, useMedia } from './media'
 import SegmentedControl, { type Segment } from './SegmentedControl'
 import WritingQuiz, { type QuizSay } from './WritingQuiz'
@@ -21,6 +23,8 @@ const MODES: Segment<DrawingMode>[] = [
   { value: 'guided', label: 'Guided' },
   { value: 'free', label: 'Free' },
 ]
+
+const NO_RED: StrokeCheck = { wrong: [], missing: [] }
 
 export default function DrawingArea({
   cardId,
@@ -88,6 +92,27 @@ export default function DrawingArea({
   }, [phone, frozen])
   const size = settled ?? full
   const compare = mode === 'free' && glyph !== null
+  // the character's strokes, from the card (the address does not name the character)
+  const [loaded, setLoaded] = useState<{ of: string; data: StrokeData | null; check: StrokeCheck } | null>(null)
+  useEffect(() => {
+    if (!compare || !strokes) return
+    let live = true
+    api
+      .get<StrokeData>(`/api/cards/${cardId}/strokes`)
+      .then((data) => {
+        if (!live) return
+        const character = data.medians.map((m) => m.map(([x, y]) => [x, 900 - y] as const))
+        setLoaded({ of: workKey, data, check: checkStrokes(pad.current?.strokes?.() ?? [], character, { drawn: 1, character: 1024 }) })
+      })
+      .catch(() => {
+        if (live) setLoaded({ of: workKey, data: null, check: NO_RED })
+      })
+    return () => {
+      live = false
+    }
+  }, [compare, strokes, cardId, workKey, pad])
+  const here = loaded?.of === workKey ? loaded : null
+  const { wrong, missing } = here?.check ?? NO_RED
   const view = phone && compare && drawn ? Math.min(size, Math.floor((room - 12) / 2)) : size
   return (
     <div
@@ -130,10 +155,19 @@ export default function DrawingArea({
           />
         ) : (
           (!compare || drawn) && (
-            <DrawPad key={`${workKey}-pad`} ref={pad} size={size} view={view} caption={compare ? 'Yours' : undefined} onEmpty={setEmpty} frozen={frozen} />
+            <DrawPad
+              key={`${workKey}-pad`}
+              ref={pad}
+              size={size}
+              view={view}
+              caption={compare ? 'Yours' : undefined}
+              wrong={wrong}
+              onEmpty={setEmpty}
+              frozen={frozen}
+            />
           )
         )}
-        {compare && <CorrectStrokes key={`${workKey}-correct`} ref={correct} cardId={cardId} size={view} glyph={glyph} strokes={strokes} />}
+        {compare && <CorrectStrokes key={`${workKey}-correct`} ref={correct} size={view} glyph={glyph} data={strokes ? here?.data : null} missing={missing} />}
       </div>
     </div>
   )

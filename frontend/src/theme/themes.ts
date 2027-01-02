@@ -61,6 +61,10 @@ export const TOKENS = [
   'state-mastered',
   // since v0.9: the character's meaning in a scene, a soft grey (keywordTint)
   'scene-keyword',
+  // since v0.10.2: a stroke's number, its fill, its ring and the number itself (discOf); a wrong one is --wrong-ink in index.css
+  'disc',
+  'disc-ring',
+  'disc-text',
 ] as const
 export type Token = (typeof TOKENS)[number]
 export type Palette = Record<Token, string>
@@ -96,7 +100,8 @@ const RATINGS: Record<string, Partial<typeof RATING_PASTELS> | Record<string, st
   porcelain: { 'rate-1': '#e8907c', 'rate-2': '#e8b681', 'rate-3': '#c5d797', 'rate-4': '#8bcaa9' },
 }
 /** The state tokens (since v0.7): each family's in STATES below. */
-type StateToken = `state-${'new' | 'learning' | 'in-review' | 'mastered'}` | 'scene-keyword'
+type StateToken = `state-${'new' | 'learning' | 'in-review' | 'mastered'}` | 'scene-keyword' | DiscToken
+type DiscToken = 'disc' | 'disc-ring' | 'disc-text'
 function extend(p: Omit<Palette, V6Token | StateToken>): Omit<Palette, StateToken> {
   return { ...p, 'surface-2': p['surface-raised'], 'ink-strong': p.text, 'accent-fill': p.accent, ...RATING_PASTELS }
 }
@@ -660,7 +665,7 @@ const BASE_THEMES: BaseTheme[] = [
  *  most cards are in that state, and a grey looked dull); Dunhuang muted ochre and malachite; Blue and white and Classic slate blues. contrast.test.ts:
  *  neighbours at least ΔE00 17 apart, the other pairs, the accent and the category colours 15; In review and Mastered
  *  15 L* apart. */
-const STATES: Record<string, Record<ResolvedMode, Record<Exclude<StateToken, 'scene-keyword'>, string>>> = {
+const STATES: Record<string, Record<ResolvedMode, Record<Exclude<StateToken, 'scene-keyword' | DiscToken>, string>>> = {
   sky: {
     light: { 'state-new': '#818790', 'state-learning': '#e5b35f', 'state-in-review': '#7cad6b', 'state-mastered': '#41793f' },
     dark: { 'state-new': '#737578', 'state-learning': '#a97f31', 'state-in-review': '#4a7147', 'state-mastered': '#6ea369' },
@@ -691,6 +696,13 @@ const STATES: Record<string, Record<ResolvedMode, Record<Exclude<StateToken, 'sc
   },
 }
 
+/** Families whose accent is a red itself: a normal disc is an outline there, so that a red one stands out. */
+const OUTLINED_DISCS = ['xuan', 'focus', 'ink']
+const discOf = (id: string, p: Omit<Palette, StateToken>): Record<DiscToken, string> =>
+  OUTLINED_DISCS.includes(id)
+    ? { disc: p.surface, 'disc-ring': p['text-secondary'], 'disc-text': p.text }
+    : { disc: p['accent-fill'], 'disc-ring': p['accent-fill'], 'disc-text': p['on-accent'] }
+
 /** The highlight of the character's meaning in a scene: the family's text colour, thinned to a grey (at night in the
  *  navy families a sand, or it would be a blue like the place's), so it stands on any surface like the 25 % tints of the guest, place and object, and is never stronger than they are (contrast.test.ts). */
 const NAVY = ['porcelain', 'classic']
@@ -698,8 +710,14 @@ const keywordTint = (text: string, alpha: number) => `rgba(${[1, 3, 5].map((i) =
 
 export const THEMES: Theme[] = BASE_THEMES.map((t) => ({
   ...t,
-  light: { ...t.light, ...RATINGS[t.id], ...STATES[t.id].light, 'scene-keyword': keywordTint(t.light.text, 0.1) },
-  dark: { ...t.dark, ...RATINGS[t.id], ...STATES[t.id].dark, 'scene-keyword': keywordTint(NAVY.includes(t.id) ? '#f3ead9' : t.dark.text, 0.13) },
+  light: { ...t.light, ...RATINGS[t.id], ...STATES[t.id].light, 'scene-keyword': keywordTint(t.light.text, 0.1), ...discOf(t.id, t.light) },
+  dark: {
+    ...t.dark,
+    ...RATINGS[t.id],
+    ...STATES[t.id].dark,
+    'scene-keyword': keywordTint(NAVY.includes(t.id) ? '#f3ead9' : t.dark.text, 0.13),
+    ...discOf(t.id, t.dark),
+  },
 }))
 
 export const THEME_IDS = THEMES.map((t) => t.id)

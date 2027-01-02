@@ -17,6 +17,9 @@ What is different in Ziying, version by version.
 
 ## [Unreleased]
 
+### Changed
+- After a free drawing, "Yours" shows where each stroke began, numbered as in "Correct". Wrong and missing strokes have a red number.
+
 ### Fixed
 - Leaving a form with unsaved changes asks first, also by a link, Back or closing the tab.
 - Save no longer gets lost when a form is left while its values are still being filled in.

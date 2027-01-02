@@ -5199,6 +5199,13 @@ async function ratingRound(browser) {
     await d.mouse.move(b.x + 150, b.y + 120, { steps: 5 })
     await d.mouse.up()
     m.bars.push(await bar())
+    await d.mouse.click(b.x + b.width / 2, b.y + b.height / 2) // a tap: no stroke, no number
+    await d.mouse.move(b.x + b.width - 3, b.y + b.height - 3) // the next one starts in the corner
+    await d.mouse.down()
+    await d.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 })
+    await d.mouse.up()
+    const early = await d.locator('.stroke-num').count(),
+      start = Math.round((40 / b.width) * 100)
     if (touch) await d.locator('.reveal-row .btn').tap()
     else {
       m.focus = await d.evaluate(() => !document.activeElement?.closest('input'))
@@ -5208,8 +5215,25 @@ async function ratingRound(browser) {
     await pause(600)
     m.pair = await d.evaluate(() => {
       const boxes = ['.drawpad canvas', '.correct-box'].map((q) => document.querySelector(q).getBoundingClientRect())
-      const frame = document.querySelector('.drawpad-surface').getBoundingClientRect()
+      const frame = document.querySelector('.drawpad-surface').getBoundingClientRect(),
+        caption = document.querySelector('.pad-caption').getBoundingClientRect()
+      // the numbers of both squares: how big, in which colours and font
+      const discs = (q) =>
+        [...document.querySelectorAll(`${q} .stroke-num`)].map((g) => {
+          const [c, t] = [g.querySelector('circle'), g.querySelector('text')],
+            b = c.getBoundingClientRect(),
+            css = getComputedStyle(t)
+          return {
+            n: t.textContent,
+            look: [Math.round(b.width), getComputedStyle(c).fill, css.fill, css.font].join(),
+            at: [(b.left + b.right) / 2 - frame.left, (b.top + b.bottom) / 2 - frame.top].map((v) => Math.round((v / frame.width) * 100)),
+            whole: b.left >= frame.left && b.right <= frame.right && b.top >= frame.top && b.bottom <= frame.bottom,
+          }
+        })
       return {
+        under: Math.round((frame.top - caption.bottom) * 10) / 10,
+        yours: discs('.drawpad'),
+        correct: discs('.correct-strokes').map((x) => x.look),
         canvas: [frame.left, frame.top + scrollY].map((v) => Math.round(v * 10) / 10),
         sizes: boxes.map((x) => Math.round(x.width)),
         dy: Math.round(boxes[0].top - boxes[1].top),
@@ -5247,6 +5271,21 @@ async function ratingRound(browser) {
         (touch ? g0.cap === null && !g0.clearCap : g0.cap === 'Free' && f0.cap === 'Guided' && g0.clearCap),
       JSON.stringify({ bars: m.bars, pair: m.pair }),
     )
+    {
+      const { yours, correct, under } = m.pair
+      step(
+        `after a free drawing, ${name}: a number where each stroke began, none for a tap and none before the answer, the same disc as in "Correct", whole at the edge; 8 px under the captions`,
+        early === 0 &&
+          yours.map((x) => x.n).join() === '1,2' &&
+          yours[0].at.every((v) => Math.abs(v - start) <= 1) &&
+          yours.every((x) => x.whole && x.look === correct[0]) &&
+          under === 8,
+        JSON.stringify({ early, start, yours, correct: correct[0], under }),
+      )
+      delete m.pair.yours
+      delete m.pair.correct
+      delete m.pair.under
+    }
     delete m.bars
     step(
       `drawing modes, ${name}: a new card is guided; ${touch ? 'the control' : 'D, without a click first,'} switches this card to Free; after the answer "Yours" and "Correct" side by side in one size, no suggested rating; the next card is guided again`,
@@ -7075,6 +7114,96 @@ async function whatsNewRound(browser) {
       p.before[1] === 1 &&
       back.join() === '#/more,0',
     JSON.stringify({ phone, phoneStick, back }),
+  )
+}
+
+/** "Yours" and "Correct" after a free drawing: a red number for a wrong and a missing stroke, drawn here from the card's own stroke data. */
+async function redNumbers(browser) {
+  const before = (await get('/api/settings')).settings,
+    all = {}
+  await put('/api/settings', { drawing_mode: 'free' })
+  for (const [name, size, touch] of [
+    ['wide', { width: 1300, height: 900 }],
+    ['phone', { width: 390, height: 844 }, { hasTouch: true, isMobile: true }],
+  ])
+    for (const [mode, theme] of [
+      ['light', 'sky'],
+      ['dark', 'sky'],
+      ['light', 'xuan'], // its accent is red: the normal discs are outlines
+      ['dark', 'xuan'],
+    ]) {
+      await put('/api/settings', { appearance_mode: mode, light_theme: theme, dark_theme: theme })
+      for (const way of theme === 'sky' ? ['right', 'swapped', 'missing'] : ['swapped']) {
+        const { context, page } = await newPage(browser, size, touch)
+        const loads = []
+        page.on('request', (r) => r.url().endsWith('/strokes') && loads.push(r.url()))
+        const next = page.waitForResponse((r) => r.url().endsWith('/next'))
+        await go(page, '#/review?mode=new&kinds=scene_write')
+        const { card } = await (await next).json(),
+          { medians } = await get(`/api/cards/${card.card_id}/strokes`),
+          n = medians.length,
+          order = medians.map((_, i) => i)
+        if (way === 'swapped') order.splice(n - 2, 2, n - 1, n - 2)
+        if (way === 'missing') order.pop()
+        const b = await page.locator('.drawpad canvas').boundingBox()
+        for (const i of order) {
+          const at = medians[i].map(([x, y]) => [b.x + (x / 1024) * b.width, b.y + ((900 - y) / 1024) * b.height])
+          await page.mouse.move(...at[0])
+          await page.mouse.down()
+          for (const q of at.slice(1)) await page.mouse.move(...q, { steps: 3 })
+          await page.mouse.up()
+        }
+        const quiet = loads.length
+        await page.locator('.reveal-row .btn').click()
+        await page.waitForSelector('.correct-strokes .stroke-num')
+        await pause(400)
+        const look = () =>
+          page.evaluate(() => {
+            const wrong = document.createElement('i')
+            wrong.style.color = 'var(--wrong-ink)'
+            document.body.append(wrong)
+            const ink = getComputedStyle(wrong).color
+            wrong.remove()
+            const [ring, fill] = [...document.querySelectorAll('.stroke-num:not(.is-wrong) circle')].map((c) => getComputedStyle(c))
+            const fills = (q) => [...document.querySelectorAll(`${q} .stroke-num circle:last-of-type`)].map((c) => getComputedStyle(c).fill)
+            const red = (q) => fills(q).flatMap((f, i) => (f === ink ? [i] : []))
+            const canvas = document.querySelector('.drawpad canvas'),
+              replay = document.querySelector('.correct-replay')
+            return {
+              red: [red('.drawpad'), red('.correct-strokes')],
+              others: new Set([...fills('.drawpad'), ...fills('.correct-strokes')].filter((f) => f !== ink)).size,
+              outline: ring.fill !== fill.fill && ring.r === '9px' && fill.r === '7.5px',
+              strokes: new Set([...document.querySelectorAll('.correct-strokes g[transform] path')].map((x) => getComputedStyle(x).fill)).size,
+              said: [document.getElementById(canvas.getAttribute('aria-describedby') ?? '')?.textContent ?? '', replay.getAttribute('aria-description') ?? ''],
+              seen: /out of order|not drawn/.test(document.querySelector('.review').innerText),
+              suggested: document.querySelectorAll('.rate.suggested').length,
+            }
+          })
+        const m = await look()
+        await page.locator('.correct-replay').click()
+        await pause(200)
+        m.again = JSON.stringify((await look()).red) === JSON.stringify(m.red)
+        const want = { right: [[], []], swapped: [[n - 2, n - 1], []], missing: [[], [n - 1]] }[way]
+        all[`${way} ${name} ${mode} ${theme}`] = (JSON.stringify(m.red) === JSON.stringify(want) &&
+          m.others === 1 &&
+          m.outline === (theme === 'xuan') &&
+          m.strokes === 1 &&
+          m.again &&
+          !m.seen &&
+          m.suggested === 0 &&
+          quiet === 0 &&
+          loads.length === 1 &&
+          m.said[0] === (way === 'swapped' ? `Strokes ${n - 1} and ${n} are out of order or wrong` : '') &&
+          m.said[1] === (way === 'missing' ? `Stroke ${n} was not drawn` : '')) || { n, want, ...m, quiet, loads: loads.length }
+        await context.close()
+      }
+    }
+  const { drawing_mode, appearance_mode, light_theme, dark_theme } = before
+  await put('/api/settings', { drawing_mode, appearance_mode, light_theme, dark_theme })
+  step(
+    'after a free drawing a wrong stroke has a red number in "Yours" and a missing one in "Correct", light and dark, wide and on a phone; the strokes and the other numbers keep their colour, also while they are written again; only screen readers get a sentence; the strokes are loaded once; no rating is suggested',
+    Object.values(all).every((x) => x === true),
+    JSON.stringify(all),
   )
 }
 
@@ -9787,6 +9916,7 @@ const ROUNDS = {
   days: daysRound,
   errors: errorsRound,
   whatsNew: whatsNewRound,
+  redNumbers,
   leaving: leavingRound,
   answer: answerRound,
   guidedSay: guidedSayRound,

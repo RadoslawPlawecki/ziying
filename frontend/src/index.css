@@ -10,6 +10,7 @@
 [data-mode='light'] {
   color-scheme: light;
   --wrong-ink: var(--danger);
+  --on-wrong: var(--surface);
   --right-ink: var(--success);
   --gif-filter: none;
   --gif-blend: multiply;
@@ -17,6 +18,7 @@
 [data-mode='dark'] {
   color-scheme: dark;
   --wrong-ink: var(--rate-1);
+  --on-wrong: var(--rate-text);
   --right-ink: var(--rate-4);
   --gif-filter: invert(1) hue-rotate(180deg);
   --gif-blend: lighten;
@@ -1127,6 +1129,11 @@ textarea {
   position: absolute;
   inset: 0;
   cursor: crosshair;
+}
+.drawpad-numbers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 .drawpad-grid {
   position: absolute;
@@ -5147,12 +5154,21 @@ a[lang='zh-CN'],
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.correct-strokes .stroke-num circle {
-  fill: var(--accent-fill);
+.stroke-num circle {
+  fill: var(--disc-ring);
 }
-.correct-strokes .stroke-num text {
-  fill: var(--on-accent);
+.stroke-num circle + circle {
+  fill: var(--disc);
+}
+.stroke-num text {
+  fill: var(--disc-text);
   font: 600 11px/1 var(--font-ui);
+}
+.stroke-num.is-wrong circle {
+  fill: var(--wrong-ink);
+}
+.stroke-num.is-wrong text {
+  fill: var(--on-wrong);
 }
 .pad-caption,
 .correct-strokes figcaption {

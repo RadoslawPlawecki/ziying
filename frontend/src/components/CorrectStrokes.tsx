@@ -1,13 +1,13 @@
-/* The correct character beside a free drawing (DrawingArea.tsx): its strokes from the card's stroke data
-   (/api/cards/{id}/strokes, local; the URL does not name the character), in the text colour, with each stroke's number
-   on a small disc where the stroke starts. Space or a click writes the strokes one after another; nothing moves until
-   then. A character without stroke data is shown in the hanzi font. */
-import { useEffect, useId, useImperativeHandle, useState, type Ref } from 'react'
-import { api } from '../api'
+/* The correct character beside a free drawing (DrawingArea.tsx, which loads its stroke data): its strokes in the text colour, with
+   each stroke's number on a small disc where the stroke starts (StrokeNumbers.tsx), a red one where it was not drawn. Space or a
+   click writes the strokes one after another; nothing moves until then. A character without stroke data is shown in the hanzi font. */
+import { useId, useImperativeHandle, useState, type Ref } from 'react'
+import { sayMissing } from '../strokeCheck'
 import { PadGrid } from './DrawPad'
+import StrokeNumbers from './StrokeNumbers'
 import TipButton from './TipButton'
 
-interface StrokeData {
+export interface StrokeData {
   strokes: string[]
   medians: number[][][]
 }
@@ -29,39 +29,24 @@ export function strokeFrame(size: number, pad = 10) {
 }
 
 export default function CorrectStrokes({
-  cardId,
   size,
   glyph,
-  strokes,
+  data,
+  missing,
   ref,
 }: {
-  cardId: number
   size: number
   glyph: string
-  strokes: boolean
+  /** null: there is none; undefined: on its way */
+  data: StrokeData | null | undefined
+  /** the strokes that were not drawn, from 0 */
+  missing: number[]
   ref?: Ref<StrokesHandle>
 }) {
-  const [data, setData] = useState<StrokeData | null>(null)
-  const [failed, setFailed] = useState(!strokes)
   const [play, setPlay] = useState(0) // how many times it was asked for: 0 shows the finished character
   const clip = useId()
   const restart = () => setPlay((n) => n + 1)
   useImperativeHandle(ref, () => ({ restart }))
-  useEffect(() => {
-    if (!strokes) return
-    let live = true
-    api
-      .get<StrokeData>(`/api/cards/${cardId}/strokes`)
-      .then((d) => {
-        if (live) setData(d)
-      })
-      .catch(() => {
-        if (live) setFailed(true)
-      })
-    return () => {
-      live = false
-    }
-  }, [cardId, strokes])
   const f = strokeFrame(size)
   const label = 'The correct character'
   return (
@@ -69,13 +54,19 @@ export default function CorrectStrokes({
       <figcaption>Correct</figcaption>
       <div className="correct-box" style={{ width: size, height: size }}>
         <PadGrid />
-        {failed && (
+        {data === null && (
           <span className="correct-glyph" lang="zh-CN" style={{ fontSize: Math.round(size * 0.8) }}>
             {glyph}
           </span>
         )}
         {data && (
-          <TipButton className="correct-replay" aria-label="Replay the strokes" tip="Replay the strokes (Space)" onClick={restart}>
+          <TipButton
+            className="correct-replay"
+            aria-label="Replay the strokes"
+            tip="Replay the strokes (Space)"
+            aria-description={sayMissing(missing)}
+            onClick={restart}
+          >
             <svg key={play} width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} data-play={play}>
               <g transform={f.transform}>
                 {data.strokes.map((d, i) =>
@@ -104,17 +95,7 @@ export default function CorrectStrokes({
                   ),
                 )}
               </g>
-              {data.medians.map((m, i) => {
-                const [x, y] = f.at(m[0])
-                return (
-                  <g key={i} className="stroke-num">
-                    <circle cx={x} cy={y} r={9} />
-                    <text x={x} y={y} textAnchor="middle" dominantBaseline="central">
-                      {i + 1}
-                    </text>
-                  </g>
-                )
-              })}
+              <StrokeNumbers starts={data.medians.map((m) => f.at(m[0]))} size={size} red={missing} />
             </svg>
           </TipButton>
         )}

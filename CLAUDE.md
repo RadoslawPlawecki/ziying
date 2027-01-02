@@ -105,9 +105,9 @@ Playwright walkthrough, against a scratch app (never the user's):
   pull request goes through `uv run python scripts/guard.py text FILE` first. Copies of my data for a test: one temporary folder, deleted at the end, after an error too; the report says so
 - No references to third-party courses, their products or method names, commit messages too (`tests/test_names.py`; a credited source only where it is credited)
 - A whole review works from the keyboard alone
-- The app never judges typed answers: it shows the correct answer next to what was typed, and the user rates. Only another reading
-  of the character typed on a `scene_read` card is said, once, before the answer (`ReadingNote`). Drawing: Guided (stroke checks,
-  a suggested rating once finished) while new or learning, Free (neither) after; `drawing_mode`, D for one card. Writing cards have no field
+- The app never judges typed answers: it shows the correct answer next to what was typed, and the user rates. Only another reading of the character typed on a
+  `scene_read` card is said, once, before the answer (`ReadingNote`). Drawing: Guided (stroke checks, a suggested rating once finished) while new or learning, Free
+  after (neither; after Show answer red numbers for wrong and missing strokes, only when sure: `strokeCheck.ts`); `drawing_mode`, D for one card. Writing cards have no field
 - Dates are en-GB, always through `frontend/src/format.ts`: the full date with the year everywhere; "30 Dec" only on phones, without
   the current year. A time only for a learning card due today, never the study day's 04:00
 - Hanzi always use the system CJK stack (`--font-hanzi`); no CJK font is bundled, except the small subset for rare components

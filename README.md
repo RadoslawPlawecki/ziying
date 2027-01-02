@@ -317,8 +317,9 @@ shown*, *Loop the GIF*, on by default). Rating stops them.
 **Drawing.** Scene (write) and object cards are drawn, there is nothing to type. With stroke data they have two drawing modes. New and learning cards start
 *Guided*, cards in review and mastered ones *Free*; Settings (*Drawing mode*) can fix one of them for every card, and the
 control above the canvas or `D` switches the shown card only. *Free* is an empty canvas without hints, checks or a suggested
-rating; after the answer your drawing (*Yours*) stands beside the character with its strokes numbered (*Correct*), and
-`Space` replays them. `C` clears the canvas. Drawings are not stored, the mode is. In a low window the canvas gets smaller;
+rating; after the answer your drawing (*Yours*) stands beside the character (*Correct*), the strokes of both numbered, and
+`Space` replays them. Wrong strokes in your drawing and missing ones in the character have a red number, only where the app is
+sure: it is a hint, not a rating. `C` clears the canvas. Drawings are not stored, the mode is. In a low window the canvas gets smaller;
 the caps of `D` and `C` stand above it at every size, except on touch screens.
 
 *Guided* is a Hanzi Writer quiz that checks stroke order and direction. It never rates the card: once the

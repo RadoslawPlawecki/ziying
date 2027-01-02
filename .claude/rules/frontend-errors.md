@@ -42,7 +42,9 @@ paths:
 - The canvas takes the focus while it is drawn on, its ring shows for Tab alone (`tabFocus.ts`)
 - A suggested rating: only from a guided drawing finished on this showing of the card (`workKeyOf()` in `Review.tsx`: a canvas that
   goes reports once more); muted beside the question, a 3 px ring in the accent, 2 px off the button. The focus on a rating is in the text colour, a line inside a button that has a ring
-- After Show answer its room stays, "Yours" and "Correct" stand in it
+- After Show answer its room stays, "Yours" and "Correct" stand in it, both with `StrokeNumbers.tsx`: where each stroke began, in the order drawn.
+  A red disc (`--wrong-ink`, its number `--on-wrong`): in "Yours" out of order, backwards or not in the character, in "Correct" not drawn. `strokeCheck.ts`, once, in
+  the browser; not sure: nothing red. The strokes keep their colour, only screen readers get a sentence; no rating is suggested, nothing is kept or sent
 - The canvas gives way to the button (`canvasSize.ts`): from its size (300 px, an object's 260; on a phone the card's content)
   down to 220 px, then the card's gaps (`is-tight`); phones and touch: the gaps first, then down to 200 px. Measured once a card, kept from the first touch on and on the answer side. A new card starts at the page's top
 

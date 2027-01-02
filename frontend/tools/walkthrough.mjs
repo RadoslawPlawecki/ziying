@@ -26,6 +26,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SECONDS = {
   screenshots: 198,
   leaving: 120,
+  redNumbers: 40,
   days: 109,
   shellAndPhone: 71,
   gaps: 53,

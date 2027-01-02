@@ -98,7 +98,7 @@ def test_sidebar_hover_and_current_item_are_tints_not_fills():
 # single-line marks of a fixed height, not text to read in lines
 TIGHT_TEXT_ALLOW = (
     ".help-tip",
-    ".correct-strokes .stroke-num text",
+    ".stroke-num text",
     ".glist-count, .count-chip",
     ".need-chip",
     ".key-hint",

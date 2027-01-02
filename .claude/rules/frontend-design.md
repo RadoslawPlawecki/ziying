@@ -49,7 +49,7 @@ paths:
 - Rating tokens `rate-1` to `rate-4` (Incorrect to Too easy) carry `rate-text`: red, orange, yellow-green, green in every family
 - Learning states have their own tokens, `state-new` to `state-mastered`: an ordered ramp of each family's own (`STATES`; greens only in Sky and Dunhuang, sand for In review in Xuan, Focus and Ink at night; In review and Mastered
   15 L* apart). Neighbours ΔE00 17 apart, other pairs, the accent and the category colours 15 (`contrast.test.ts`). Dots differ by shape
-  too: New hollow, Learning half, In review filled, Mastered ringed, Due a diamond (`StatusChip`). Colour comes from data in small doses; the accent marks the primary action and the current page
+  too: New hollow, Learning half, In review filled, Mastered ringed, Due a diamond (`StatusChip`). Colour comes from data in small doses; the accent marks the primary action and the current page. A stroke's number (`disc`, `disc-ring`, `disc-text`): filled with the accent, an outline where the accent is a red itself (`discOf()`), so a red one (`--wrong-ink`) is ΔE00 30 away
 - Background patterns are drawn only by `PatternSurface`, at 4 to 8 % in light and 5 to 10 % in dark. Allowed places: the sidebar, the Today tile, empty states, the session summary banner, a place's header
 
 ## Fonts

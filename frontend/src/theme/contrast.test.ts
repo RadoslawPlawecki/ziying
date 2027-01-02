@@ -156,6 +156,28 @@ describe('contrast in every theme x variant', () => {
     expect(failures(EXTRA)).toEqual([])
   })
 
+  it('a red disc (a wrong or missing stroke) is clearly another one than a normal disc, and the number reads on both', () => {
+    const css = readCss()
+    const out: string[] = []
+    for (const variant of ['light', 'dark'] as const) {
+      const block = css.slice(css.indexOf(`[data-mode='${variant}'] {`)).split('}')[0]
+      const [ink, on] = ['wrong-ink', 'on-wrong'].map((t) => new RegExp(`--${t}: var\\(--([\\w-]+)\\)`).exec(block)![1] as Token)
+      for (const t of THEMES) {
+        const p = t[variant]
+        const apart = deltaE00(p.disc, p[ink]) // an outlined disc has the card's fill
+        if (apart < 30) out.push(`${t.id} ${variant}: disc ${p.disc} vs ${ink} ${p[ink]} = ${apart.toFixed(1)}`)
+        for (const [number, fill] of [
+          [on, ink],
+          ['disc-text', 'disc'],
+        ] as [Token, Token][]) {
+          const r = contrast(p[number], p[fill])
+          if (r < 4.5) out.push(`${t.id} ${variant}: ${number} on ${fill} = ${r.toFixed(2)}:1`)
+        }
+      }
+    }
+    expect(out).toEqual([])
+  })
+
   it('Xuan: vermilion, ochre, moss and malachite are the rating colours', () => {
     const xuan = THEMES.find((t) => t.id === 'xuan')!
     expect([1, 2, 3, 4].map((r) => xuan.light[`rate-${r}` as Token])).toEqual(['#B0301A', '#94600F', '#66691f', '#2f6b4a'])
