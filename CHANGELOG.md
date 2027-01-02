@@ -19,6 +19,7 @@ What is different in Ziying, version by version.
 
 ### Changed
 - New characters have to be one Chinese character, in the form and in an import. Everything saved earlier stays as it is.
+- In Settings, the hints for the scene font, the ease, the maximum interval and Fuzz say more.
 
 ### Fixed
 - Characters, Words, Levels and the Dashboard open much faster with a large collection.

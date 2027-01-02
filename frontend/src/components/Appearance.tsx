@@ -159,7 +159,7 @@ export default function AppearanceSettings({ withMode = true }: { withMode?: boo
         </div>
         <div>
           <h3 data-setting="scene-font">Scene font</h3>
-          <p className="tiny muted font-hint">The story of a character's scene, shown on the answer side of its cards.</p>
+          <p className="tiny muted font-hint">Used for scenes, on cards and where you write them.</p>
           <FontPicker kind="scene" value={appearance.sceneFont} uiFont={appearance.uiFont} onChange={(sceneFont) => set({ sceneFont })} />
         </div>
       </div>
