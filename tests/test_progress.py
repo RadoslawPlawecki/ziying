@@ -1,7 +1,9 @@
 """Levels and level-scoped sessions; today's goal (every due card), streaks, mastery, heatmap and milestones."""
 
+from contextlib import closing
 from datetime import datetime
 
+import pytest
 from conftest import drain, post, upload
 
 GUESTS = [{"initial": "x-", "name": "Guest X"}]
@@ -278,6 +280,43 @@ def test_levels_break_cards_down_by_type(loaded):
         assert lvl["due_today"] == sum(k["due_today"] for k in lvl["by_kind"].values())
         for kind, k in lvl["by_kind"].items():
             assert k["cards_total"] == lvl["cards"][kind] == sum(k["states"].values())
+
+
+@pytest.mark.parametrize("settings", ({}, {"introduce_lowest_level_first": False}, {"new_per_day": 1, "new_words_per_day": 1}, {"new_per_day": 0}))
+def test_levels_say_what_a_session_of_them_would_give(client, settings):
+    """One scan of the cards gives the numbers of every level, "up to" and card type: each is the one queue_counts() has for it."""
+    from ziying import db, reviews
+    from ziying.settings import get_settings
+
+    words = [{"text": t, "pinyin": "ā ā", "meaning": f"Meaning {t}", "level": n} for t, n in (("一二", 1), ("三四", 3))]
+    assert upload(client, {**LEVELLED, "words": words}, dry_run=False)["applied"]
+    client.put("/api/settings", json={"word_unlock": "introduced", **settings})
+    for answers in (0, 4):
+        sid = post(client, "/api/sessions", {"mode": "new"})["session_id"]
+        for _ in range(answers):  # some of today's new cards are used up, and a few are in learning
+            card = client.get(f"/api/sessions/{sid}/next").json().get("card")
+            if card:
+                post(client, f"/api/sessions/{sid}/answer", {"card_id": card["card_id"], "rating": 3})
+        with closing(db.connect()) as c:
+            # due, learning with a step ahead, paused, and new ones left in several levels
+            c.execute("UPDATE card SET state = 'review', interval_days = 5, due_at = '2000-01-01T00:00:00+00:00' WHERE id % 5 = 0")
+            c.execute("UPDATE card SET suspended = 1 WHERE id % 7 = 0")
+            stored, now = get_settings(c), client.clock()
+
+            def session(**scope):
+                n = reviews.queue_counts(c, {"mode": "due", **scope}, stored, now)
+                return n["learning"] + n["review"] + n["new"], n["learning"] + n["review"]
+
+            levels = reviews.levels_overview(c, now)
+            assert len(levels) == 4 and any(lv["due_now"] for lv in levels)
+            if not answers:  # new ones are among them, unless there are none a day
+                assert any(lv["available"] > lv["due_now"] for lv in levels) == (settings.get("new_per_day") != 0)
+            for lv in levels:
+                n = lv["number"]
+                assert (lv["available"], lv["due_now"]) == session(level=n), n
+                assert lv["available_up_to"] == session(up_to=n)[0], n
+                for kind, k in lv["by_kind"].items():
+                    assert (k["available"], k["due_now"]) == session(level=n, kinds=[kind]), (n, kind)
 
 
 def test_no_daily_review_cap_and_old_goal_settings_are_ignored(loaded):

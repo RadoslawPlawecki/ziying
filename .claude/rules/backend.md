@@ -18,6 +18,8 @@ paths:
 - `sync_cards()` creates missing cards and never deletes any
 - A new word's level is `word_level()` (`content.py`): the highest of its characters', those not added left out, none when no
   character is added. New word fills it in (`GET /api/words/level`), an imported new word without one gets it; stored words keep theirs
+- A list looks the cards of each row up by `character_id`, which has an index (`card_character`); `levels_overview()` reads all cards once,
+  with the numbers `queue_counts()` would give (a test compares them): never a query for each level or card type
 - Timestamps are UTC ISO strings made by `content.iso()`. Review code takes `now` as an argument; a route passes
   `now()`, the app's clock, which tests replace
 

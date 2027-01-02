@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 from collections import Counter
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -33,7 +34,7 @@ from .content import (
     ready_sql,
     shares_hanzi,
 )
-from .db import Tx
+from .db import CARD_KINDS, Tx
 from .scheduler import CardState, Rating, ReviewContext, Scheduler, make_scheduler
 from .settings import get_settings, scheduler_from_settings
 
@@ -1372,7 +1373,8 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
     (new/learning/young/mature, due today) and the same broken down by card type in `by_kind`; `available` (and
     `available_up_to` for this level and every one below) is how many cards a review session would offer now, and
     `due_now` the part of it that is not new (Levels' Review N); `due_today` the same cards counted from the cards
-    themselves (due_now_sql: reviews by study day, learning once its step has passed)."""
+    themselves (due_now_sql: reviews by study day, learning once its step has passed). The cards are read once: a query for
+    every level and card type took seconds with a large collection. A test holds the numbers against queue_counts()."""
     settings = get_settings(conn)
     tomorrow = iso(next_day_start(settings, now))
     now_s = iso(now)
@@ -1399,6 +1401,8 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
         if r["level"] in levels:
             levels[r["level"]]["characters"] = r["n"]
             levels[r["level"]]["mastered"] = r["m"]
+    due_cards: Counter[tuple[int, str]] = Counter()  # those a session would give, by level and card type
+    new_cards: Counter[tuple[int, str]] = Counter()
     for r in conn.execute(f"SELECT {LEVEL_SQL} AS level, c.kind, c.state, c.suspended, c.interval_days, c.due_at, {ready_sql(settings)} AS ready FROM card c"):
         lvl = levels.get(r["level"])
         if lvl is None:
@@ -1412,6 +1416,8 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
             and bool(r["due_at"])
             and ((r["state"] in ("learning", "relearning") and r["due_at"] <= now_s) or (r["state"] == "review" and r["due_at"] < tomorrow))
         )
+        due_cards[r["level"], r["kind"]] += due
+        new_cards[r["level"], r["kind"]] += bool(r["ready"]) and not r["suspended"] and r["state"] == "new"
         for target in (lvl, kind):
             target["cards_total"] += 1
             # a word card that is not ready is locked (words are never incomplete); other cards are paused
@@ -1428,15 +1434,27 @@ def levels_overview(conn: sqlite3.Connection, now: datetime) -> list[dict[str, A
 
     # what a session would offer right now (due and learning cards, new cards within today's limits): when it is
     # 0 the review buttons are switched off, so a finished level does not look like it still has work
-    def available(flt: dict[str, Any]) -> tuple[int, int]:
-        c = queue_counts(conn, {"mode": "due", **flt}, settings, now)
-        return c["learning"] + c["review"] + c["new"], c["learning"] + c["review"]
+    done = today_counts(conn, settings, now)
+    left = {group: int(settings[limit]) - done[f"new_done_{group}"] for group, (_, limit) in NEW_GROUPS.items()}
+    lowest_first = settings.get("introduce_lowest_level_first", True)
 
-    for n, lvl in levels.items():
-        lvl["available"], lvl["due_now"] = available({"level": n})
-        lvl["available_up_to"] = available({"up_to": n})[0]
+    def available(within: list[int], kinds: Iterable[str]) -> tuple[int, int]:
+        """What queue_counts() says in mode "due" for these levels (lowest first) and card types: everything, and without the new cards."""
+        due = sum(due_cards[n, k] for n in within for k in kinds)
+        new = 0
+        for group, room in left.items():
+            mine = [k for k in kinds if (k == "word_read") == (group == "words")]
+            by_level = [x for x in (sum(new_cards[n, k] for k in mine) for n in within) if x]
+            new += max(0, min(sum(by_level[:1] if lowest_first else by_level), room))
+        return due + new, due
+
+    numbers = sorted(levels)
+    for at, n in enumerate(numbers):
+        lvl = levels[n]
+        lvl["available"], lvl["due_now"] = available([n], CARD_KINDS)
+        lvl["available_up_to"] = available(numbers[: at + 1], CARD_KINDS)[0]
         for kind, kc in lvl["by_kind"].items():
-            kc["available"], kc["due_now"] = available({"level": n, "kinds": [kind]})
+            kc["available"], kc["due_now"] = available([n], [kind])
     return list(levels.values())
 
 

@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 # settings migrated to v9: the old default themes count as unset, so they move to the default, Sky after rain.
 # migrate_to_v10() adds object.character_id, the link between an object and the character it also is.
 # migrate_to_v11() puts the due date of every card in review on the start of its study day (reanchor_review_due()).
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 OLDEST_SCHEMA_VERSION = 6
 
 CARD_KINDS = ("guest", "place", "object", "scene_read", "scene_write", "word_read")
@@ -218,6 +218,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS card_unique_scene ON card(kind, character_id)
   WHERE kind IN ('scene_read','scene_write');
 CREATE UNIQUE INDEX IF NOT EXISTS card_unique_word ON card(word_id) WHERE kind = 'word_read';
 CREATE INDEX IF NOT EXISTS card_due ON card(suspended, state, due_at);
+CREATE INDEX IF NOT EXISTS card_character ON card(character_id);  -- of both kinds at once: card_unique_scene needs the kind
 
 CREATE TABLE IF NOT EXISTS session (
   id INTEGER PRIMARY KEY,
@@ -403,6 +404,8 @@ def init_db(conn: sqlite3.Connection) -> None:
                 migrate_to_v17(conn)
             if version < 18:
                 migrate_to_v18(conn)
+            if version < 19:
+                migrate_to_v19(conn)
             _run_script(conn, SCHEMA)
             if version < 15:
                 from .content import link_same_glyph
@@ -562,6 +565,12 @@ def migrate_to_v18(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE guest")
     conn.execute("ALTER TABLE guest_v18 RENAME TO guest")
     conn.execute("DELETE FROM setting WHERE key = ?", (OLD_SETTING,))
+
+
+def migrate_to_v19(conn: sqlite3.Connection) -> None:
+    """After v0.10.2: an index for the cards of a character, which the lists look up for every row. No data changes. Safe to run twice."""
+    if "card" in tables(conn) and "character_id" in columns(conn, "card"):
+        conn.execute("CREATE INDEX IF NOT EXISTS card_character ON card(character_id)")
 
 
 def migrate_labels(conn: sqlite3.Connection) -> None:

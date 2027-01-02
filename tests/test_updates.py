@@ -7,6 +7,7 @@ import json
 import sqlite3
 import zipfile
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -54,7 +55,7 @@ def test_an_update_keeps_every_row_after_a_backup(version, tmp_path, monkeypatch
     after = rows(path)
     for table, (cols, old) in before.items():
         new_cols, new = after[table]
-        if table == "guest":  # the fixed categories became the user's own (v18), with their names, their order and their guests
+        if table == "guest" and "category" in cols:  # the fixed categories became the user's own (v18), with their names, their order and their guests
             c, new_c = cols.index("category"), new_cols.index("category_id")
             shown = {"male": "Male", "female": "Female", "fictional": "Fictional", "custom": "Neighbours"}
             names = {r[0]: r[1] for r in after["guest_category"][1]}
@@ -112,6 +113,79 @@ def test_an_update_keeps_every_row_after_a_backup(version, tmp_path, monkeypatch
     # and the backup brings the old database back
     backup.restore_backup(archive)
     assert rows(path) == before and (tmp_path / "media" / "audio" / "clip.mp3").read_bytes() == b"ID3 mine"
+
+
+def test_the_cards_of_a_character_have_an_index(tmp_path):
+    """v19: the lists look them up for every row, which took seconds with many characters."""
+    from ziying import db
+
+    def found(c):
+        return [r[3] for r in c.execute("EXPLAIN QUERY PLAN SELECT state FROM card WHERE character_id = 1")]
+
+    old_database(18, tmp_path / "ziying.db")
+    with closing(db.connect(tmp_path / "ziying.db")) as c:
+        assert found(c) == ["SCAN card"]
+        before = rows(tmp_path / "ziying.db")
+        db.migrate_to_v19(c)
+        db.migrate_to_v19(c)  # twice
+        assert found(c) == ["SEARCH card USING INDEX card_character (character_id=?)"]
+    assert rows(tmp_path / "ziying.db") == before
+    with closing(db.connect(tmp_path / "new.db")) as c:
+        db.init_db(c)
+        assert found(c) == ["SEARCH card USING INDEX card_character (character_id=?)"]
+
+
+# What 0.10.2 itself said about this database: what a session holds, and for each level what one of it would offer, how much of that is
+# due, what one of it and every level below would offer, and its due cards by card type.
+SAID_BY_0_10_2 = {
+    "2026-12-28": ((5, 2, 1), {14: (7, 5, 7, {"guest": 2, "object": 1, "scene_read": 1, "scene_write": 1}), 15: (2, 0, 7, {})}),
+    "2027-01-02": ((8, 2, 1), {14: (10, 8, 10, {"guest": 2, "object": 3, "scene_read": 2, "scene_write": 1}), 15: (2, 0, 10, {})}),
+    "2027-02-20": ((9, 2, 1), {14: (11, 9, 11, {"guest": 2, "place": 1, "object": 3, "scene_read": 2, "scene_write": 1}), 15: (2, 0, 11, {})}),
+}
+
+
+def test_a_database_of_0_10_2_keeps_its_due_cards_and_its_levels(tmp_path, monkeypatch):
+    """v19: the backup comes first, every row stays, and the same cards are due with the same numbers on Levels."""
+    from ziying import cli, db, reviews
+    from ziying.settings import get_settings
+
+    def due_and_levels(c, now):
+        settings = get_settings(c)
+        due, args = reviews.due_now_sql(settings, now)
+        ids = [r[0] for r in c.execute(f"SELECT c.id FROM card c WHERE c.suspended = 0 AND {due} ORDER BY c.id", args)]
+        return ids, reviews.queue_counts(c, {"mode": "due"}, settings, now), reviews.levels_overview(c, now)
+
+    monkeypatch.setenv("ZIYING_HOME", str(tmp_path))
+    path = tmp_path / "ziying.db"
+    old_database(18, path)
+    old_rows = rows(path)
+    days = {d: datetime.fromisoformat(f"{d}T12:00:00+00:00") for d in SAID_BY_0_10_2}
+    with closing(db.connect(path)) as c:  # not updated by this
+        before = {d: due_and_levels(c, now) for d, now in days.items()}
+        assert db.schema_version(c) == 18
+
+    written = []
+    migrate = db.migrate_to_v19
+    monkeypatch.setattr(db, "migrate_to_v19", lambda c: (written.extend((tmp_path / "backups").glob("ziying-pre-upgrade-*.zip")), migrate(c)))
+    cli.prepare_database()
+
+    assert len(written) == 1  # it was there when the step began
+    with zipfile.ZipFile(written[0]) as z:
+        z.extract("ziying.db", tmp_path / "looked-at")
+    assert rows(tmp_path / "looked-at" / "ziying.db") == old_rows
+    assert rows(path) == old_rows
+    with closing(db.connect(path)) as c:
+        assert db.schema_version(c) == db.SCHEMA_VERSION
+        for d, now in days.items():
+            ids, counts, levels = due_and_levels(c, now)
+            assert (ids, counts, levels) == before[d], d
+            session, by_level = SAID_BY_0_10_2[d]
+            assert (counts["review"], counts["new"], counts["new_words"]) == session and len(ids) == session[0], d
+            shown = {
+                lv["number"]: (lv["available"], lv["due_now"], lv["available_up_to"], {k: v["due_now"] for k, v in lv["by_kind"].items() if v["due_now"]})
+                for lv in levels
+            }
+            assert shown == by_level, d
 
 
 @pytest.mark.parametrize("version", (min(OLD), max(OLD)))

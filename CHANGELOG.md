@@ -17,6 +17,9 @@ What is different in Ziying, version by version.
 
 ## [Unreleased]
 
+### Fixed
+- Characters, Words, Levels and the Dashboard open much faster with a large collection.
+
 ## [0.10.2] - 2027-01-02
 
 Unsaved changes are safer, and drawings show their mistakes.
