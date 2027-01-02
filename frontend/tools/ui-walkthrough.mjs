@@ -1352,12 +1352,14 @@ async function emptyReview(browser) {
   const shown = `Nothing to reviewNext card due ${when}` // in two lines, no full stop
   const status = await get('/api/review/status')
   await go(page, '#/levels')
-  const read = () =>
-    page.evaluate(() => ({
+  const read = async () => {
+    await page.waitForFunction(() => document.getElementById('nothing-live')?.textContent, null, { timeout: 3000 }).catch(() => {}) // said a moment later
+    return page.evaluate(() => ({
       hash: location.hash,
       pop: document.querySelector('.nothing-pop')?.textContent ?? null,
       live: document.getElementById('nothing-live')?.textContent ?? null,
     }))
+  }
   await page.click('.sidebar a.nav-item[data-nav="review"]')
   await page.waitForSelector('.nothing-pop')
   const click = await read()
@@ -3446,6 +3448,63 @@ const framesOf = (page, probe, ms) =>
       }),
     [probe.toString(), ms],
   )
+/** Presses `toggle` and, in the first frame where `key` stands between 20 % and 80 % of the way from `from` to `to`, presses it again:
+ *  inside the page, so that the speed of the computer has no say. Where the frames come so late that none is midway, it goes back and
+ *  starts anew, 8 times at most; a movement that jumps to its end never has one. Every frame until 700 ms after the turn, as framesOf()
+ *  gives them, and `at`, the share of the way where it was turned (null: never midway); `far`, the furthest share in any frame (more than
+ *  `at` when it starts again or runs on), and `back`, the ms from the turn to rest. */
+const turnMidway = (page, { probe, key, from, to, toggle }) =>
+  page.evaluate(
+    ([probeSrc, toggleSrc, key, from, to]) =>
+      new Promise((done) => {
+        const f = new Function(`return (${probeSrc})()`),
+          press = new Function(toggleSrc),
+          round = (n) => Math.round(n * 100) / 100,
+          share = (x) => (x[key] - from) / (to - from)
+        let xs = [],
+          at = null,
+          turned = 0,
+          tries = 1,
+          away = false
+        const tick = (ts) => {
+          const x = { ts, ...f() },
+            s = share(x)
+          if (away) {
+            // on its way back from a try without a frame midway: anew once it has rested there
+            if (Math.abs(s) < 0.005) xs.push(x)
+            if (xs.length === 30) {
+              xs = []
+              away = false
+            }
+          } else {
+            xs.push(x)
+            if (xs.length === 3) press() // at rest in the frames before
+            else if (xs.length > 3 && at === null && s >= 0.2 && s <= 0.8) {
+              at = s
+              turned = ts
+              press()
+            } else if (at === null && xs.length > 3 && ts - xs[2].ts > 1000 && tries < 8) {
+              tries++
+              xs = []
+              away = true
+              press()
+            }
+          }
+          if (at === null ? away || xs.length < 4 || ts - xs[2].ts <= 1000 : ts - turned < 700) return void requestAnimationFrame(tick)
+          const shares = xs.map(share),
+            rest = xs.findIndex((y, i) => y.ts > turned && shares.slice(i).every((z) => Math.abs(z) < 0.005))
+          done({
+            xs: xs.map(({ ts: t, ...y }) => ({ t: t - xs[0].ts, ...y })),
+            at: at === null ? null : round(at),
+            far: round(Math.max(...shares)),
+            back: at === null || rest < 0 ? null : Math.round(xs[rest].ts - turned),
+            tries,
+          })
+        }
+        requestAnimationFrame(tick)
+      }),
+    [probe.toString(), toggle, key, from, to],
+  )
 /** The biggest change of `key` from one frame to the next, and how often it turned round. */
 const motion = (xs, key) => {
   const d = xs.slice(1).map((x, i) => x[key] - xs[i][key])
@@ -3474,32 +3533,27 @@ async function touchDrag(page, cdp, x, y, dy, n, gap) {
 }
 
 async function toggleAndTouch(browser) {
-  // 1. interruptible: the sidebar and a level group, each toggled twice within 100 ms, sampled every frame
+  // 1. interruptible: the sidebar and a level group, each toggled again midway, sampled every frame
   {
     const { context, page } = await newPage(browser, { width: 1440, height: 900 })
     await go(page, '#/levels')
     await page.locator(H1).click()
-    const twice = (fn) =>
-      page.evaluate((src) => {
-        const f = new Function(src)
-        f()
-        setTimeout(f, 60)
-      }, fn)
     const sideProbe = () => ({
       side: document.querySelector('.sidebar').getBoundingClientRect().width,
       left: document.querySelector('main').getBoundingClientRect().left,
       folded: document.querySelector('.app').classList.contains('side-collapsed') ? 1 : 0,
       label: Number(getComputedStyle(document.querySelector('.sidebar .nav-text')).opacity) * 100,
     })
-    const sideP = framesOf(page, sideProbe, 700)
-    await pause(80) // the sampling runs before the first key
-    const t0 = Date.now()
-    await page.keyboard.press('[')
-    await pause(40)
-    const gap = Date.now() - t0
-    await page.keyboard.press('[')
-    const side = await sideP
-    await pause(300)
+    const [wide, narrow] = await page.evaluate(() =>
+      ['--side-w', '--side-w-collapsed'].map((n) => parseFloat(getComputedStyle(document.querySelector('.app')).getPropertyValue(n))),
+    )
+    const { xs: side, ...sideTurn } = await turnMidway(page, {
+      probe: sideProbe,
+      key: 'side',
+      from: wide,
+      to: narrow,
+      toggle: `document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '[', code: 'BracketLeft', bubbles: true, cancelable: true }))`,
+    })
     const heads = page.locator('.glist-toggle')
     let idx = 0
     for (let i = 0; i < (await heads.count()); i++)
@@ -3514,32 +3568,45 @@ async function toggleAndTouch(browser) {
     await pause(400)
     const folded = await page.evaluate((i) => document.querySelectorAll('.glist-group')[i].getBoundingClientRect().height, idx)
     const groupProbe = new Function(`return () => ({ h: document.querySelectorAll('.glist-group')[${idx}].getBoundingClientRect().height })`)()
-    const groupP = framesOf(page, groupProbe, 700)
-    await pause(80)
-    await twice(`document.querySelectorAll('.glist-toggle')[${idx}].click()`)
-    const group = await groupP
+    const { xs: group, ...groupTurn } = await turnMidway(page, {
+      probe: groupProbe,
+      key: 'h',
+      from: folded,
+      to: full,
+      toggle: `document.querySelectorAll('.glist-toggle')[${idx}].click()`,
+    })
     const s = motion(side, 'side'),
       l = motion(side, 'left'),
       g = motion(group, 'h'),
       lab = motion(side, 'label')
     const toggles = side.slice(1).filter((x, i) => x.folded !== side[i].folded).length
-    const travel = full - folded
+    const travel = full - folded,
+      FRAME = 1000 / 60 // the longest way between two frames is for one of 60 Hz: a late one goes further without a jump
     step(
-      'the sidebar and a level group toggled twice within 100 ms: each turns round from where it is (the sidebar width still waiting for its labels), no jump between frames, back where it started',
-      gap < 100 &&
+      'the sidebar and a level group toggled again midway, between 20 % and 80 % of the way: each turns round from where it is, no jump between frames, back where it started',
+      [sideTurn, groupTurn].every((t) => t.at !== null && t.far - t.at <= 0.02 && t.back >= 150) &&
         toggles === 2 &&
-        s.turns <= 1 &&
-        s.biggest <= 40 &&
-        l.biggest <= 40 &&
+        s.turns === 1 &&
+        s.rate <= 40 / FRAME &&
+        l.rate <= 40 / FRAME &&
         s.from === s.to &&
         lab.turns <= 1 &&
         lab.rate <= 2 &&
         lab.from === lab.to &&
         g.turns === 1 &&
-        g.biggest <= Math.max(40, travel * 0.35) &&
+        g.rate <= Math.max(40, travel * 0.35) / FRAME &&
         Math.abs(g.from - g.to) <= 1 &&
         g.span > 5,
-      JSON.stringify({ gap, toggles, sidebar: s, labels: lab, mainLeft: l, group: g, travel: Math.round(travel), frames: [side.length, group.length] }),
+      JSON.stringify({
+        turned: { sidebar: sideTurn, group: groupTurn },
+        toggles,
+        sidebar: s,
+        labels: lab,
+        mainLeft: l,
+        group: g,
+        travel: Math.round(travel),
+        frames: [side.length, group.length],
+      }),
     )
     await context.close()
   }
@@ -9336,8 +9403,8 @@ async function hanziRound(browser) {
     })
   const type = async (page, h) => {
     await page.fill('input.hanzi-input', h)
-    await page.waitForLoadState('networkidle').catch(() => {})
-    await pause(700)
+    await pause(700) // it asks after a moment
+    await settled(page) // and has its answers, however long they take
   }
   for (const width of [360]) {
     const { context, page } = await newPage(browser, { width, height: 900 }, width === 360 ? { hasTouch: true, isMobile: true } : {})
