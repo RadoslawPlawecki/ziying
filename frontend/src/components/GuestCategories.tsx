@@ -10,6 +10,7 @@ import { CATEGORY_MAX, Modal, NewCategory } from './Pickers'
 import { Presence } from './Presence'
 import TipButton from './TipButton'
 import { showToast, showUndoToast, toastOf } from './Toast'
+import { useSayFailed } from './useSayFailed'
 
 const MOST = 12
 interface Answer {
@@ -120,6 +121,7 @@ function Row({ c, count, onDelete }: { c: GuestCategory; count: string; onDelete
   const { setCategories } = useSettings()
   const [name, setName] = useState(c.name)
   const [err, setErr] = useState('')
+  const sayFailed = useSayFailed(setErr)
   const busy = useRef(false)
   useEffect(() => {
     setName(c.name)
@@ -140,7 +142,7 @@ function Row({ c, count, onDelete }: { c: GuestCategory; count: string; onDelete
       setName(now)
       showToast({ id: toastOf('category', c.id), text: renamed(c.name, now) })
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, (why) => failed.rename(c.name, why))
     } finally {
       busy.current = false
     }

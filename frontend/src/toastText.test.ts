@@ -41,6 +41,8 @@ describe('toast texts', () => {
     ['The recording of **一 yī** was not saved / The disk is full', T.failed.file('The recording', '一 yī', 'The disk is full.')],
     ['**冫 Ice** was not deleted / It is in use', T.failed.delete('冫 Ice', 'It is in use.')],
     ['The rating was not saved / Ziying is not running', T.failed.rating(null, 'Ziying is not running')],
+    ['**The schedules** were not rebuilt / The disk is full', T.failed.rebuild('The disk is full.')],
+    ['**Work** was not renamed / The disk is full', T.failed.rename('Work', 'The disk is full.')],
     ['Ziying is not running', T.failed.other('Ziying is not running')],
   ]
   it.each(texts)('%s', (want, got) => {

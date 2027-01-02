@@ -1,13 +1,14 @@
 import ErrorPage, { PartError } from '../components/ErrorPage'
 import Select from '../components/Select'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Field from '../components/Field'
 import { PageSkeleton } from '../components/Skeleton'
 import { api, peek, type AppSettings, type ResourceStatus, type SettingsResponse } from '../api'
 import AppearanceSettings from '../components/Appearance'
 import { Modal } from '../components/Pickers'
 import { formatBytes, formatNumber, plural } from '../format'
-import { schedulesRebuilt, settingsSaved } from '../toastText'
+import { failed as notDone, schedulesRebuilt, settingsSaved } from '../toastText'
+import { useSayFailed } from '../components/useSayFailed'
 import { useLabels, useSettings } from '../settings'
 import { playRatingSound } from '../sounds'
 import { Presence } from '../components/Presence'
@@ -46,6 +47,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
   const [labels, setLabels] = useState<Record<string, string>>(() => ({ ...first?.labels.labels }))
   const [res, setRes] = useState<ResourceStatus | null>(() => peek('/api/resources'))
   const [err, setErr] = useState('')
+  const sayFailed = useSayFailed(setErr)
   const [failed, setFailed] = useState<unknown>(null)
   const load = () =>
     api
@@ -120,12 +122,13 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
       setData((d) => (d ? { ...d, ...r } : d))
       if (patch.labels_preset) setLabels({ ...r.labels.labels })
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, (why) => notDone.settings(data.settings, patch, L, why))
     }
   }
 
   const save = async () => {
     setErr('')
+    let sent: Partial<AppSettings> = {}
     try {
       const parsed: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(params)) parsed[k] = parse(v, defaults[k])
@@ -135,12 +138,13 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
         ),
         scheduler: { name, params: parsed },
       }
-      const r = await saveSettings(body as Partial<AppSettings>)
+      sent = body as Partial<AppSettings>
+      const r = await saveSettings(sent)
       showToast({ text: settingsSaved(data.settings, r.settings, L) })
       load()
       reload()
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, (why) => notDone.settings(data.settings, sent, L, why))
     }
   }
 
@@ -152,7 +156,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
       const r = await api.post<{ cards: number; reviews_replayed: number }>('/api/rebuild', { confirm: true })
       showToast({ text: schedulesRebuilt(r.cards, r.reviews_replayed) })
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, notDone.rebuild)
     }
   }
 
@@ -164,7 +168,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
       await api.post('/api/resources/setup', { confirm: true })
       loadRes()
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, notDone.download)
     }
   }
 
@@ -423,6 +427,7 @@ function ResetProgress() {
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const sayFailed = useSayFailed(setErr)
   const [done, setDone] = useState('')
   const load = () =>
     api
@@ -450,7 +455,7 @@ function ResetProgress() {
       close()
       load()
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, notDone.reset)
     } finally {
       setBusy(false)
     }
@@ -532,13 +537,22 @@ function ResetProgress() {
 export function SoundSettings({ on, volume, apply }: { on: boolean; volume: number; apply: (p: Partial<AppSettings>) => Promise<void> }) {
   const [vol, setVol] = useState(volume)
   useEffect(() => setVol(volume), [volume])
+  const unsaved = useRef<(() => void) | null>(null) // the volume set last, until the slider has stood still for a moment
   useEffect(() => {
     if (vol === volume) return
-    const t = window.setTimeout(() => {
+    const save = () => {
+      unsaved.current = null
       apply({ rating_sound_volume: vol })
-    }, 300)
-    return () => window.clearTimeout(t)
+    }
+    unsaved.current = save
+    const t = window.setTimeout(save, 300)
+    return () => {
+      window.clearTimeout(t)
+      unsaved.current = null
+    }
   }, [vol]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Settings is left before that: saved at once (this runs before the effect above is taken back)
+  useLayoutEffect(() => () => unsaved.current?.(), [])
   return (
     <section className="card-block" aria-labelledby="sound-title">
       <h2 id="sound-title">Sound</h2>

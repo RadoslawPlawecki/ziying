@@ -131,6 +131,20 @@ describe('rating sounds', () => {
     rerender(<SoundSettings on={false} volume={70} apply={apply} />)
     expect((screen.getByLabelText('Rating sound volume') as HTMLInputElement).disabled).toBe(true)
   })
+
+  it('Settings → Sound: a volume set right before leaving is saved all the same, once', async () => {
+    const { SoundSettings } = await import('./pages/Settings')
+    const apply = vi.fn(async () => {})
+    vi.useFakeTimers()
+    const { unmount } = render(<SoundSettings on volume={40} apply={apply} />)
+    fireEvent.change(screen.getByLabelText('Rating sound volume'), { target: { value: '70' } })
+    unmount()
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    vi.useRealTimers()
+    expect(apply.mock.calls).toEqual([[{ rating_sound_volume: 70 }]])
+  })
 })
 
 // --------------------------------------------------------------------------- review sessions

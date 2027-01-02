@@ -17,6 +17,7 @@ import { useTried } from './useTried'
 import { useDialogGuard } from './useDialogGuard'
 import { useFocusBefore } from './useFocusBefore'
 import { NOT_FILLED_IN, useWaitingSave } from './useWaitingSave'
+import { useSayFailed } from './useSayFailed'
 import { showToast } from './Toast'
 import { useStillOpen } from '../entry'
 import { failed, itemTitle } from '../toastText'
@@ -482,6 +483,8 @@ export function NewCategory({ onClose, onMade }: { onClose: () => void; onMade: 
   const [name, setName] = useState('')
   const [err, setErr] = useState('')
   const [form, setForm] = useState('') // not about the name
+  const sayFailed = useSayFailed(setForm)
+  const stillOpen = useStillOpen()
   const box = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
   const create = async () => {
@@ -492,9 +495,9 @@ export function NewCategory({ onClose, onMade }: { onClose: () => void; onMade: 
       setCategories(r.guest_categories)
       onMade(r.id, r.guest_categories.find((c) => c.id === r.id)?.name ?? name.trim())
     } catch (e) {
-      const mine = e instanceof ApiError && e.field === 'name'
+      const mine = e instanceof ApiError && e.field === 'name' && stillOpen()
       if (mine) setErr((e as Error).message)
-      else setForm((e as Error).message)
+      else sayFailed(e, (why) => failed.save(name.trim(), why))
       if (mine) box.current?.querySelector('input')?.focus()
     } finally {
       saving.current = false

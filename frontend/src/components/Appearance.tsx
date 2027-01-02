@@ -3,7 +3,9 @@
    saved on the server. A theme card or the preview shows another variant by setting data-theme / data-mode
    (and the font attributes) on its own box: the theme CSS uses attribute selectors, not :root. */
 import { useState } from 'react'
-import { usePrefersDark, useSettings } from '../settings'
+import { appearancePatch, useLabels, usePrefersDark, useSettings } from '../settings'
+import { failed } from '../toastText'
+import { useSayFailed } from './useSayFailed'
 import { MODES, PATTERNS, resolve, type Appearance, type Mode, type Patterns } from '../theme/appearance'
 import { SCENE_FONTS, UI_FONTS } from '../theme/fonts'
 import { THEMES, type ResolvedMode } from '../theme/themes'
@@ -125,12 +127,14 @@ function FontPicker({ kind, value, uiFont, onChange }: { kind: 'ui' | 'scene'; v
 
 /** `withMode`: false on a phone, where the mode has its row on the More page. */
 export default function AppearanceSettings({ withMode = true }: { withMode?: boolean }) {
-  const { appearance, resolvedMode, setAppearance } = useSettings()
+  const { settings, appearance, resolvedMode, setAppearance } = useSettings()
+  const L = useLabels()
   const dark = usePrefersDark()
   const [err, setErr] = useState('')
+  const sayFailed = useSayFailed(setErr)
   const set = (patch: Partial<Appearance>) => {
     setErr('')
-    setAppearance(patch).catch((e) => setErr((e as Error).message))
+    setAppearance(patch).catch((e) => sayFailed(e, (why) => failed.settings(settings, appearancePatch(patch), L, why)))
   }
   return (
     <section className="card-block appearance">

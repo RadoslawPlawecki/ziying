@@ -7,11 +7,13 @@ import { ModeControl } from '../components/Appearance'
 import Icon, { GithubIcon, type IconName } from '../components/Icon'
 import { ModeIcon } from '../components/ModeToggle'
 import { useAbout } from '../components/Sidebar'
+import { useSayFailed } from '../components/useSayFailed'
 import { focusSetting } from '../focusSetting'
 import { formatNumber } from '../format'
 import { useLabels, useSettings } from '../settings'
 import { settingsSections, type SettingsSection } from '../settingsIndex'
 import { WHATS_NEW } from '../nav'
+import { failed } from '../toastText'
 import { useHasNews } from '../whatsNew'
 
 const ICONS: Record<SettingsSection, IconName> = {
@@ -47,9 +49,10 @@ function Row({ href, icon, label, count }: { href: string; icon: IconName; label
 
 export default function MorePage({ params, counts }: { params?: URLSearchParams; counts: SidebarCounts | null }) {
   const L = useLabels()
-  const { appearance, setAppearance } = useSettings()
+  const { settings, appearance, setAppearance } = useSettings()
   const { about } = useAbout()
   const [err, setErr] = useState('')
+  const sayFailed = useSayFailed(setErr)
   const news = useHasNews(about?.version)
   const theme = useRef<HTMLDivElement>(null)
   const asked = params?.get('field') === 'mode'
@@ -76,7 +79,7 @@ export default function MorePage({ params, counts }: { params?: URLSearchParams;
             mode={appearance.mode}
             onChange={(mode) => {
               setErr('')
-              setAppearance({ mode }).catch((e) => setErr((e as Error).message))
+              setAppearance({ mode }).catch((e) => sayFailed(e, (why) => failed.settings(settings, { appearance_mode: mode }, L, why)))
             }}
           />
         </div>

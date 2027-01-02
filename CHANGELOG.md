@@ -20,6 +20,7 @@ What is different in Ziying, version by version.
 ### Fixed
 - Leaving a form with unsaved changes asks first, also by a link, Back or closing the tab.
 - Save no longer gets lost when a form is left while its values are still being filled in.
+- If a setting can't be saved after Settings was left, a message says so.
 
 ## [0.10.1] - 2027-01-01
 

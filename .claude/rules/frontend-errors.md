@@ -18,7 +18,8 @@ paths:
 - Before anything changes the page after an `await` (`navigate()`, `history.back()`, `leave()`, closing a dialog with an address), ask `useStillOpen()`
   (`entry.ts`): the user may have gone on. Opened again, also by Back, a page is another opening. A form left meanwhile says what was not saved or
   deleted in a toast, an open one says it itself. `setLeaveGuard()` answers how to take that guard away: never clear another page's
-- A write that fails: a toast (`failed` in `toastText.ts`), the reason on line 2. Undo says "nothing to undo" only for a 404
+- A write that fails: a toast (`failed` in `toastText.ts`), the reason on line 2. In Settings the open page says it, and a toast only once it was left
+  (`useSayFailed.ts`). Undo says "nothing to undo" only for a 404
 
 ## An answer the server did not take
 

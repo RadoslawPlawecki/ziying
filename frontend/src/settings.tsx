@@ -105,6 +105,7 @@ export const appearanceOf = (s: AppSettings): Appearance => ({
   patterns: s.background_patterns,
 })
 
+/** The setting each part of the appearance is saved as. */
 const KEYS: Record<keyof Appearance, keyof AppSettings> = {
   mode: 'appearance_mode',
   lightTheme: 'light_theme',
@@ -113,6 +114,10 @@ const KEYS: Record<keyof Appearance, keyof AppSettings> = {
   sceneFont: 'scene_font',
   patterns: 'background_patterns',
 }
+
+/** A change to the appearance as the settings it is saved as. */
+export const appearancePatch = (patch: Partial<Appearance>) =>
+  Object.fromEntries((Object.keys(patch) as (keyof Appearance)[]).map((k) => [KEYS[k], patch[k]])) as Partial<AppSettings>
 
 /** Follows the OS light/dark preference live. */
 export function usePrefersDark() {
@@ -173,10 +178,8 @@ export function SettingsProvider({ children, initial = null }: { children: React
     async (patch: Partial<Appearance>) => {
       const next = { ...appearance, ...patch }
       setLocal(next) // at once, before the server answers
-      const body: Partial<Record<keyof AppSettings, string>> = {}
-      for (const k of Object.keys(patch) as (keyof Appearance)[]) body[KEYS[k]] = patch[k]
       try {
-        await save(body as Partial<AppSettings>)
+        await save(appearancePatch(patch))
       } finally {
         setLocal(null) // from now on the saved settings (or, if saving failed, the previous ones)
       }
