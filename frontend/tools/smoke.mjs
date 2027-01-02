@@ -1,4 +1,4 @@
-// The short run through the app in a real browser, for every push (.github/workflows/ci.yml): eight paths a user takes, on a scratch app
+// The short run through the app in a real browser, for every push (.github/workflows/ci.yml): nine paths a user takes, on a scratch app
 // with the example content and nothing downloaded; then another website, which must neither read nor change anything. Any console error
 // fails it, too, and anything the page's Content-Security-Policy refuses.
 //
@@ -169,6 +169,22 @@ async function smoke({ url }) {
       await page.getByRole('option', { name: /Sun/ }).click()
       await page.keyboard.press('Control+s')
       await until('早 is saved', async () => (await api('/api/content/characters')).some((c) => c.hanzi === '早'))
+    },
+    'a form with unsaved changes asks before Back leaves it': async () => {
+      await go('#/library/characters')
+      await page.locator('.glist-row').first().waitFor()
+      await go('#/characters/new')
+      const keyword = page.locator('.field', { hasText: 'Keyword' }).locator('input').first(),
+        question = page.getByRole('dialog', { name: 'Discard changes?' }),
+        at = () => page.evaluate(() => location.hash)
+      await keyword.fill('Typed')
+      await page.evaluate(() => history.back())
+      await question.getByRole('button', { name: 'Keep editing' }).click()
+      await question.waitFor({ state: 'detached' })
+      if ((await at()) !== '#/characters/new' || (await keyword.inputValue()) !== 'Typed') throw new Error(`Keep editing: ${await at()}`)
+      await page.evaluate(() => history.back())
+      await question.getByRole('button', { name: 'Discard', exact: true }).click()
+      await page.waitForFunction(() => location.hash === '#/library/characters')
     },
     'edit a guest': async () => {
       await go('#/library/guests')

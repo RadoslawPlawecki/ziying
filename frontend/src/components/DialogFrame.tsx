@@ -14,6 +14,11 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), texta
 /** True while a dialog is open (one that is closing no longer counts). */
 export const dialogOpen = () => !!document.querySelector('[aria-modal="true"]:not(.is-leaving)')
 
+/** Is this in a dialog? */
+export const inDialog = (el: Element) => !!el.closest('[aria-modal="true"]')
+/** A blur because the focus went into a dialog over the page: it comes back when that closes. */
+export const toDialog = (e: { relatedTarget: EventTarget | null }) => e.relatedTarget instanceof Element && inDialog(e.relatedTarget)
+
 // the open dialogs, the last one on top: only that one takes the keys (a card's history over the dialog it was opened from)
 const stack: object[] = []
 

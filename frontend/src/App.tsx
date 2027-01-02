@@ -85,23 +85,37 @@ export function refreshCounts() {
   window.dispatchEvent(new Event('ziying:counts'))
 }
 
+/** Open another page, once the page on screen may be left: a guard asks before the address changes, so the history stays as it is. */
 export function navigate(to: string) {
-  window.location.hash = to
+  if (window.location.hash === `#${to}`) return
+  goOnce(to, () => {
+    window.location.hash = to
+  })
 }
 
-/** A page with unsaved changes sets a guard: leaving it (any link, Back, closing the tab) asks first.
- *  The guard returns true when leaving is fine. Answers how to take it away again: this one only, never the guard that
- *  another page has set meanwhile. */
-let leaveGuard: ((to?: string) => boolean) | null = null
-export function setLeaveGuard(g: ((to?: string) => boolean) | null): () => void {
-  leaveGuard = g
+/** What has unsaved changes sets a guard: every way out (a link, a key, Back and Forward, closing the tab) asks it first. It returns
+ *  true when leaving is fine; else it asks, and once the changes are given up it takes itself away and calls `go`, which goes where
+ *  the user was going. A dialog's guard comes before the one of the page under it, which is asked next. */
+export type LeaveGuard = (to: string, go: () => void) => boolean
+let guards: LeaveGuard[] = []
+/** Answers how to take the guard away again: this one only, never one that another page has set meanwhile. null: takes all away. */
+export function setLeaveGuard(g: LeaveGuard | null): () => void {
+  guards = g ? [...guards, g] : []
   return () => {
-    if (leaveGuard === g) leaveGuard = null
+    guards = guards.filter((x) => x !== g)
   }
 }
-/** May the current page be left (for the address `to`)? Asks the guard, if there is one. */
-export function canLeave(to?: string): boolean {
-  return !leaveGuard || leaveGuard(to)
+/** May the page be left for the address `to`? Asks the newest guard, if there is one; `go` goes there. */
+export function canLeave(to = '/', go: () => void = () => navigate(to)): boolean {
+  const guard = guards.at(-1)
+  return !guard || guard(to, go)
+}
+/** Goes there by `way`, at once or when every guard has let it. */
+function goOnce(to: string, way: () => void) {
+  const go = () => {
+    if (canLeave(to, go)) way()
+  }
+  go()
 }
 
 /** When the sidebar folds or unfolds, its width and <main>'s left edge move together, continuously, over 200 ms
@@ -244,14 +258,25 @@ export default function App() {
   useEffect(() => {
     let at = route.entry // the entry of the last page asked for
     enter(at)
+    let refused: string | null = null // the entry it is on its way back from
     const on = (e: HashChangeEvent) => {
       const next = parseHash(hashOf(e.oldURL))
-      if (next.key === at.key) return // back after a refusal, below
-      if (!canLeave(hashOf(e.newURL))) {
-        window.history.go(at.n - next.entry.n || -1) // stay: return to the entry of the page on screen
+      if (next.key === at.key) {
+        refused = null
+        return // back after a refusal, below
+      }
+      if (next.key === refused) return
+      const to = hashOf(e.newURL)
+      const by = next.entry.n - at.n || 1 // Back: -1, Forward and a new entry: 1
+      const go = () => {
+        if (canLeave(to, go)) window.history.go(by)
+      }
+      if (!canLeave(to, go)) {
+        refused = next.key
+        window.history.go(-by) // stay: return to the entry of the page on screen
         return
       }
-      leaveGuard = null
+      guards = []
       at = next.entry
       enter(at)
       scrollOf.set(shownKey.current, pageScrollTop())
@@ -281,14 +306,24 @@ export default function App() {
       Promise.race([prefetchRoute(next.path), new Promise((r) => window.setTimeout(r, DATA_WAIT_MS))]).then(show)
     }
     const unload = (e: BeforeUnloadEvent) => {
-      if (leaveGuard) {
+      if (guards.length) {
         e.preventDefault()
         e.returnValue = ''
       }
     }
+    // a link that nothing else has taken: asked about before it makes an entry, which would drop the ones after this page
+    const click = (e: MouseEvent) => {
+      if (!guards.length || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return
+      const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href^="#"]') : null
+      if (!a || (a.target && a.target !== '_self')) return
+      e.preventDefault()
+      navigate(hashOf(a.href))
+    }
     window.addEventListener('hashchange', on)
     window.addEventListener('beforeunload', unload)
+    window.addEventListener('click', click)
     return () => {
+      window.removeEventListener('click', click)
       window.removeEventListener('hashchange', on)
       window.removeEventListener('beforeunload', unload)
     }

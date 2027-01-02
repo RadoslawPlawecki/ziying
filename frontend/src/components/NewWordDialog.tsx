@@ -69,7 +69,7 @@ function WordSuggestions({
   patch: (p: Record<string, string>, auto?: boolean) => void
   hold: boolean
   initial?: { text: string; pinyin: string; meaning: string }
-  onSettling: (on: boolean) => void
+  /** `lost`: the server did not answer */ onSettling: (on: boolean, lost: boolean) => void
 }) {
   const text = wordOf(values)
   const fill = useWordFill({
@@ -80,8 +80,8 @@ function WordSuggestions({
     start: initial && { text: initial.text, values: { pinyin: initial.pinyin, meaning: initial.meaning, notes: '' }, saved: false },
   })
   useEffect(() => {
-    onSettling(fill.settling)
-  }, [fill.settling]) // eslint-disable-line react-hooks/exhaustive-deps
+    onSettling(fill.settling, fill.lost)
+  }, [fill.settling, fill.lost]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
       {fill.dict && text && <DictBox text={text} dict={fill.dict} picked={fill.picked} onPick={fill.pick} />}
@@ -134,6 +134,7 @@ function LevelFill({
   setAuto,
   onFilled,
   at,
+  lost,
 }: {
   values: Record<string, string>
   patch: (p: Record<string, string>, auto?: boolean) => void
@@ -142,6 +143,7 @@ function LevelFill({
   setAuto: (a: WordLevel | null) => void
   onFilled: () => void
   /** the level there was when the word changed: another one since was typed for this word */ at: { current: string | null }
+  /** the server did not answer for this word */ lost: { current: boolean }
 }) {
   const text = wordOf(values)
   const latest = useRef({ values, auto })
@@ -150,6 +152,7 @@ function LevelFill({
     if (hold) return
     const { values: v, auto: was } = latest.current
     at.current = v.level
+    lost.current = false
     const typed = () => latest.current.values.level !== v.level
     const filledByUs = !!was && was.level != null && v.level === String(was.level)
     if ([...text].length < 2 || !HANZI.test(text)) {
@@ -178,6 +181,7 @@ function LevelFill({
         .catch(() => {
           // no answer: the level of the word before is not this one's
           if (gone) return
+          lost.current = true
           if (filledByUs && !typed()) patch({ level: '' }, true)
           setAuto({ text, level: null, from: null, missing: [] })
         })
@@ -208,6 +212,8 @@ export default function NewWordDialog({
   const [refocus, setRefocus] = useState(0)
   const opened = useRef(!!initial)
   const [settling, setSettling] = useState(false)
+  const wordLost = useRef(false)
+  const levelLost = useRef(false)
   const levelAt = useRef<string | null>(null)
   const filled = () => {
     if (opened.current) {
@@ -226,6 +232,7 @@ export default function NewWordDialog({
       sticky={[]}
       refocus={refocus}
       settling={(v) => settling || (isWord(wordOf(v)) && auto?.text !== wordOf(v) && v.level === (levelAt.current ?? v.level))}
+      lost={() => wordLost.current || levelLost.current}
       fields={[
         {
           key: 'text',
@@ -235,8 +242,15 @@ export default function NewWordDialog({
           lang: 'zh-CN',
           after: (form) => (
             <>
-              <WordSuggestions {...form} initial={initial} onSettling={setSettling} />
-              <LevelFill {...form} auto={auto} setAuto={setAuto} onFilled={filled} at={levelAt} />
+              <WordSuggestions
+                {...form}
+                initial={initial}
+                onSettling={(on, lost) => {
+                  wordLost.current = lost
+                  setSettling(on)
+                }}
+              />
+              <LevelFill {...form} auto={auto} setAuto={setAuto} onFilled={filled} at={levelAt} lost={levelLost} />
             </>
           ),
         },

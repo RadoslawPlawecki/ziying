@@ -8,7 +8,8 @@ import { replaceWith } from '../entry'
 import { KEY_SUBMIT_ANOTHER } from '../keys'
 import { toneName } from '../components/Details'
 import GifPlayer from '../components/GifPlayer'
-import { useLeaveForm } from '../components/LeaveForm'
+import { useLeaveForm, useLeaveQuestion } from '../components/LeaveForm'
+import { NOT_FILLED_IN, useWaitingSave } from '../components/useWaitingSave'
 import { toastOf, showToast, showUndoToast } from '../components/Toast'
 import CardRows from '../components/CardRows'
 import { OtherReadings } from '../components/OtherReadings'
@@ -342,6 +343,8 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   const existing = useExisting('characters', isHanzi(glyph) && glyph !== ch?.hanzi ? glyph : '', id)
   const taken = existing.item,
     hold = !!taken || !existing.known
+  /** a question for the values of the hanzi or the pinyin in the field got no answer */
+  const lost = useRef(false)
   /** the hanzi the GIF made here is of */
   const gifOf = useRef('')
   const settling = isHanzi(glyph) && glyph !== owner
@@ -349,8 +352,12 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     setDict(null)
     if (!isHanzi(glyph) || hold) return
     let live = true
+    lost.current = false
     dictionaryOf(glyph)
-      .catch(() => null)
+      .catch(() => {
+        if (live) lost.current = true
+        return null
+      })
       .then((d) => {
         if (!live) return
         setDict(d?.readings ? d : null)
@@ -377,8 +384,10 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     const before = pinyinChosen.current && !!typed.trim() && (!owner || pinyinFor.current === hanzi) // typed before any hanzi, or since this one was: it is this one's
     const r = kept ?? (before || waits ? null : mainReadingOf(d))
     const pinyin = r?.pinyin ?? (before ? typed : '')
-    const palace = (await palaceOf(pinyin)) ?? NO_PALACE
+    const found = await palaceOf(pinyin),
+      palace = found ?? NO_PALACE
     if (!live()) return
+    if (!found) lost.current = true
     asked.current++
     fillIn({
       ...(kept || before ? {} : { pinyin, tone: r ? String(r.tone) : '' }),
@@ -575,7 +584,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
       if (now.current.form.pinyin !== pinyin || now.current.form.tone !== tone || own.current.ownAudio) return // typed on since
       setAudio((a) => ({ file: a.file, remove: a.remove && savedOwn, auto: r.audio_url ? r.syllable : null, autoUrl: r.audio_url }))
     } catch {
-      /* keep as is */
+      lost.current = true // keep as is
     }
   }
 
@@ -584,6 +593,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     if (!isPinyinSyllable(pinyin.trim())) return Promise.resolve()
     const turn = ++asked.current
     return palaceOf(pinyin).then((p) => {
+      if (!p) lost.current = true
       if (!p || turn !== asked.current) return
       fillIn({ ...(free('guest') ? { guest: p.guest } : {}), ...(free('place') ? { place: p.place } : {}) })
     })
@@ -608,6 +618,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     if (!pinyinTouched.current) return
     let live = true
     const t = window.setTimeout(() => {
+      lost.current = false
       const d = now.current.dict,
         r = readingOf(d, form.pinyin)
       setReading(r)
@@ -682,7 +693,8 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
       return
     }
     if (settling || !existing.known || following) {
-      setWaiting(then)
+      setErr('')
+      wait(then)
       return
     } // the values of the hanzi or pinyin just typed are on their way
     if (Object.keys(problemsNow).length || sourceWrong) {
@@ -739,7 +751,10 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
       if (!stillOpen()) return
       if (then === 'close') leave()
       else if (id === null) blank()
-      else replaceWith('/characters/new')
+      else {
+        release()
+        replaceWith('/characters/new')
+      }
     } catch (e) {
       const taken = stillOpen() && e instanceof ApiError && e.status === 409 && e.field === 'hanzi' && !!(await existing.check())
       if (!stillOpen()) {
@@ -763,17 +778,23 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
     }
   }
 
-  const [waiting, setWaiting] = useState<'next' | 'close' | null>(null)
-  useEffect(() => {
-    if ((!taken && (settling || !existing.known || following)) || !waiting) return
-    setWaiting(null)
-    void save(waiting)
-  }, [settling, existing.known, following, taken, waiting]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const { leave, stillOpen, go, back, dialog } = useLeaveForm({
+  const [deleting, setDeleting] = useState(false)
+  /** typed in "Name this spot" and not kept yet */
+  const [spotTyped, setSpotTyped] = useState('')
+  const question = useLeaveQuestion()
+  const { waiting, wait } = useWaitingSave<'next' | 'close'>({
+    ready: !!taken || !(settling || !existing.known || following),
+    lost: () => !taken && lost.current,
+    hold: !!question[0],
+    save: (then) => void save(then),
+    giveUp: () => setErr(NOT_FILLED_IN),
+  })
+  const { leave, stillOpen, release, go, back, dialog } = useLeaveForm({
     list: '/library/characters',
-    dirty: changed,
+    dirty: changed || waiting || !!spotTyped.trim(),
     busy: saving,
+    question,
+    onAsk: () => setDeleting(false),
     save: (another) => save(another ? 'next' : 'close'),
     unsaved: taken
       ? 'What you typed here has not been saved.'
@@ -798,7 +819,6 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
       live = false
     }
   }, [glyph, ch?.hanzi])
-  const [deleting, setDeleting] = useState(false)
   const reloadCards = () => {
     if (id !== null)
       api
@@ -1178,7 +1198,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
                   </a>
                 </>
               ) : (
-                <SpotNamer label={`Not named yet (${toneName(spot.tone)} in ${place.key})`} onSave={nameSpot} error={wrong('spot')} />
+                <SpotNamer label={`Not named yet (${toneName(spot.tone)} in ${place.key})`} onSave={nameSpot} onTyped={setSpotTyped} error={wrong('spot')} />
               )
             ) : (
               <span className="spot-line muted">{place ? 'Choose the tone to see it' : `Choose a ${L.lc('place')} to see it`}</span>
@@ -1309,9 +1329,13 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   )
 }
 
-function SpotNamer({ label, onSave, error }: { label: string; onSave: (name: string) => void; error?: string }) {
+function SpotNamer({ label, onSave, onTyped, error }: { label: string; onSave: (name: string) => void; onTyped: (name: string) => void; error?: string }) {
   const L = useLabels()
   const [v, setV] = useState('')
+  useEffect(() => {
+    onTyped(v)
+    return () => onTyped('')
+  }, [v, onTyped])
   const root = useRef<HTMLSpanElement>(null)
   const { wrong, check } = useTried(root, { name: v.trim() ? undefined : `Name the ${L.lc('spot')}` })
   // a name typed but not kept yet: once the form was refused for it, how to keep it

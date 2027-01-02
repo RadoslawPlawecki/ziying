@@ -17,6 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { api, peek, type Character, type Word, type Suggested, type SuggestedWord, type MissingDetail } from '../api'
 import { formatDate, formatNumber, formatWeekdayDate, plural } from '../format'
 import { hskLabel } from '../hsk'
+import { navigate } from '../App'
 import { readEntry } from '../entry'
 import { typing } from '../keyboard'
 import { useLabels, type Labels } from '../settings'
@@ -632,7 +633,7 @@ export function PeekFrame({
         onClose()
       } else if (editHref && matches(e, 'peekEdit')) {
         e.preventDefault()
-        window.location.hash = editHref
+        navigate(editHref)
       }
     }
     window.addEventListener('keydown', on)

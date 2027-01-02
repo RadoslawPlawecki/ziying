@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import { toDialog } from './DialogFrame'
 import { TipInput } from './TipButton'
 
 /** An input that saves on blur or Enter, and shows its saved value again if the save fails. Esc
- *  brings the saved value back; with nothing changed, Esc belongs to the page or dialog. */
+ *  brings the saved value back; with nothing changed, Esc belongs to the page or dialog. A dialog that opens over it ("Discard
+ *  changes?") is no blur: the focus comes back. */
 export default function EditCell({
   value,
   onSave,
@@ -13,6 +15,7 @@ export default function EditCell({
   invalid,
   tip,
   onTyped,
+  onUnsaved,
   describedBy,
 }: {
   value: string | null
@@ -24,6 +27,8 @@ export default function EditCell({
   invalid?: boolean
   tip?: string
   /** what is in it now */ onTyped?: (v: string) => void
+  /** it holds something that is neither saved nor on its way: leaving the page would lose it */
+  onUnsaved?: (on: boolean) => void
   describedBy?: string
 }) {
   const [v, setText] = useState(value ?? '')
@@ -31,12 +36,20 @@ export default function EditCell({
     setText(x)
     onTyped?.(x)
   }
-  useEffect(() => setV(value ?? ''), [value]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [sent, setSent] = useState<string | null>(null) // on its way, or saved and not shown by `value` yet
+  useEffect(() => {
+    setV(value ?? '')
+    setSent(null)
+  }, [value]) // eslint-disable-line react-hooks/exhaustive-deps
+  const unsaved = v !== (value ?? '') && v !== sent
+  useEffect(() => onUnsaved?.(unsaved), [unsaved]) // eslint-disable-line react-hooks/exhaustive-deps
   const commit = async () => {
-    if (v === (value ?? '')) return
+    if (!unsaved) return
+    setSent(v)
     try {
-      await onSave(v)
+      if ((await onSave(v)) === false) setSent(null)
     } catch {
+      setSent(null)
       setV(value ?? '')
     }
   }
@@ -51,7 +64,9 @@ export default function EditCell({
       aria-describedby={describedBy}
       tip={tip}
       onChange={(e) => setV(e.target.value)}
-      onBlur={commit}
+      onBlur={(e) => {
+        if (!toDialog(e)) void commit()
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
         if (e.key === 'Escape' && v !== (value ?? '')) {

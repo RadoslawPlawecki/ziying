@@ -17,6 +17,10 @@ What is different in Ziying, version by version.
 
 ## [Unreleased]
 
+### Fixed
+- Leaving a form with unsaved changes asks first, also by a link, Back or closing the tab.
+- Save no longer gets lost when a form is left while its values are still being filled in.
+
 ## [0.10.1] - 2027-01-01
 
 Imports, uploads and backups are safer.

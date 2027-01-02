@@ -279,6 +279,20 @@ async function go(page, path) {
     .catch(() => {})
 }
 
+/** The same from a form or dialog in which something was typed: it asks, and Discard goes there (a dialog first, then the form under it). */
+async function discardAndGo(page, path) {
+  await page.goto(`${base}/${path}`)
+  const discard = page.locator('.modal:not(.is-leaving)').getByRole('button', { name: 'Discard', exact: true })
+  while (
+    await discard.waitFor({ timeout: 1000 }).then(
+      () => true,
+      () => false,
+    )
+  )
+    await discard.click()
+  await go(page, path)
+}
+
 /** Positions that must not move sideways while the sidebar folds: every row icon (and the mode icon, first in
  *  the footer row). The collapse button may move, but must stay inside the sidebar. */
 
@@ -6997,6 +7011,159 @@ async function whatsNewRound(browser) {
   )
 }
 
+/** Every way out of a form with unsaved changes: Keep editing leaves it all as it was, Discard goes where the user was going. */
+async function leavingRound(browser) {
+  const field = (page, label) => page.locator('.field', { has: page.locator('.field-label', { hasText: new RegExp(`^${label}`) }) }).locator('input, textarea')
+  const [character, word, place] = [
+    await get(`/api/content/characters/${(await get('/api/content/characters'))[0].id}`),
+    (await get('/api/content/words'))[0],
+    (await get('/api/content/places')).find((p) => p.name),
+  ]
+  const forms = [
+    { name: 'a new character', at: '#/characters/new', input: (p) => field(p, 'Notes') },
+    { name: 'a character', at: `#/characters/${character.id}`, input: (p) => field(p, 'Notes') },
+    { name: 'a word', at: `#/words/${word.id}`, input: (p) => field(p, 'Meaning') },
+    {
+      name: "a place's spots",
+      at: `#/places/${place.id}`,
+      start: (p) => p.getByRole('button', { name: 'Edit spots' }).click(),
+      input: (p) => p.getByLabel('Name of the spot for tone 1'),
+    },
+  ]
+  const palette = async (page, text) => {
+    await page.keyboard.press('Control+k')
+    await page.waitForSelector('.command')
+    await page.keyboard.type(text)
+    await page
+      .locator('.command [role="option"]', { hasText: text === 'import' ? /^Import/ : /^Back up now/ })
+      .first()
+      .waitFor()
+    await settled(page)
+    await page.keyboard.press('Enter')
+  }
+  const ways = (phone) => [
+    {
+      name: phone ? 'the bottom bar' : 'a sidebar link',
+      to: phone ? '#/levels' : '#/library/objects',
+      take: (p) => p.locator(phone ? '.bottom-bar a[href="#/levels"]' : '.sidebar a[href="#/library/objects"]').click(),
+    },
+    ...(phone
+      ? []
+      : [
+          {
+            name: 'G W',
+            to: '#/library/words',
+            out: true, // the keys act outside a field
+            take: async (p) => {
+              await p.keyboard.press('g')
+              await p.keyboard.press('w')
+            },
+          },
+        ]),
+    { name: 'the search', to: '#/import', take: (p) => palette(p, 'import') },
+    {
+      name: 'Open in a toast',
+      to: '#/import',
+      take: async (p) => {
+        await palette(p, 'back up now')
+        await p.locator('.toast-box a', { hasText: 'Open' }).last().click()
+      },
+    },
+    { name: 'Back', to: '#/library/guests', take: (p) => p.evaluate(() => history.back()) },
+    { name: 'Forward', to: '#/settings', take: (p) => p.evaluate(() => history.forward()) },
+  ]
+  const hashIs = (page, h) => page.waitForFunction((x) => location.hash === x, h, { timeout: 5000 })
+  for (const [where, size, extra] of [
+    ['a wide window', { width: 1300, height: 900 }],
+    ['a phone', { width: 390, height: 844 }, { hasTouch: true, isMobile: true }],
+  ]) {
+    for (const f of forms) {
+      const wrong = [],
+        { context, page } = await newPage(browser, size, extra)
+      const box = page.locator('.modal:not(.is-leaving)', { hasText: 'Discard changes?' })
+      /** The form with something typed, Guests behind it and Settings ahead. */
+      const typed = async () => {
+        await go(page, '#/library/guests')
+        await go(page, f.at)
+        await go(page, '#/settings')
+        await page.evaluate(() => history.back())
+        await hashIs(page, f.at)
+        await settled(page)
+        await f.start?.(page)
+        const input = f.input(page)
+        await input.click()
+        await page.keyboard.press('End')
+        await page.keyboard.type(' typed')
+        return input
+      }
+      const now = (input) =>
+        input.evaluate((e) =>
+          [location.hash, e.value, document.activeElement === e || document.activeElement === document.body, history.length, history.state?.key].join(),
+        )
+      for (const way of ways(where === 'a phone')) {
+        try {
+          const input = await typed()
+          if (way.out) await page.locator(H1).first().click()
+          const before = await now(input)
+          await way.take(page)
+          await box.waitFor({ timeout: 5000 })
+          if ((await page.locator('.modal:not(.is-leaving)').count()) !== 1) wrong.push(`${way.name}: two questions`)
+          await box.getByRole('button', { name: 'Keep editing' }).click()
+          await box.waitFor({ state: 'detached' })
+          await settled(page)
+          const after = await now(input)
+          if (after !== before) wrong.push(`${way.name}, Keep editing: ${before} -> ${after}`)
+          if (!way.out && !(await input.evaluate((e) => document.activeElement === e))) wrong.push(`${way.name}: the focus is not back`)
+          await way.take(page)
+          await box.getByRole('button', { name: 'Discard', exact: true }).click()
+          await hashIs(page, way.to)
+          await settled(page)
+          if (await page.locator('.modal').count()) wrong.push(`${way.name}: asked again`)
+        } catch (e) {
+          wrong.push(`${way.name}: ${String(e.message).split('\n')[0]}, at ${await page.evaluate(() => location.hash)}`)
+          await box
+            .getByRole('button', { name: 'Discard', exact: true })
+            .click({ timeout: 500 })
+            .catch(() => {})
+        }
+      }
+      // the tab: the browser's own question
+      try {
+        const input = await typed(),
+          value = await input.inputValue(),
+          asked = []
+        let stay = true
+        page.on('dialog', (d) => {
+          asked.push(d.type())
+          return stay ? d.dismiss() : d.accept()
+        })
+        await page.evaluate(() => setTimeout(() => location.reload()))
+        for (let n = 0; n < 50 && !asked.length; n++) await pause(100)
+        if (asked.join() !== 'beforeunload' || (await input.inputValue()) !== value) wrong.push(`loaded again: ${asked} ${await input.inputValue()}`)
+        stay = false
+        await page.reload()
+        await settled(page)
+        await go(page, '#/levels') // nothing typed any more: no question
+        if (await page.locator('.modal').count()) wrong.push('asked without a change')
+      } catch (e) {
+        wrong.push(`the tab: ${String(e.message).split('\n')[0]}`)
+      }
+      step(
+        `${f.name} with something typed, on ${where}: every way out asks once; Keep editing leaves address, text, focus and history, Discard goes there; the browser asks before the tab is loaded again`,
+        wrong.length === 0,
+        wrong.join('; '),
+      )
+      await context.close()
+    }
+  }
+  const same = [
+    (await get(`/api/content/characters/${character.id}`)).notes === character.notes,
+    (await get(`/api/content/words/${word.id}`)).meaning === word.meaning,
+    (await get('/api/content/characters')).length === CHARS.length,
+  ]
+  step('nothing of it was saved', same.every(Boolean), same.join())
+}
+
 /** A drawn card, Scene (write) and Object: no field, the canvas in the middle and on phones as wide as the card's content; the row over it
  *  from edge to edge, from 220 px up, in every font and both modes, with the caps of D and C; all of it on one centre line; the focus ring for Tab
  *  only; the page at its top and nothing focused, D, C and Enter at once. */
@@ -7658,7 +7825,7 @@ async function readingsRound(browser) {
     const chips = await page.locator('.word-preview .word-chip').allTextContents()
     await page.locator('.field', { hasText: 'Pinyin' }).locator('input').fill('àihǎo')
     await page.waitForFunction(() => !document.querySelector('.word-preview .read-here'), null, { timeout: 3000 })
-    await go(page, `#/characters/${ch.id}`)
+    await discardAndGo(page, `#/characters/${ch.id}`)
     await page.waitForSelector('.editor-page .other-readings')
     const link = await page.locator('.editor-page .or-word').getAttribute('href')
     step(
@@ -9054,7 +9221,7 @@ async function missingFields(browser) {
         },
       }),
     )
-    await go(page, '#/attention')
+    await discardAndGo(page, '#/attention')
     await page.waitForSelector('.fixer')
     await page.locator('.fixer .btn.primary').click()
     await pause(400)
@@ -9298,7 +9465,7 @@ async function hanziRound(browser) {
     for (const entity of ['words', 'objects', 'guests', 'places']) items[entity] = (await get(`/api/content/${entity}`)).find((x) => x.name || x.meaning)
     const key = (e) => items[e].text ?? items[e].glyph ?? items[e].initial ?? items[e].final
     for (const entity of Object.keys(items)) {
-      await go(page, `#/library/${entity}`)
+      await discardAndGo(page, `#/library/${entity}`)
       await page.waitForSelector('.lib-head')
       await pause(300)
       await page.keyboard.press('n')
@@ -9307,7 +9474,7 @@ async function hanziRound(browser) {
       await page.waitForSelector('.modal .existing-card')
       seen[entity] = await line2(page)
     }
-    await go(page, '#/characters/new')
+    await discardAndGo(page, '#/characters/new')
     await page.waitForSelector('.hanzi-input')
     await page.getByRole('combobox', { name: 'Guest', exact: true }).fill('qqq')
     await page.getByRole('option', { name: /^Create/ }).click()
@@ -9321,7 +9488,7 @@ async function hanziRound(browser) {
       ['a long keyword', 'to spit out, to say, to put into words, to pour out what is on the mind'],
     ]) {
       await page.route('**/api/existing?*', (r) => r.fulfill({ json: { item: { id: 1, key: '吐', name, pinyin: 'tǔ', level: 14 } } }))
-      await go(page, '#/')
+      await discardAndGo(page, '#/')
       await go(page, '#/characters/new')
       await page.waitForSelector('input.hanzi-input')
       await page.fill('input.hanzi-input', '吐')
@@ -9553,6 +9720,7 @@ const ROUNDS = {
   days: daysRound,
   errors: errorsRound,
   whatsNew: whatsNewRound,
+  leaving: leavingRound,
   answer: answerRound,
   guidedSay: guidedSayRound,
   reviewFoot,

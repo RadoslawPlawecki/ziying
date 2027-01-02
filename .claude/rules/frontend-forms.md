@@ -17,9 +17,18 @@ paths:
 
 - Belongs to the hanzi or word it was filled in for (`autoFill.ts`; words: `useWordFill.tsx`) and follows another one, in a saved item too when it is
   what the old one gives by itself. Save waits for it; a late answer for an earlier hanzi is dropped
+- Save pressed meanwhile (`useWaitingSave.ts`) waits and then starts by itself; until then the form is unsaved. No answer: after 10 s the form
+  says so, nothing is sent, and what was typed stays
 - The user's own never changes: `StayedNote` names it ("Objects were chosen for 吐. Check them before saving."), with Clear. The saved hanzi
   typed again brings all the saved values back
 - Readings (Audio, New word): `ReadingRows.tsx`, one row each; the chosen one is the character's recording, there is no row for that
+
+## Leaving with unsaved changes
+
+- Every way out asks, once: links, G keys, the search, a toast's Open, Back and Forward through `setLeaveGuard()` (`App.tsx`), closing the tab in the
+  browser's own words. Forms: `useLeaveForm()`; dialogs: `useDialogGuard()`, asked before the page under them; never `window.confirm`
+- Keep editing leaves the address, the text, the focus (`useFocusBefore.ts`) and the history; Discard goes where the user was going. What was filled in by
+  itself is no change, a save on its way does not ask. After saving, deleting or discarding no guard stays
 
 ## Tooltips (`TipButton.tsx`)
 

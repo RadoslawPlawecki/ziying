@@ -63,7 +63,7 @@ paths:
   - header with title and close button, a body that scrolls on its own, a footer; at most 85svh high, 720 or 480 px
   - footer: secondary and destructive actions, a spacer, Cancel, the primary action (create dialogs: Cancel first)
   - Esc closes, Ctrl/Cmd+Enter presses the primary button, Tab stays inside, focus returns to the opener: all in `DialogFrame.tsx`, also used by `CommandSearch.tsx`; nothing else sets `aria-modal`
-- Full-page form (character, word, place): `useLeaveForm()` (`LeaveForm.tsx`): back link, "Discard changes?", keys. A dialog asks in its footer (`DiscardFoot.tsx`), only when something really changed. Esc and the back link go back to the page that led here (`entry.ts`), else the list; the link names where it leads
+- Full-page form (character, word, place): `useLeaveForm()` (`LeaveForm.tsx`): back link, "Discard changes?" (every way out: frontend-forms.md), keys. A dialog asks in its footer (`DiscardFoot.tsx`), only when something really changed. Esc and the back link go back to the page that led here (`entry.ts`), else the list; the link names where it leads
   - Save is Ctrl/Cmd+Enter, Save and add next adds Shift; caps on the buttons (`.form-save`). Saving and deleting go where Esc does. The footer: `PageFoot`, a dialog's: `EditActions` (`EditFoot.tsx`)
   - fields filled in automatically are no change; a control closing on Esc calls `preventDefault()`
 - No native form control where we have our own. Select: `Select.tsx`, a themed listbox (a test checks). Tooltip: `Tip.tsx`; a "?" after a label: `HelpTip.tsx`

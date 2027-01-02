@@ -1,7 +1,7 @@
 /* Rating sounds, the two session phases, Too easy after Incorrect, the summary tiles,
    add rows with Undo, spot editing, the heatmap grid, level sorting, category chips and long names. */
 import { choose } from './testSelect'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HeatDay, IncorrectCard } from './api'
 import { canLeave } from './App'
@@ -981,18 +981,26 @@ describe('editing the spots of a place', () => {
 
   it('leaving with unsaved changes asks first', async () => {
     await renderPlace()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    expect(canLeave()).toBe(true) // nothing changed yet
+    const confirm = vi.spyOn(window, 'confirm')
+    const leaving = () => {
+      let may = true
+      act(() => {
+        may = canLeave('/levels')
+      })
+      return may
+    }
+    const question = () => screen.queryByRole('dialog', { name: 'Discard changes?' })
+    expect(leaving()).toBe(true) // nothing changed yet
     fireEvent.click(screen.getByRole('button', { name: 'Edit spots' }))
-    expect(canLeave()).toBe(true) // edit mode alone is not a change
+    expect(leaving()).toBe(true) // edit mode alone is not a change
     fireEvent.change(screen.getAllByLabelText(/Name of the spot/)[0], { target: { value: 'Welcome desk 2' } })
-    expect(canLeave()).toBe(false)
-    expect(confirm).toHaveBeenCalledTimes(1)
-    confirm.mockReturnValue(true)
-    expect(canLeave()).toBe(true)
+    expect(leaving()).toBe(false)
+    expect(question()!.textContent).toContain('What you changed in the spots of -ei is not saved.') // the app's dialog, as on the other forms
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    await waitFor(() => expect(question()).toBeNull())
+    expect(screen.getAllByLabelText<HTMLInputElement>(/Name of the spot/)[0].value).toBe('Welcome desk 2')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    confirm.mockClear()
-    expect(canLeave()).toBe(true)
+    expect(leaving()).toBe(true)
     expect(confirm).not.toHaveBeenCalled()
   })
 

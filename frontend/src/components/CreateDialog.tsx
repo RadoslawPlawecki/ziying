@@ -2,8 +2,9 @@
    fields empty. Create saves, closes and shows the new row; Create and add another saves, says so in a toast,
    empties the fields (except the sticky ones, such as Level) and puts the focus back in the first. Ctrl+Enter
    and Ctrl+Shift+Enter do the same. Required fields say what is missing under them, and nothing is saved until
-   they are valid. Closing asks first, in the footer, when something has been typed. */
+   they are valid. Closing asks first, in the footer, when something has been typed, and so does every way off the page. */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { api, ApiError } from '../api'
 import { navigate, refreshCounts } from '../App'
 import { useStillOpen } from '../entry'
@@ -16,6 +17,9 @@ import { Modal } from './Pickers'
 import { toastOf, showToast } from './Toast'
 import { added, deleted, failed } from '../toastText'
 import { invalidFields } from './invalidFields'
+import { useDialogGuard } from './useDialogGuard'
+import { useFocusBefore } from './useFocusBefore'
+import { NOT_FILLED_IN, useWaitingSave } from './useWaitingSave'
 
 export type FieldErrors = Record<string, string>
 
@@ -46,6 +50,7 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
   onOpenExisting,
   refocus = 0,
   settling,
+  lost,
 }: {
   entity: 'words' | 'guests' | 'places' | 'objects'
   /** "guest": the title is "New guest" */
@@ -75,6 +80,8 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
   refocus?: number
   /** what is filled in by itself is still on its way: Create waits for it */
   settling?: (v: DialogValues) => boolean
+  /** and the server did not answer */
+  lost?: () => boolean
 }) {
   const [values, setValues] = useState(() => ({ ...empty, ...initial }) as DialogValues)
   const [start, setStart] = useState(values) // what the form opened with, or was emptied to
@@ -112,15 +119,20 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
       for (const k of ['form', ...Object.keys(p)]) delete rest[k]
       return rest
     })
-    setAsking(null)
+    if (!auto) setAsking(null) // typed on: the question has its answer
+  }
+  const before = useFocusBefore('.create-dialog', true) // the field that gets the focus back from the question
+  const question = (then: () => void) => {
+    before.keep()
+    setAsking({ then })
   }
   const requestClose = () => {
     if (saving.current) return
     if (asking) {
-      setAsking(null)
-      setFocus({ on: 'first' })
+      flushSync(() => setAsking(null))
+      before.giveBack()
     } // Esc again: back to the form
-    else if (changed) setAsking({ then: onClose })
+    else if (changed || waiting) question(onClose)
     else onClose()
   }
 
@@ -131,21 +143,29 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
   const toKey = () => goToKey(root.current?.querySelector('input'))
   const openExisting = () => {
     const go = () => {
+      unguard()
       onClose()
       if (onOpenExisting) onOpenExisting(taken!.id)
       else navigate(existingHref(entity, taken!.id))
     }
-    if (Object.keys(values).some((k) => k !== key && values[k].trim() !== (start[k] ?? '').trim())) setAsking({ then: go })
+    if (Object.keys(values).some((k) => k !== key && values[k].trim() !== (start[k] ?? '').trim())) question(go)
     else go()
   }
 
   const waits = !taken && (!existing.known || (settling?.(values) ?? false))
-  const [waiting, setWaiting] = useState<{ again: boolean } | null>(null)
-  useEffect(() => {
-    if (waits || !waiting) return
-    setWaiting(null)
-    void save(waiting.again)
-  }, [waits, waiting]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { waiting, wait } = useWaitingSave<{ again: boolean }>({
+    ready: !waits,
+    lost: () => !taken && (lost?.() ?? false),
+    hold: !!asking,
+    save: ({ again }) => void save(again),
+    giveUp: () => setErrors({ form: NOT_FILLED_IN }),
+  })
+  const unguard = useDialogGuard((changed || waiting) && !busy, (then) =>
+    question(() => {
+      onClose()
+      then()
+    }),
+  )
   const save = async (again: boolean) => {
     if (saving.current || asking) return
     if (taken) {
@@ -153,7 +173,8 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
       return
     }
     if (waits) {
-      setWaiting({ again })
+      setErrors({})
+      wait({ again })
       return
     }
     const wrong: FieldErrors = { ...validate?.(values) }
@@ -195,6 +216,7 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
         },
       })
       if (!again) {
+        unguard()
         onClose()
         return
       }
@@ -222,8 +244,12 @@ export default function CreateDialog<T extends { id: number; level?: number | nu
     }
   }
 
+  const discard = () => {
+    unguard()
+    asking?.then()
+  }
   const footer: ReactNode = asking ? (
-    <DiscardFoot question={`Discard this new ${noun}?`} onKeep={requestClose} onDiscard={asking.then} />
+    <DiscardFoot question={`Discard this new ${noun}?`} onKeep={requestClose} onDiscard={discard} />
   ) : (
     <>
       <button type="button" className="btn ghost" onClick={requestClose}>

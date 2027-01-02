@@ -42,9 +42,12 @@ export function useWordFill({
   auto: Key[]
   /** the fields that hold what was filled in */ filledNow: Partial<Record<string, true>>
   settling: boolean
+  /** the dictionary was not asked successfully for this word: the server did not answer */
+  lost: boolean
   note: ReactNode
 } {
   const [dict, setDict] = useState<Dict | null>(null)
+  const [lost, setLost] = useState(false)
   const [picked, setPicked] = useState<number | null>(null)
   const [owner, setOwner] = useState(start?.text ?? '')
   /** what was filled in here, by field: a value still the same follows the word */
@@ -89,6 +92,7 @@ export function useWordFill({
   const settling = isWord(text) && text !== owner && !(['pinyin', 'meaning'] as Key[]).every((k) => values[k].trim() && typedFor[k] === text)
   useEffect(() => {
     setPicked(null)
+    setLost(false)
     if (!isWord(text) || hold) {
       setDict(null)
       return
@@ -101,6 +105,7 @@ export function useWordFill({
         .then(async (got) => {
           const d = got?.entries ? got : null
           if (!live) return
+          setLost(!got)
           if (now.current.owner !== text) {
             const own = start?.saved && now.current.owner === start.text ? await savedOwn(start) : null
             if (!live) return
@@ -191,6 +196,7 @@ export function useWordFill({
     auto,
     filledNow,
     settling,
+    lost,
     note: <StayedNote names={stayed.map((k) => NAMES[k])} hanzi={[...new Set(stayed.map((k) => typedFor[k]!))]} onClear={clear} />,
   }
 }

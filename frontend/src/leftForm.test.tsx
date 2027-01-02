@@ -350,7 +350,6 @@ describe('the place page, which saves its fields by itself', () => {
     expect(calls.some((c) => c.method === 'PUT')).toBe(false)
   })
   it('spots that were not saved: a toast', async () => {
-    vi.stubGlobal('confirm', () => true)
     await app('#/places/1')
     await shown(PLACES)
     press(/^Edit/)
@@ -364,7 +363,7 @@ describe('the place page, which saves its fields by itself', () => {
 })
 
 describe('a dialog left while it saves', () => {
-  /** Linda's dialog, on the page at `at`, saving a new note; then `to`, the changes given up. */
+  /** Linda's dialog, on the page at `at`, saving a new note; then `to`, without a question: the save goes on. */
   const leaveDialog = async (at: string, to: string) => {
     await app(at)
     const box = await screen.findByRole('dialog', { name: /^Edit guest/ })
@@ -372,12 +371,8 @@ describe('a dialog left while it saves', () => {
     holding = ['PUT /api/content/guests/2']
     fireEvent.click(within(box).getByRole('button', { name: /^Save/ }))
     await waitFor(() => expect(held.size).toBe(1))
-    act(() => {
-      window.location.hash = to
-    })
-    fireEvent.click(await within(box).findByRole('button', { name: 'Discard' }))
-    await waitFor(() => expect(hash()).toBe(to))
     await go(to)
+    expect(hash()).toBe(to)
   }
   it('in Levels: nothing goes back from the page opened since', async () => {
     await leaveDialog('#/levels?open=guest-2', '#/library/objects')
@@ -405,9 +400,8 @@ describe('a dialog left while it saves', () => {
     press(/^Edit/)
     fireEvent.change(screen.getByDisplayValue('Spot 1'), { target: { value: 'Reading corner' } })
     await answer('PUT /api/content/guests/2', GUESTS[1])
-    const asked = vi.fn(() => false)
-    vi.stubGlobal('confirm', asked)
-    expect([canLeave('/levels'), asked.mock.calls.length]).toEqual([false, 1])
+    await act(async () => expect(canLeave('/levels')).toBe(false))
+    expect(screen.getByRole('dialog', { name: 'Discard changes?' })).toBeTruthy()
   })
   it('what fails is said in a toast', async () => {
     await leaveDialog('#/library/guests?open=2', '#/library/objects')

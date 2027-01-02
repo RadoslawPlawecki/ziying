@@ -2,11 +2,12 @@ import ErrorPage from '../components/ErrorPage'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Field from '../components/Field'
 import { api, ApiError, peek, type CharRef, type Place } from '../api'
-import { navigate, setLeaveGuard } from '../App'
+import { navigate } from '../App'
 import { useStillOpen } from '../entry'
 import { toneName } from '../components/Details'
 import CardRows, { ownCard } from '../components/CardRows'
 import EditCell from '../components/EditCell'
+import { toDialog } from '../components/DialogFrame'
 import EmptyState from '../components/EmptyState'
 import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
@@ -305,6 +306,7 @@ export function PlaceDetail({ id }: { id: number }) {
   // a field saves itself when it is left, also by leaving the page: what fails then is said in a toast
   const sayNotSaved = (why: string) => showToast({ kind: 'error', text: notSaved.save(itemTitle(p?.final ?? '', p?.name), why) })
   const save = async (patch: Record<string, unknown>) => {
+    if (released()) return
     setErr('')
     try {
       await api.put(`/api/content/places/${id}`, patch)
@@ -320,6 +322,7 @@ export function PlaceDetail({ id }: { id: number }) {
   const existing = useExisting('places', p && final.trim() !== p.final ? final.trim() : '', id)
   const taken = existing.item
   const saveFinal = async (v: string) => {
+    if (released()) return
     if (await existing.check(v.trim())) {
       if (!stillOpen()) sayNotSaved(`${v.trim()} already exists`)
       return false
@@ -336,12 +339,18 @@ export function PlaceDetail({ id }: { id: number }) {
   // a character of a spot opens its peek panel here
   const [peeked, setPeeked] = usePeeked()
   const spotEdit = useSpotEdit(p, id, load)
-  // the other fields save by themselves; while the spots are edited, Esc ends that first
-  const { leave, go, back, dialog } = useLeaveForm({
+  // the other fields save by themselves when they are left; what one still holds is unsaved too
+  const [typedIn, setTypedIn] = useState<Record<string, boolean>>({})
+  const unsavedIn = (field: string) => (on: boolean) => setTypedIn((t) => (!!t[field] === on ? t : { ...t, [field]: on }))
+  const typed = Object.values(typedIn).some(Boolean)
+  const spots = spotEdit.dirty && !spotEdit.busy
+  // while the spots are edited, Esc ends that first
+  const { leave, released, go, back, dialog } = useLeaveForm({
     list: '/library/places',
-    dirty: spotEdit.dirty,
-    busy: spotEdit.busy,
-    unsaved: `What you changed in the ${L.lc('spots')} of ${p?.final ?? ''} is not saved.`,
+    dirty: spots || typed,
+    busy: spotEdit.busy && !typed,
+    onAsk: () => setDeleting(false),
+    unsaved: typed ? `What you changed in ${p?.final ?? ''} is not saved.` : `What you changed in the ${L.lc('spots')} of ${p?.final ?? ''} is not saved.`,
     save: spotEdit.editing
       ? () => {
           void spotEdit.save()
@@ -375,21 +384,35 @@ export function PlaceDetail({ id }: { id: number }) {
             value={p.final}
             onSave={saveFinal}
             onTyped={setFinal}
+            onUnsaved={unsavedIn('final')}
             invalid={!!taken}
             describedBy={taken ? 'place-taken' : undefined}
           />
         </Field>
         <Field label="Name" off={!!taken}>
-          <EditCell className="" label="Name" value={p.name} onSave={(v) => save({ name: v })} invalid={p.missing.includes('name')} />
+          <EditCell
+            className=""
+            label="Name"
+            value={p.name}
+            onSave={(v) => save({ name: v })}
+            onUnsaved={unsavedIn('name')}
+            invalid={p.missing.includes('name')}
+          />
         </Field>
         {taken && (
           <ExistingCard id="place-taken" entity="places" item={taken} onAction={() => go(() => navigate(existingHref('places', taken.id)), spotEdit.dirty)} />
         )}
         <Field label="Level" optional off={!!taken} hint="Empty: the lowest level of its characters.">
-          <EditCell className="" label="Level" value={p.level != null ? String(p.level) : ''} onSave={(v) => save({ level: v ? Number(v) : null })} />
+          <EditCell
+            className=""
+            label="Level"
+            value={p.level != null ? String(p.level) : ''}
+            onSave={(v) => save({ level: v ? Number(v) : null })}
+            onUnsaved={unsavedIn('level')}
+          />
         </Field>
         <Field label="Notes" optional className="span2" off={!!taken}>
-          <EditCell className="" label="Notes" value={p.notes} onSave={(v) => save({ notes: v })} />
+          <EditCell className="" label="Notes" value={p.notes} onSave={(v) => save({ notes: v })} onUnsaved={unsavedIn('notes')} />
         </Field>
       </div>
       <div className="used-head place-used-head">
@@ -451,7 +474,12 @@ export function PlaceDetail({ id }: { id: number }) {
               ) : (
                 <AddSpotName
                   spot={`the ${L.lc('spot')} for ${toneName(s.tone)}`}
-                  onSave={(name) => api.put(`/api/content/places/${id}/spots/${s.tone}`, { name }).then(load)}
+                  onSave={async (name) => {
+                    if (released()) return
+                    await api.put(`/api/content/places/${id}/spots/${s.tone}`, { name })
+                    load()
+                  }}
+                  onUnsaved={unsavedIn(`spot ${s.tone}`)}
                 />
               )}
             </div>
@@ -515,11 +543,17 @@ export function PlaceDetail({ id }: { id: number }) {
 
 /** A spot without a name: a quiet "Add a name", which opens the field for that one name. Enter, or leaving the field, saves it like
  *  the fields above; empty or on Esc it closes again. Enter goes on to the next spot without a name. */
-function AddSpotName({ spot, onSave }: { spot: string; onSave: (name: string) => Promise<unknown> }) {
+function AddSpotName({ spot, onSave, onUnsaved }: { spot: string; onSave: (name: string) => Promise<unknown>; onUnsaved: (on: boolean) => void }) {
   const [open, setOpen] = useState(false)
   const [v, setV] = useState('')
   const button = useRef<HTMLButtonElement>(null)
   const busy = useRef(false) // being saved, or saved: the name takes this field's place in a moment
+  const [sent, setSent] = useState(false) // the same, drawn
+  const unsaved = open && !!v.trim() && !sent
+  useEffect(() => {
+    onUnsaved(unsaved)
+    return () => onUnsaved(false)
+  }, [unsaved]) // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => {
     setV('')
     setOpen(false)
@@ -533,11 +567,13 @@ function AddSpotName({ spot, onSave }: { spot: string; onSave: (name: string) =>
       return
     }
     busy.current = true
+    setSent(true)
     try {
       await onSave(v.trim())
       if (byEnter) requestAnimationFrame(() => document.querySelector<HTMLElement>('.spots .spot-add, .spots-head .btn')?.focus())
     } catch (e) {
       busy.current = false
+      setSent(false)
       showToast({ kind: 'error', text: notSaved.other((e as Error).message) }) // the name stays, so it can be saved again
     }
   }
@@ -554,7 +590,9 @@ function AddSpotName({ spot, onSave }: { spot: string; onSave: (name: string) =>
       aria-label={`Name of ${spot}`}
       value={v}
       onChange={(e) => setV(e.target.value)}
-      onBlur={() => void save()}
+      onBlur={(e) => {
+        if (!toDialog(e)) void save()
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
           e.preventDefault()
@@ -573,8 +611,7 @@ type SpotDraft = { tone: number; name: string; notes: string }
 const draftOf = (p: Place | null): SpotDraft[] => (p?.spots ?? []).map((s) => ({ tone: s.tone, name: s.name ?? '', notes: s.notes ?? '' }))
 
 /** The spots of a place view: read only until Edit spots; then Save stores all five at once (or none, on an
- *  error) and Cancel discards. Its keys are the page's (useLeaveForm). Leaving with unsaved changes asks first.
- *  No autosave. */
+ *  error) and Cancel discards. Its keys and the question before leaving are the page's (useLeaveForm). No autosave. */
 export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
   const L = useLabels()
   const [editing, setEditing] = useState(false)
@@ -612,11 +649,6 @@ export function useSpotEdit(p: Place | null, id: number, reload: () => void) {
       setBusy(false)
     }
   }, [id, draft, reload, p, L, stillOpen])
-
-  useEffect(() => {
-    if (!dirty) return
-    return setLeaveGuard(() => window.confirm('The spots have unsaved changes. Leave without saving them?'))
-  }, [dirty])
 
   return { editing, draft, dirty, error, busy, start, cancel, change, save }
 }

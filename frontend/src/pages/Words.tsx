@@ -8,7 +8,8 @@ import CardRows from '../components/CardRows'
 import EmptyState from '../components/EmptyState'
 import { ListSkeleton } from '../components/Skeleton'
 import GroupedList, { StatusChip, type ListGroup } from '../components/GroupedList'
-import { useLeaveForm } from '../components/LeaveForm'
+import { useLeaveForm, useLeaveQuestion } from '../components/LeaveForm'
+import { NOT_FILLED_IN, useWaitingSave } from '../components/useWaitingSave'
 import PageFoot from '../components/EditFoot'
 import { DeleteDialog, suspendItem } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
@@ -367,18 +368,21 @@ export function WordEditor({ id }: { id: number }) {
   const missing = wordMissing(form)
   const set = (k: keyof WordForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const fc = (k: 'pinyin' | 'meaning') => (fill.auto.includes(k) ? 'auto' : undefined)
-  const [queued, setQueued] = useState(false)
-  useEffect(() => {
-    if ((!taken && (fill.settling || !existing.known)) || !queued) return
-    setQueued(false)
-    void save()
-  }, [fill.settling, existing.known, taken, queued]) // eslint-disable-line react-hooks/exhaustive-deps
-
+  const question = useLeaveQuestion()
+  const { waiting: queued, wait } = useWaitingSave<'save'>({
+    ready: !!taken || !(fill.settling || !existing.known),
+    lost: () => !taken && fill.lost,
+    hold: !!question[0],
+    save: () => void save(),
+    giveUp: () => setErr(NOT_FILLED_IN),
+  })
   const { leave, stillOpen, go, back, dialog } = useLeaveForm({
     list: '/library/words',
     busy: saving,
     save,
-    dirty: (Object.keys(form) as (keyof WordForm)[]).some((k) => form[k] !== start.current[k]),
+    dirty: queued || (Object.keys(form) as (keyof WordForm)[]).some((k) => form[k] !== start.current[k]),
+    question,
+    onAsk: () => setDeleting(false),
     unsaved: `What you changed in ${w?.text ?? `this ${L.lc('word')}`} is not saved.`,
   })
   async function save() {
@@ -387,7 +391,8 @@ export function WordEditor({ id }: { id: number }) {
       return
     }
     if (fill.settling || !existing.known) {
-      setQueued(true)
+      setErr('')
+      wait('save')
       return
     } // the values of the word just typed are on their way
     if (missing.length || saving) return

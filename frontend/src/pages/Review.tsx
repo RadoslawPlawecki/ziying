@@ -460,8 +460,8 @@ export default function ReviewPage({ params }: { params: URLSearchParams }) {
   const unsaved = !!waiting?.kept
   useEffect(() => {
     if (!unsaved) return
-    return setLeaveGuard((to) => {
-      setLeaving({ then: () => navigate(to ?? '/') })
+    return setLeaveGuard((_to, go) => {
+      setLeaving({ then: go })
       return false
     })
   }, [unsaved])

@@ -2,7 +2,7 @@
    always goes through a small form the user confirms. Keyboard: ↑/↓ move, Enter picks, Esc closes. */
 import Field from './Field'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { api, ApiError, isHanzi, type GuestCategory, type Match } from '../api'
 import { useLabels, useSettings } from '../settings'
 import Icon from './Icon'
@@ -14,6 +14,12 @@ import DiscardFoot from './DiscardFoot'
 import ExistingCard from './ExistingCard'
 import { useExisting } from './existing'
 import { useTried } from './useTried'
+import { useDialogGuard } from './useDialogGuard'
+import { useFocusBefore } from './useFocusBefore'
+import { NOT_FILLED_IN, useWaitingSave } from './useWaitingSave'
+import { showToast } from './Toast'
+import { useStillOpen } from '../entry'
+import { failed, itemTitle } from '../toastText'
 import TipButton, { whenCut } from './TipButton'
 import { CLOSE_TITLE } from '../shortcuts'
 
@@ -621,7 +627,7 @@ export function CreateFromPicker({
   const start = { key: isKey ? text : '', name: isKey ? '' : text, category: '', level }
   const [v, setV] = useState(start)
   const [refused, setRefused] = useState<{ key?: string; form?: string }>({}) // by the server: a key that exists, or anything else
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<{ then: () => void } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
   const { wrong, check } = useTried(root, {
@@ -643,22 +649,41 @@ export function CreateFromPicker({
       onClose()
       return
     }
+    unguard()
     onCreated(toMatch(type, { ...taken, [part.key]: taken.key, [part.name]: taken.name }))
   }
-  const [queued, setQueued] = useState(false)
-  useEffect(() => {
-    if (queued && existing.known) {
-      setQueued(false)
-      void create()
-    }
-  }, [queued, existing.known]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { waiting, wait } = useWaitingSave<'create'>({
+    ready: existing.known,
+    lost: () => false, // nothing is filled in here
+    hold: !!asking,
+    save: () => void create(),
+    giveUp: () => setRefused({ form: NOT_FILLED_IN }),
+  })
+  const stillOpen = useStillOpen()
+  const [busy, setBusy] = useState(false)
+  const dirty = waiting || v.key.trim() !== start.key || v.name.trim() !== start.name || v.category !== '' || v.level !== start.level
+  const before = useFocusBefore('.mini-form', true)
+  const question = (then: () => void) => {
+    before.keep()
+    setAsking({ then })
+  }
+  const unguard = useDialogGuard(dirty && !busy, (then) =>
+    question(() => {
+      onClose()
+      then()
+    }),
+  )
+  const discard = () => {
+    unguard()
+    asking?.then()
+  }
   const close = () => {
     if (saving.current) return
     if (asking) {
-      setAsking(false)
-      root.current?.querySelector('input')?.focus()
+      flushSync(() => setAsking(null))
+      before.giveBack()
     } // Esc again: back to the form
-    else if (v.key.trim() !== start.key || v.name.trim() !== start.name || v.category !== '' || v.level !== start.level) setAsking(true)
+    else if (dirty) question(onClose)
     else onClose()
   }
   const create = async () => {
@@ -668,11 +693,12 @@ export function CreateFromPicker({
       return
     }
     if (!existing.known) {
-      setQueued(true)
+      wait('create')
       return
     }
     if (!check()) return
     saving.current = true
+    setBusy(true)
     setRefused({})
     try {
       const row = await api.post<Record<string, any>>(`/api/content/${ENDPOINT[type]}`, {
@@ -681,16 +707,19 @@ export function CreateFromPicker({
         ...(type === 'guest' && { category_id: Number(v.category) || null }),
         level: levelValue(v.level),
       })
+      unguard()
       onCreated(toMatch(type, row))
     } catch (e) {
       const text = (e as Error).message
-      if (e instanceof ApiError && e.field === part.key && (await existing.check())) root.current?.querySelector('input')?.focus()
+      if (!stillOpen()) showToast({ kind: 'error', text: failed.save(itemTitle(v.key.trim(), v.name.trim()), text) })
+      else if (e instanceof ApiError && e.field === part.key && (await existing.check())) root.current?.querySelector('input')?.focus()
       else if (e instanceof ApiError && e.field === part.key) {
         setRefused({ key: text })
         root.current?.querySelector('input')?.focus()
       } else setRefused({ form: text })
     } finally {
       saving.current = false
+      setBusy(false)
     }
   }
   const keyError = refused.key ?? wrong('key'),
@@ -706,7 +735,7 @@ export function CreateFromPicker({
       }}
       footer={
         asking ? (
-          <DiscardFoot question={`Discard this new ${noun}?`} onKeep={close} onDiscard={onClose} />
+          <DiscardFoot question={`Discard this new ${noun}?`} onKeep={close} onDiscard={discard} />
         ) : (
           <>
             <span className="spacer" />

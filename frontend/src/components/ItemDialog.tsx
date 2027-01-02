@@ -6,11 +6,11 @@
    (under them below 760 px); below them, across the whole dialog, "Used by N characters" and the item's card. */
 import type { Help } from './HelpTip'
 import Field from './Field'
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { api, ApiError } from '../api'
-import { navigate, refreshCounts, setLeaveGuard } from '../App'
-import { readEntry, useStillOpen } from '../entry'
+import { navigate, refreshCounts } from '../App'
+import { useStillOpen } from '../entry'
 import { pinyinChange } from '../pinyinInput'
 import CardRows, { type CardRow } from './CardRows'
 import DiscardFoot from './DiscardFoot'
@@ -22,6 +22,8 @@ import { Modal } from './Pickers'
 import { toastOf, showToast } from './Toast'
 import { deleted, failed, moved, saved } from '../toastText'
 import { UsedBySection, useUsedChars } from './UsedBy'
+import { useDialogGuard } from './useDialogGuard'
+import { useFocusBefore } from './useFocusBefore'
 import { TipInput } from './TipButton'
 
 export type DialogValues = Record<string, string>
@@ -224,10 +226,9 @@ export default function ItemDialog({
   const typedKey = (values[keyField] ?? '').trim()
   const existing = useExisting(entity, typedKey === (start[keyField] ?? '').trim() ? '' : typedKey, id)
   const toKey = () => goToKey(box.current?.querySelector('input'))
-  const typing = useRef<HTMLElement | null>(null) // the field that gets the focus back from the question
+  const focus = useFocusBefore('.item-dialog', true) // the field that gets the focus back from the question
   const question = (then: () => void) => {
-    const on = document.activeElement as HTMLElement | null
-    typing.current = on && box.current?.contains(on) ? on : (box.current?.querySelector('input') ?? null)
+    focus.keep()
     setDeleting(false)
     setAsking({ then })
   }
@@ -238,31 +239,25 @@ export default function ItemDialog({
   // at once: a frame later the focus could leave a field that is being typed in already
   const keep = () => {
     flushSync(() => setAsking(null))
-    typing.current?.focus()
+    focus.giveBack()
   }
   const requestClose = () => {
     if (asking) keep()
     else if (!busy) ask(onClose)
   } // Esc again: back to the form
-  // the ways out the dialog does not see (a link in it, the browser's Back, closing the tab): refused, then asked about
-  // `unguard` takes away the dialog's own guard only: an answer may come once another page has set one
-  const unguard = useRef(() => {})
+  const unguard = useDialogGuard(dirty && !busy, (then) =>
+    question(() => {
+      // where the page stays the same one, the dialog does too, with what is saved
+      setValues(start)
+      setAsking(null)
+      then()
+    }),
+  )
   const stillOpen = useStillOpen()
-  useEffect(() => {
-    if (!dirty) return
-    unguard.current = setLeaveGuard((to) => {
-      question(() => {
-        if (to === undefined || to === readEntry().from) window.history.back()
-        else navigate(to)
-      })
-      return false
-    })
-    return unguard.current
-  }, [dirty])
   const openExisting = () => {
     const to = existing.item!.id
     const go = () => {
-      unguard.current()
+      unguard()
       if (onOpenExisting) onOpenExisting(to)
       else navigate(existingHref(entity, to))
     }
@@ -270,7 +265,7 @@ export default function ItemDialog({
     else go()
   }
   const discard = () => {
-    unguard.current()
+    unguard()
     asking?.then()
   }
   const gone = useRef(false)
@@ -302,7 +297,7 @@ export default function ItemDialog({
         id: toastOf('item', `${entity}/${id}`),
         text: went?.movedTo !== undefined ? moved((values.name ?? values.meaning ?? '').trim() || keyText, went.movedTo) : saved(named(values)),
       })
-      unguard.current()
+      unguard()
       onClose()
     } catch (x) {
       const taken = stillOpen() && x instanceof ApiError && x.field === keyField && !!(await existing.check())
@@ -333,7 +328,7 @@ export default function ItemDialog({
         onDelete={async () => {
           await api.del(`/api/content/${entity}/${id}`)
           gone.current = true
-          unguard.current()
+          unguard()
           showToast({ id: toastOf('item', `${entity}/${id}`), text: deleted(named(initial)) })
           onDeleted?.()
           await onSaved()

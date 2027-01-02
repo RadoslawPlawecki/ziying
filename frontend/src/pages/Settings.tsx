@@ -374,7 +374,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
 
 /** A phone's section: "‹ More" above its title; leaving with something unsaved asks first. */
 function SectionBack({ dirty }: { dirty: boolean }) {
-  const { back, dialog } = useLeaveForm({ list: MORE, always: true, dirty, unsaved: 'What you changed here is not saved.' })
+  const { back, dialog } = useLeaveForm({ list: MORE, toList: true, dirty, unsaved: 'What you changed here is not saved.' })
   return (
     <>
       {back}
