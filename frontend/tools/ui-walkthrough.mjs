@@ -7146,19 +7146,27 @@ async function whatsNewWidths(browser) {
           say: Math.min(
             ...rows.filter((e) => e.querySelector('.wn-say')).map((e) => box(e.querySelector('.wn-say')).left - box(e.querySelector('.wn-date')).right),
           ),
+          type: Math.min(
+            ...[...document.querySelectorAll('.wn-group .wn-type, .wn-changes .wn-type')]
+              .filter((e) => e.getClientRects().length)
+              .map((e) => {
+                const li = e.parentElement.querySelector('li')
+                return li.getBoundingClientRect().left + parseFloat(getComputedStyle(li, '::before').left) - box(e).right
+              }),
+          ),
           lines: long && new Set([...long.querySelectorAll('span')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
           columns: lefts('.wn-date'),
         }
       })
-      const line = `${ui_font} ${width}: ${m.mark.toFixed(1)} ${m.say.toFixed(1)} ${m.lines}`
+      const line = `${ui_font} ${width}: ${m.mark.toFixed(1)} ${m.say.toFixed(1)} ${m.type.toFixed(1)} ${m.lines}`
       all.push(line)
-      if (m.mark < 12 || m.say < 23.5 || m.columns !== 1 || m.lines !== (m.narrow ? 2 : 1)) bad.push(`${line} ${m.columns}`)
+      if (m.mark < 12 || m.say < 23.5 || m.type < 11.5 || m.columns !== 1 || m.lines !== (m.narrow ? 2 : 1)) bad.push(`${line} ${m.columns}`)
       await context.close()
     }
   }
   await put('/api/settings', { ui_font: was.ui_font })
   step(
-    'What’s new in every font and width: 12 px or more between "Installed" and the date, 24 px between the date and its sentence; a range over two years on one line, in a narrow table on two, every row on the same columns',
+    'What’s new in every font and width: 12 px or more between "Installed" and the date, 24 px between the date and its sentence, 12 px between "Removed" and its bullet; a range over two years on one line, in a narrow table on two, every row on the same columns',
     bad.length === 0,
     JSON.stringify({ bad, all }),
   )

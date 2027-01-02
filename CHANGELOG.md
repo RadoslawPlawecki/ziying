@@ -27,6 +27,7 @@ What is different in Ziying, version by version.
 - Saving the settings keeps labels that were typed but not saved yet.
 - Leaving a review and starting another one right away no longer shows the old one.
 - Kana and single Korean letters no longer count as Chinese characters, and 〇 now does.
+- In What's new, the type of a change no longer touches its bullet in a narrow window.
 
 ## [0.10.2] - 2027-01-02
 

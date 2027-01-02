@@ -10715,11 +10715,13 @@ a.more-row:active {
 }
 .wn-table {
   /* the widths of one font, and only here: the version with its mark and 12 px ("0.10.1 Installed"); the date with 24 px, a range over
-     two years on one line, and in a narrow table broken after its dash */
+     two years on one line, and in a narrow table broken after its dash; the type of a change, in a narrow table 12 px before its bullet */
   --wn-name: 11.9em;
   --wn-date: 16.5em;
   --wn-date-narrow: 10.8em;
-  --wn-cols: var(--wn-name) var(--wn-date) 7.2em minmax(0, 1fr);
+  --wn-type: 7.2em;
+  --wn-type-narrow: 5.8em;
+  --wn-cols: var(--wn-name) var(--wn-date) var(--wn-type) minmax(0, 1fr);
   --wn-top: 0px;
   --wn-pad: calc(var(--space-3) / 2);
   --wn-icon: 16px;
@@ -10733,12 +10735,14 @@ a.more-row:active {
   --wn-name: 12.7em;
   --wn-date: 18.5em;
   --wn-date-narrow: 12.2em;
+  --wn-type-narrow: 6.1em;
 }
 /* the system's own can be any font: as wide as the widest */
 :is([data-ui-font='inter'], [data-ui-font='system']) .wn-table {
   --wn-name: 12.9em;
   --wn-date: 19.7em;
   --wn-date-narrow: 12.8em;
+  --wn-type-narrow: 6.3em;
 }
 .wn-band,
 .wn-row,
@@ -10973,7 +10977,7 @@ a.more-row:active {
   .wn-changes,
   .wn-group,
   .wn-cells {
-    grid-template-columns: var(--wn-name) var(--wn-date-narrow) 5.4em minmax(0, 1fr);
+    grid-template-columns: var(--wn-name) var(--wn-date-narrow) var(--wn-type-narrow) minmax(0, 1fr);
   }
 }
 /* a phone: number, label and date on one line, which alone sticks; the sentence and the changes under it at full width, the
