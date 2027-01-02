@@ -1,6 +1,7 @@
 /* What is wrong in the character form, a short sentence for each field that says what to do (CharacterEditor.tsx shows it under the
    field). The same rules as the server's (character_problems() in content.py), and pinyin that is no syllable at all. */
 import { withArticle } from './format'
+import { isCharacter } from './hanzi'
 import { isPinyinSyllable, markSyllable, toneFromPinyin } from './pinyinInput'
 
 export type CharacterField = 'hanzi' | 'keyword' | 'pinyin' | 'tone' | 'level' | 'guest' | 'place' | 'spot' | 'objects'
@@ -34,11 +35,13 @@ function pinyinProblem(typed: string, tone: string): Partial<Record<'pinyin' | '
   return String(marked) === tone ? {} : { tone: `${p} is tone ${marked}. Choose it, or change the pinyin` }
 }
 
-/** The wrong fields, in the order of the form; `term`: the name of a guest, place, spot or object in the settings. */
-export function characterProblems(v: CharacterValues, term: (t: Term) => string): Partial<Record<CharacterField, string>> {
-  const length = [...v.hanzi.trim()].length
+/** The wrong fields, in the order of the form; `term`: the name of a guest, place, spot or object in the settings; `saved`: the hanzi the
+ *  character has already, which stays allowed whatever it is. */
+export function characterProblems(v: CharacterValues, term: (t: Term) => string, saved?: string): Partial<Record<CharacterField, string>> {
+  const hanzi = v.hanzi.trim()
   const out: Partial<Record<CharacterField, string>> = {}
-  if (length !== 1) out.hanzi = length ? 'Add one hanzi only' : 'Add a hanzi'
+  if (!hanzi) out.hanzi = 'Add a hanzi'
+  else if (hanzi !== saved && !isCharacter(hanzi)) out.hanzi = 'Enter one Chinese character'
   if (!v.keyword.trim()) out.keyword = 'Add a keyword'
   const { pinyin, tone } = pinyinProblem(v.pinyin, v.tone)
   if (pinyin) out.pinyin = pinyin

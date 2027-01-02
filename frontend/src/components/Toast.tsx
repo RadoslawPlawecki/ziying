@@ -5,6 +5,7 @@
    matters, after 5 s (Undo 8 s) with a 2 px bar along its bottom shrinking with the time left. Both pause while the
    pointer is on it or the focus is in it; an error stays until closed, with no bar.
    Any page can show one with showToast(). */
+import { glyphParts } from '../hanzi'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import Icon from './Icon'
 import { matches } from '../shortcuts'
@@ -58,7 +59,7 @@ export function dismissToast(id: string) {
 
 /** Chinese characters in the hanzi font: in the UI font a bold 十 reads as a plus sign. */
 function withHanzi(text: string) {
-  return text.split(/([⺀-鿿\uF900-\uFAFF\u{20000}-\u{2FFFF}]+)/u).map((part, i) =>
+  return glyphParts(text).map((part, i) =>
     i % 2 ? (
       <span key={i} className="hanzi toast-hanzi" lang="zh-CN">
         {part}

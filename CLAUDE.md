@@ -40,7 +40,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `src/ziying/reviews.py`: queue, sessions, answering, undo, rebuild, statistics
 - `src/ziying/importer.py`: import, export, full restore; `src/ziying/backup.py`: backup zips
 - `src/ziying/api.py`: the app, error answers, idempotency; `src/ziying/routes/`: every route, a module a part, `pages.py` last; `src/ziying/cli.py`: every command
-- From outside: `src/ziying/request_layer.py` (who may ask, sizes, headers), `src/ziying/paths.py`, `src/ziying/media.py` (file types), `src/ziying/checks.py` (types, ranges)
+- From outside: `src/ziying/request_layer.py` (who may ask, sizes, headers), `src/ziying/paths.py`, `src/ziying/media.py` (file types), `src/ziying/checks.py` (types, ranges), `src/ziying/hanzi.py` (what counts as Chinese)
 - `src/ziying/resources.py`: what `setup` downloads; `src/ziying/licenses/`: licence texts; `src/ziying/pronounce.py`: recordings
 - `frontend/src/pages/`: one file per page, routed in `frontend/src/App.tsx`
 - `frontend/src/components/`: shared parts. Dialogs: `Modal` in `Pickers.tsx` on `DialogFrame.tsx`; `CreateDialog.tsx`,
@@ -57,7 +57,7 @@ Playwright walkthrough, against a scratch app (never the user's):
 - `frontend/src/api.ts`: typed API client. GET cache: a page whose data is fresh (60 s) and untouched by a write
   since (`affects()`) opens at once, never with old numbers; every write carries an idempotency key
 - `frontend/src/connection.ts`: asking a stopped server again; `frontend/src/keptAnswer.ts`: the one answer it did not take; `frontend/src/shortcuts.ts`: every keyboard shortcut;
-  `frontend/src/nav.ts`: pages and their G keys; `frontend/src/webAddress.ts`: source links
+  `frontend/src/nav.ts`: pages and their G keys; `frontend/src/webAddress.ts`: source links; `frontend/src/hanzi.ts`: what counts as Chinese, as on the server
 - `frontend/src/theme/`: colours, fonts, patterns; `tests/`: backend tests and repository scans; `frontend/src/*.test.ts(x)`; CI: `.github/workflows/`, `.claude/rules/ci.md`
 
 ## Domain vocabulary

@@ -32,8 +32,14 @@ describe('What is wrong in the character form', () => {
     expect(say({ pinyin: 'hǎo', tone: '4' })).toEqual({ tone: 'hǎo is tone 3. Choose it, or change the pinyin' })
     expect(say({ pinyin: 'de', tone: '5' })).toEqual({})
     expect(say({ pinyin: 'nǐ hǎo' })).toEqual({ pinyin: 'Add one syllable only' })
-    expect(say({ hanzi: '你好' })).toEqual({ hanzi: 'Add one hanzi only' })
     expect(say({ spotNamed: false })).toEqual({ spot: 'Name the spot' })
+  })
+  it('one Chinese character, unless the character is saved with something else already', () => {
+    const wrong = { hanzi: 'Enter one Chinese character' }
+    for (const h of ['你好', 'a', 'か', '한', '⺡', '㇐', '々']) expect(say({ hanzi: h }), h).toEqual(wrong)
+    for (const h of ['〇', ' 干 ', '\u{20000}']) expect(say({ hanzi: h }), h).toEqual({})
+    const saved = (hanzi: string) => characterProblems({ ...OK, hanzi }, (t) => t, '⺡')
+    expect([saved('⺡'), saved('干'), saved('㇐')]).toEqual([{}, {}, wrong])
   })
   it('renamed terms', () => {
     expect(characterProblems({ ...OK, guest: false, objects: 0 }, (t) => ({ guest: 'visitor', object: 'thing' } as Record<string, string>)[t] ?? t)).toEqual({

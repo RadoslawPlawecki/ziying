@@ -1,6 +1,7 @@
 import ErrorPage from '../components/ErrorPage'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, isHanzi, type IncorrectCard, type Milestone, type PhaseSummary, type Rating, type Summary, type SummaryAnswer, type SummaryCard } from '../api'
+import { hasGlyph } from '../hanzi'
+import { api, type IncorrectCard, type Milestone, type PhaseSummary, type Rating, type Summary, type SummaryAnswer, type SummaryCard } from '../api'
 import { navigate } from '../App'
 import HistoryModal from '../components/History'
 import Icon from '../components/Icon'
@@ -138,7 +139,7 @@ function RatingsTable({ cards, busy, onChange }: { cards: SummaryCard[]; busy: b
             c.answers.map((a, i) => (
               <tr key={a.id}>
                 <th scope="row">
-                  <span className={isHanzi(c.display) ? 'hanzi' : undefined} lang={isHanzi(c.display) ? 'zh-CN' : undefined}>
+                  <span className={hasGlyph(c.display) ? 'hanzi' : undefined} lang={hasGlyph(c.display) ? 'zh-CN' : undefined}>
                     {c.display}
                   </span>
                   {c.name && <span className="muted rt-name">{c.name}</span>}
@@ -323,7 +324,7 @@ export default function SummaryPage({ id }: { id: number }) {
             {s.incorrect_cards.map((c) => (
               <li key={c.card_id} className="incorrect-tile">
                 <div className="it-top">
-                  <span className={isHanzi(c.display) ? 'it-key hanzi' : 'it-key'} lang={isHanzi(c.display) ? 'zh-CN' : undefined}>
+                  <span className={hasGlyph(c.display) ? 'it-key hanzi' : 'it-key'} lang={hasGlyph(c.display) ? 'zh-CN' : undefined}>
                     {c.display}
                   </span>
                   <Tipped className="it-count" tip={`Rated ${L.rating(1)} ${plural(c.incorrect_count, 'time')} this session`} describe>

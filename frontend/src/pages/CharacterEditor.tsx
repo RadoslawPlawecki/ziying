@@ -2,7 +2,8 @@ import ErrorPage from '../components/ErrorPage'
 import Select, { TONE_OPTIONS } from '../components/Select'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { characterProblems, type CharacterField } from '../characterProblems'
-import { api, ApiError, isHanzi, type Character, type DictionaryEntry, type Match, type Reading, type ResolvedSpot } from '../api'
+import { isCharacter } from '../hanzi'
+import { api, ApiError, type Character, type DictionaryEntry, type Match, type Reading, type ResolvedSpot } from '../api'
 import { isOwnGif, keywordOf, mainReadingOf, NOTHING_AUTO, readingOf, savedAuto, type SavedAuto } from '../autoFill'
 import { replaceWith } from '../entry'
 import { KEY_SUBMIT_ANOTHER } from '../keys'
@@ -340,17 +341,17 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   }
 
   /** another character has this hanzi: its card, and nothing is filled in, made or sent (existing.ts). `owner` stays, so do the values */
-  const existing = useExisting('characters', isHanzi(glyph) && glyph !== ch?.hanzi ? glyph : '', id)
+  const existing = useExisting('characters', isCharacter(glyph) && glyph !== ch?.hanzi ? glyph : '', id)
   const taken = existing.item,
     hold = !!taken || !existing.known
   /** a question for the values of the hanzi or the pinyin in the field got no answer */
   const lost = useRef(false)
   /** the hanzi the GIF made here is of */
   const gifOf = useRef('')
-  const settling = isHanzi(glyph) && glyph !== owner
+  const settling = isCharacter(glyph) && glyph !== owner
   useEffect(() => {
     setDict(null)
-    if (!isHanzi(glyph) || hold) return
+    if (!isCharacter(glyph) || hold) return
     let live = true
     lost.current = false
     dictionaryOf(glyph)
@@ -548,7 +549,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   shownGlyph.current = glyph
 
   useEffect(() => {
-    if (hold || ownGif || !isHanzi(glyph) || glyph === ch?.hanzi || (gif.state === 'ready' && gifOf.current === glyph)) return
+    if (hold || ownGif || !isCharacter(glyph) || glyph === ch?.hanzi || (gif.state === 'ready' && gifOf.current === glyph)) return
     let live = true
     setGif({ blob: null, url: null, state: 'making' })
     strokeGifFor(glyph, strokeDataUrl(glyph))
@@ -648,6 +649,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   const problemsNow = characterProblems(
     { ...form, guest: !!guest, place: !!place, objects: objects.length, spotNamed: place && form.tone && spot ? spot.named : null },
     L.lc,
+    ch?.hanzi,
   )
   const fieldName = (f: string) =>
     ({ guest: L.lc('guest'), place: L.lc('place'), spot: `named ${L.lc('spot')}`, objects: `at least one ${L.lc('object')}` } as Record<string, string>)[f] ?? f
@@ -859,7 +861,7 @@ export default function CharacterEditor({ id, prefill, mainReading = false }: { 
   const playing = audio.file ? fileUrl : audio.auto !== undefined ? audio.autoUrl : (currentAudio[0]?.url ?? null)
   const readings = dict?.readings ?? []
   const typedPinyin = form.pinyin.trim()
-  const ownRow = !reading && !settling && !taken && (!isHanzi(glyph) || looked === glyph) && (typedPinyin || playing) ? typedPinyin : null
+  const ownRow = !reading && !settling && !taken && (!isCharacter(glyph) || looked === glyph) && (typedPinyin || playing) ? typedPinyin : null
   const choice = readings.length + (ownRow === null ? 0 : 1) > 1
   const addable =
     !playing && !audio.file

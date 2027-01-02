@@ -3,7 +3,8 @@
 import Field from './Field'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { api, ApiError, isHanzi, type GuestCategory, type Match } from '../api'
+import { glyphParts, hasGlyph, isGlyph } from '../hanzi'
+import { api, ApiError, type GuestCategory, type Match } from '../api'
 import { useLabels, useSettings } from '../settings'
 import Icon from './Icon'
 import { DialogFrame } from './DialogFrame'
@@ -50,7 +51,7 @@ const ambiguous = (m: Match[]) => m.length > 1 && m[0].rank <= 1 && m[1].rank ==
 
 /** Chinese characters in a title in the CJK fonts, at the title's size, on its baseline ("Delete 好 for good?"). */
 export function withGlyphs(text: string): ReactNode {
-  const parts = text.split(/([⺀-鿿\uF900-\uFAFF\u{20000}-\u{2FFFF}]+)/u)
+  const parts = glyphParts(text)
   return parts.length === 1
     ? text
     : parts.map((p, i) =>
@@ -195,7 +196,7 @@ function ListBox({
 export function MatchLabel({ m }: { m: Match }) {
   return (
     <span>
-      <span className={isHanzi(m.key) ? 'match-key glyph' : 'match-key'} lang={isHanzi(m.key) ? 'zh-CN' : undefined}>
+      <span className={hasGlyph(m.key) ? 'match-key glyph' : 'match-key'} lang={hasGlyph(m.key) ? 'zh-CN' : undefined}>
         {m.key}
       </span>
       {m.name && <span className="match-name">{m.name}</span>}
@@ -626,7 +627,7 @@ export function CreateFromPicker({
 }) {
   const L = useLabels()
   const part = PARTS[type]
-  const isKey = type === 'object' ? isHanzi(text) && [...text].length <= 2 : looksLikeKey(text)
+  const isKey = type === 'object' ? isGlyph(text) && [...text].length <= 2 : looksLikeKey(text)
   const start = { key: isKey ? text : '', name: isKey ? '' : text, category: '', level }
   const [v, setV] = useState(start)
   const [refused, setRefused] = useState<{ key?: string; form?: string }>({}) // by the server: a key that exists, or anything else

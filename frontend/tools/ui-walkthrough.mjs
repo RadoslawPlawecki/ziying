@@ -9784,6 +9784,23 @@ async function hanziRound(browser) {
       )
       step('360 px: Use can be touched over 44 px', reach.length > 0 && reach.every(([a, b, w]) => a && b && w >= 44), JSON.stringify(reach))
     }
+    // kana and a radical are no character: said under the field on Save, nothing is sent
+    const refused = []
+    for (const h of ['か', '⺡']) {
+      await type(page, h)
+      await page.keyboard.press('Control+Enter')
+      await pause(300)
+      refused.push(
+        await page.evaluate(
+          () => [...document.querySelectorAll('.field')].find((f) => f.querySelector('input.hanzi-input'))?.querySelector('.field-error')?.textContent,
+        ),
+      )
+    }
+    step(
+      `${width} px: what is no Chinese character is refused under the Hanzi field`,
+      refused.every((t) => t === 'Enter one Chinese character') && writes.length === 0,
+      JSON.stringify({ refused, writes }),
+    )
     await context.close()
   }
 

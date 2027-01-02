@@ -7,7 +7,8 @@ import { itemTitle } from '../toastText'
 import CreateDialog from './CreateDialog'
 import type { Help } from './HelpTip'
 import { ReadingList, ReadingRow } from './ReadingRows'
-import { HANZI, isWord, useWordFill, type Dict } from './useWordFill'
+import { isHanzi } from '../hanzi'
+import { isWord, useWordFill, type Dict } from './useWordFill'
 
 /** Pinyin with at least one tone mark, or with tone numbers (stored as marks). */
 export const hasTones = (p: string) => /[̀́̌̀̄]/.test(p.normalize('NFD')) || /[a-zü:]+[1-5]/i.test(p)
@@ -16,7 +17,7 @@ export const hasTones = (p: string) => /[̀́̌̀̄]/.test(p.normalize('NFD')) |
 export function wordErrors(v: Record<string, string>): Record<string, string> {
   const text = v.text.replace(/\s+/g, '')
   const out: Record<string, string> = {}
-  if (text && !HANZI.test(text)) out.text = 'Hanzi only'
+  if (text && !isHanzi(text)) out.text = 'Hanzi only'
   else if (text && [...text].length < 2) out.text = 'At least 2 hanzi'
   if (v.pinyin.trim() && !hasTones(v.pinyin)) out.pinyin = 'Add the tone marks (or tone numbers)'
   return out
@@ -155,7 +156,7 @@ function LevelFill({
     lost.current = false
     const typed = () => latest.current.values.level !== v.level
     const filledByUs = !!was && was.level != null && v.level === String(was.level)
-    if ([...text].length < 2 || !HANZI.test(text)) {
+    if ([...text].length < 2 || !isHanzi(text)) {
       setAuto(null)
       if (filledByUs) patch({ level: '' }, true)
       return

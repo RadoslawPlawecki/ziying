@@ -17,8 +17,12 @@ What is different in Ziying, version by version.
 
 ## [Unreleased]
 
+### Changed
+- New characters have to be one Chinese character, in the form and in an import. Everything saved earlier stays as it is.
+
 ### Fixed
 - Characters, Words, Levels and the Dashboard open much faster with a large collection.
+- Kana and single Korean letters no longer count as Chinese characters, and 〇 now does.
 
 ## [0.10.2] - 2027-01-02
 

@@ -19,6 +19,7 @@ from typing import Any
 from . import checks, db, hsk, paths
 from .checks import FieldError, whole
 from .db import TONES, sync_levels
+from .hanzi import ONE_CHARACTER, is_character, is_hanzi
 from .pinyin import check_pinyin_tone, fold, has_tone_marks, split_tone, to_marked, word_to_marked
 from .settings import get_settings
 
@@ -850,15 +851,20 @@ def save_character(conn, data: dict[str, Any], char_id: int | None = None, now: 
         if not isinstance(data.get(k) or [], (list, str) if k == "objects" else list):
             raise FieldError(f"{k} must be a list", k)
     with db.Tx(conn):
-        before = conn.execute("SELECT pinyin, tone, level, source_url FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
+        before = conn.execute("SELECT hanzi, pinyin, tone, level, source_url FROM character WHERE id = ?", (char_id,)).fetchone() if char_id else None
         if char_id is None:
             if blank(data.get("hanzi")):
                 raise Incomplete("character", [("hanzi", "hanzi is missing")])
             if blank(data.get("level")):
                 raise Incomplete("character", [("level", "level is missing")])
-            char_id = conn.execute("INSERT INTO character(hanzi, level) VALUES (?, ?)", (str(data["hanzi"]).strip(), whole(data["level"], "level"))).lastrowid
+            hanzi = str(data["hanzi"]).strip()
+            if not is_character(hanzi):
+                raise Incomplete("character", [("hanzi", ONE_CHARACTER)])
+            char_id = conn.execute("INSERT INTO character(hanzi, level) VALUES (?, ?)", (hanzi, whole(data["level"], "level"))).lastrowid
         elif "hanzi" in data and not blank(data["hanzi"]):
             hanzi = str(data["hanzi"]).strip()
+            if before and hanzi != before["hanzi"] and not is_character(hanzi):  # one saved before that rule stays as it is
+                raise Incomplete("character", [("hanzi", ONE_CHARACTER)])
             conn.execute("UPDATE character SET hanzi = ? WHERE id = ?", (hanzi, char_id))
             # the glyph of a linked object is its character's
             if conn.execute("SELECT 1 FROM object WHERE glyph = ? AND character_id IS NOT ?", (hanzi, char_id)).fetchone() and linked_object(conn, char_id):
@@ -1130,7 +1136,6 @@ def suggest_palace(conn: sqlite3.Connection, pinyin: str) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- words
-HANZI = r"[㐀-䶿一-鿿豈-﫿\U00020000-\U0003134f]"
 WORD_FIELDS = ("text", "pinyin", "meaning", "level", "lesson_order", "notes")
 
 
@@ -1144,7 +1149,7 @@ def word_problems(r: dict[str, Any]) -> list[tuple[str, str]]:
     text = (r.get("text") or "").strip()
     if not text:
         out.append(("text", "word is missing"))
-    elif not re.fullmatch(f"{HANZI}+", text):
+    elif not is_hanzi(text):
         out.append(("text", "word must be hanzi only"))
     elif len(text) < 2:
         out.append(("text", "a word needs at least 2 hanzi"))

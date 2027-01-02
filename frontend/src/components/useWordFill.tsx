@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type WordDictEntry } from '../api'
 import { cleared } from '../toastText'
+import { isHanzi } from '../hanzi'
 import StayedNote from './StayedNote'
 import { showUndoToast, toastOf } from './Toast'
 
@@ -12,8 +13,7 @@ export type Dict = { available: boolean; entries: WordDictEntry[] }
 /** Whether the first entry fills the fields by itself: the only one, or the one chosen for a word with several pinyin. */
 export const fillsIn = (d: Dict) => d.entries.length === 1 || !!d.entries[0]?.chosen
 
-export const HANZI = /^[㐀-䶿一-鿿豈-﫿\u{20000}-\u{3134f}]+$/u
-export const isWord = (text: string) => [...text].length > 1 && HANZI.test(text)
+export const isWord = (text: string) => [...text].length > 1 && isHanzi(text)
 
 type Key = 'pinyin' | 'meaning' | 'notes'
 type Values = Record<Key, string>

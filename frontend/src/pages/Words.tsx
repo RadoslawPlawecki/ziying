@@ -15,7 +15,8 @@ import { DeleteDialog, suspendItem } from '../components/ItemActions'
 import LibraryHeader, { groupRows, levelField, levelOrder, levelPasses } from '../components/LibraryHeader'
 import ListToolbar, { NoResults, type FilterField } from '../components/ListToolbar'
 import NewWordDialog, { DictBox, hasTones, listed } from '../components/NewWordDialog'
-import { HANZI, isWord, useWordFill } from '../components/useWordFill'
+import { isHanzi } from '../hanzi'
+import { isWord, useWordFill } from '../components/useWordFill'
 import { navigate } from '../App'
 import ExistingCard from '../components/ExistingCard'
 import { existingHref, goToKey, useExisting } from '../components/existing'
@@ -292,7 +293,7 @@ export function wordMissing(f: WordForm): string[] {
   const text = f.text.replace(/\s+/g, '')
   const out: string[] = []
   if (!text) out.push('word')
-  else if (!HANZI.test(text)) out.push('word (hanzi only)')
+  else if (!isHanzi(text)) out.push('word (hanzi only)')
   else if ([...text].length < 2) out.push('word (at least 2 hanzi)')
   if (!f.pinyin.trim()) out.push('pinyin')
   else if (!hasTones(f.pinyin)) out.push('pinyin (with tone marks)')
@@ -337,7 +338,7 @@ export function WordEditor({ id }: { id: number }) {
   const wordInput = useRef<HTMLInputElement>(null)
   // chips and lock status follow the typed word, the readings in the chips its pinyin
   useEffect(() => {
-    if (hold || [...text].length < 2 || !HANZI.test(text)) {
+    if (hold || [...text].length < 2 || !isHanzi(text)) {
       setPreview(null)
       return
     }

@@ -47,6 +47,7 @@ from .content import (
     word_level,
     word_problems,
 )
+from .hanzi import is_character
 
 CONTENT_FORMAT = "ziying-content/1"
 FULL_FORMAT = "ziying-full/1"
@@ -242,6 +243,9 @@ def import_content_dict(conn: sqlite3.Connection, data: dict[str, Any], rep: Rep
             continue
         if not exists and values.get("level") is None:
             rep.errors.append(f"character {hanzi}: level is missing")
+            continue
+        if not exists and not is_character(hanzi):
+            rep.errors.append(f"character {hanzi}: it must be one Chinese character")
             continue
         before = _snapshot_links(conn, hanzi)
         cid = _upsert(conn, rep, "characters", "character", "hanzi", hanzi, values)
