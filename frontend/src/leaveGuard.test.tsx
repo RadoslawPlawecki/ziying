@@ -404,5 +404,5 @@ it('a save that fails leaves the changes unsaved: they ask again', async () => {
   answers = (_url, method) => (method === 'PUT' ? errorResponse(422, { detail: 'The disk is full' }) : undefined)
   ctrlEnter()
   await waitFor(() => expect(page().textContent).toContain('The disk is full'))
-  expect(browserAsks()).toBe(true)
+  await waitFor(() => expect(browserAsks()).toBe(true)) // a few ms after the text is there
 })
