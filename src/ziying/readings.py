@@ -27,7 +27,7 @@ FIXED = Path(__file__).parent / "main_readings.tsv"
 OTHERS = Path(__file__).parent / "other_readings.tsv"
 #: a word's votes by its HSK level (7 is the band 7–9): half as many a level up
 WEIGHT = {1: 32, 2: 16, 3: 8, 4: 4, 5: 2, 6: 1, 7: 0.5}
-_NOTE = re.compile(r"\s*\([^()]*\)")
+_NOTE = re.compile(r"\([^()]*\)")
 
 
 @lru_cache(maxsize=1)
@@ -37,11 +37,17 @@ def fixed() -> dict[str, tuple[str, str]]:
     return {hanzi: (pinyin, meaning) for hanzi, pinyin, meaning in (x.split("\t") for x in lines[1:])}
 
 
+def _without_notes(part: str) -> str:
+    """Without the notes in brackets and the spaces before each."""
+    *before, last = _NOTE.split(part)
+    return "".join(x.rstrip() for x in before) + last
+
+
 def first_meaning(gloss: str) -> str:
     """The first meaning of a gloss, up to its first ";", without the notes in brackets; when every part is only a note
     ("(phonetic)"), the first note itself."""
     parts = [p.strip() for p in gloss.split(";")]
-    said = next((t for t in (" ".join(_NOTE.sub("", p).split()) for p in parts) if t), "")
+    said = next((t for t in (" ".join(_without_notes(p).split()) for p in parts) if t), "")
     return said or gloss.split(";")[0].strip().strip("()")
 
 

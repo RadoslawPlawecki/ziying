@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import tarfile
+import time
 import zipfile
 from contextlib import closing
 
@@ -12,7 +13,7 @@ import pytest
 from conftest import FIXTURES, install_fake_resources, post, upload
 
 from ziying import cedict, db, importer, pronounce, reviews
-from ziying.pinyin import check_pinyin_tone, numbered, pinyin_to_audio_file, split_tone, to_marked
+from ziying.pinyin import check_pinyin_tone, numbered, pinyin_to_audio_file, split_tone, to_marked, word_to_marked
 from ziying.settings import get_settings
 
 
@@ -57,6 +58,19 @@ def test_tone_mark_helpers():
     assert numbered("lǜ") == "lü4" and numbered("ma") == "ma5"
     assert check_pinyin_tone("tǔ", 3) is None and check_pinyin_tone("ma", 5) is None
     assert check_pinyin_tone("tu", 3) and check_pinyin_tone("tú", 3) and check_pinyin_tone("tu3", 3)
+
+
+def test_the_pinyin_of_a_word_with_tone_numbers():
+    assert word_to_marked("Bei3 jing1") == "Běijīng" and word_to_marked("ren2kou3") == "rénkǒu"
+
+
+@pytest.mark.parametrize("read", [word_to_marked, split_tone])
+@pytest.mark.parametrize("text", ["a1" + "b" * 29_998, "b" * 29_998 + "1x", "好" * 29_999 + "1"], ids=["a number first", "a letter last", "hanzi"])
+def test_long_text_that_is_not_pinyin_is_refused_at_once(read, text):
+    start = time.perf_counter()
+    with pytest.raises(ValueError, match="pinyin"):
+        read(text)
+    assert time.perf_counter() - start < 0.5
 
 
 # ------------------------------------------------------------------ CC-CEDICT parsing

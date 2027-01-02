@@ -141,7 +141,7 @@ export default function ObjectsPage({ params }: { params: URLSearchParams }) {
       glyph: (o) => o.glyph,
       used: (o) => o.used_by ?? 0,
     }
-    const k = key[view.sort] ?? key.level
+    const k = Object.hasOwn(key, view.sort) ? key[view.sort] : key.level
     return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
   }, [shown, view.sort, view.dir])
   const groups: ListGroup<Obj>[] = useMemo(

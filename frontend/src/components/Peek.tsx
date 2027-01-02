@@ -121,7 +121,7 @@ export function AudioButton({ playing, has, label, onToggle }: { playing: boolea
 
 /** Focus a list row again (after the panel closes). */
 export function focusRow(key: string) {
-  ;(document.querySelector(`.glist-row[data-key="${key.replace(/"/g, '\\"')}"]`) as HTMLElement | null)?.focus({ preventScroll: true })
+  ;[...document.querySelectorAll<HTMLElement>('.glist-row')].find((row) => row.dataset.key === key)?.focus({ preventScroll: true })
 }
 
 /** The item shown in the page's panel (null: closed). Coming back to the page (Back, or Esc in the editor opened

@@ -157,7 +157,7 @@ export default function WordsPage({ params }: { params: URLSearchParams }) {
       due: (w) => (w.card?.due_at && !w.locked ? w.card.due_at : null),
       status: (w) => STATUS_ORDER.indexOf(w.status),
     }
-    const k = key[view.sort] ?? key.level
+    const k = Object.hasOwn(key, view.sort) ? key[view.sort] : key.level
     return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
   }, [shown, view.sort, view.dir])
   const groups: ListGroup<Word>[] = useMemo(() => {

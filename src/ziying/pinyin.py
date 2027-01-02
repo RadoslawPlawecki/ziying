@@ -29,9 +29,8 @@ def split_tone(syllable: str) -> tuple[str, int | None]:
     if not s:
         raise ValueError("empty pinyin")
     tone: int | None = None
-    m = re.fullmatch(r"(.+?)([0-5])", s)
-    if m:
-        s, digit = m.group(1), int(m.group(2))
+    if len(s) > 1 and s[-1] in "012345":
+        s, digit = s[:-1], int(s[-1])
         tone = 5 if digit in (0, 5) else digit
     s = s.replace("u:", "ü").replace("v", "ü")
     out = []
@@ -201,7 +200,6 @@ def palace_candidates(pinyin: str) -> tuple[list[str], list[str]]:
 
 
 # --------------------------------------------------------------------------- words
-_SYLLABLE_NUM = re.compile(r"([A-Za-zÜü:]+?)([0-5])")
 
 
 def word_to_marked(pinyin: str) -> str:
@@ -212,15 +210,14 @@ def word_to_marked(pinyin: str) -> str:
         return s
     out = []
     for part in s.split(" "):
-        pos, built = 0, ""
-        for m in _SYLLABLE_NUM.finditer(part):
-            if m.start() != pos:
-                raise ValueError(f"{pinyin!r} is not pinyin with tone numbers")
-            syl = to_marked(m.group(0))
-            built += syl[0].upper() + syl[1:] if m.group(1)[0].isupper() else syl
-            pos = m.end()
-        if pos != len(part):
+        *syllables, rest = re.split(r"([0-5])", part)
+        letters, digits = syllables[::2], syllables[1::2]
+        if rest or not all(re.fullmatch(r"[A-Za-zÜü:]+", x) for x in letters):
             raise ValueError(f"{pinyin!r} is not pinyin with tone numbers")
+        built = ""
+        for name, digit in zip(letters, digits, strict=True):
+            syl = to_marked(name + digit)
+            built += syl[0].upper() + syl[1:] if name[0].isupper() else syl
         out.append(built)
     return "".join(out)
 

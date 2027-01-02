@@ -58,7 +58,7 @@ export function dismissToast(id: string) {
 
 /** Chinese characters in the hanzi font: in the UI font a bold 十 reads as a plus sign. */
 function withHanzi(text: string) {
-  return text.split(/([⺀-鿿豈-﫿\u{20000}-\u{2FFFF}]+)/u).map((part, i) =>
+  return text.split(/([⺀-鿿\uF900-\uFAFF\u{20000}-\u{2FFFF}]+)/u).map((part, i) =>
     i % 2 ? (
       <span key={i} className="hanzi toast-hanzi" lang="zh-CN">
         {part}

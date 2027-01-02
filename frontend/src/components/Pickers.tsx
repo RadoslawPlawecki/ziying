@@ -50,7 +50,7 @@ const ambiguous = (m: Match[]) => m.length > 1 && m[0].rank <= 1 && m[1].rank ==
 
 /** Chinese characters in a title in the CJK fonts, at the title's size, on its baseline ("Delete 好 for good?"). */
 export function withGlyphs(text: string): ReactNode {
-  const parts = text.split(/([⺀-鿿豈-﫿\u{20000}-\u{2FFFF}]+)/u)
+  const parts = text.split(/([⺀-鿿\uF900-\uFAFF\u{20000}-\u{2FFFF}]+)/u)
   return parts.length === 1
     ? text
     : parts.map((p, i) =>

@@ -122,6 +122,41 @@ describe('the tables', () => {
     expect(new Set(ends)).toEqual(new Set(['14%, 8.75rem) max(8%, 6.5rem)']))
   })
 
+  it.each(['Characters', 'Guests', 'Objects', 'Places', 'Words'])('%s: an address with a sort that does not exist opens in the normal order', async (page) => {
+    // two of each, the later one first
+    const word = (id: number, text: string) => ({
+      id,
+      text,
+      pinyin: 'yī',
+      meaning: 'one',
+      level: id,
+      notes: null,
+      chars: [],
+      locked: false,
+      status: 'new',
+      card: null,
+    })
+    const two: Record<string, unknown[]> = {
+      characters: [...CHARS].reverse(),
+      guests: [{ ...GUESTS[0], id: 2, initial: 'd-' }, GUESTS[0]],
+      objects: [{ ...OBJECTS[0], id: 2, glyph: '冫', level: 2 }, OBJECTS[0]],
+      places: [...PLACES].reverse(),
+      words: [word(2, '一二'), word(1, '一')],
+    }
+    mockFetch((url) => two[url.replace('/api/content/', '')] ?? [])
+    const { default: Page } = await import(`./pages/${page}.tsx`)
+    const rows = async (q: string) => {
+      await show(<Page params={new URLSearchParams(`group=none${q}`)} />)
+      const keys = [...document.querySelectorAll<HTMLElement>('.glist-row')].map((r) => r.dataset.key)
+      cleanup()
+      return keys
+    }
+    const normal = await rows('')
+    expect(normal).toEqual([...normal].sort())
+    expect(normal.length).toBeGreaterThan(1)
+    for (const sort of ['__proto__', 'constructor']) expect(await rows(`&sort=${sort}`)).toEqual(normal)
+  })
+
   it('Level goes when the list is grouped by level, Category when it is grouped by category; "Used in" is only the number', async () => {
     const { default: GuestsPage } = await import('./pages/Guests')
     const { SettingsProvider } = await import('./settings')

@@ -127,7 +127,7 @@ export default function GuestsPage({ params }: { params: URLSearchParams }) {
       level: (g) => g.level_effective,
       used: (g) => g.used_by ?? 0,
     }
-    const k = key[view.sort] ?? key.initial
+    const k = Object.hasOwn(key, view.sort) ? key[view.sort] : key.initial
     return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
   }, [shown, view.sort, view.dir])
   const groups: ListGroup<Guest>[] = useMemo(() => {

@@ -164,7 +164,7 @@ export default function CharactersPage({ params }: { params: URLSearchParams }) 
       misses: (r) => r.misses ?? 0,
       hsk: (r) => r.hsk,
     }
-    const k = key[view.sort] ?? key.level
+    const k = Object.hasOwn(key, view.sort) ? key[view.sort] : key.level
     return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
   }, [shown, view.sort, view.dir])
 

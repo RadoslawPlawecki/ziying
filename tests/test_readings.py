@@ -63,6 +63,7 @@ def test_the_meaning_belongs_to_that_reading_only_the_first_without_notes(dictio
     assert [m[h]["meaning"] for h in "听打号水玩第"] == ["to listen to", "to hit", "number", "water", "to play", "prefix indicating ordinal number"]
     assert readings.first_meaning("(phonetic)") == "phonetic" and readings.first_meaning("") == ""
     assert readings.first_meaning("(literary) to call out; to command") == "to call out"
+    assert readings.first_meaning("foo (x), bar; z") == "foo, bar"
 
 
 def test_the_side_panel_leads_with_the_main_reading_and_its_meaning(dictionary):

@@ -861,7 +861,8 @@ export const api = {
 }
 
 export const mediaUrl = (path: string) => `/media/${path}`
-export const isHanzi = (s: string) => /[⺀-鿿豈-﫿\u{20000}-\u{2FA1F}]/u.test(s)
+/** U+F900 to U+FAFF as escapes: typed as characters they can turn into the usual ones, and the range then takes in Korean. */
+export const isHanzi = (s: string) => /[⺀-鿿\uF900-\uFAFF\u{20000}-\u{2FA1F}]/u.test(s)
 
 // ------------------------------------------------------------------ words
 export type WordUnlock = 'introduced' | 'review' | 'mastered'

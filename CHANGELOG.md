@@ -27,6 +27,7 @@ What is different in Ziying, version by version.
 - If a setting can't be saved after Settings was left, a message says so.
 - In What's new, long dates no longer run under the text.
 - More even spacing above the drawing area and next to the number of words.
+- Korean letters no longer count as Chinese characters.
 
 ## [0.10.1] - 2027-01-01
 

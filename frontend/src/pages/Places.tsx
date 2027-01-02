@@ -124,7 +124,7 @@ export default function PlacesPage({ params }: { params: URLSearchParams }) {
       level: (p) => p.level_effective,
       used: (p) => p.used_by ?? 0,
     }
-    const k = key[view.sort] ?? key.final
+    const k = Object.hasOwn(key, view.sort) ? key[view.sort] : key.final
     return [...shown].sort((a, b) => compare(k(a), k(b), view.dir) || a.id - b.id)
   }, [shown, view.sort, view.dir])
   const groups: ListGroup<Place>[] = useMemo(

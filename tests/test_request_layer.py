@@ -175,7 +175,8 @@ def test_every_answer_has_the_headers(client, monkeypatch):
 def test_the_policy_allows_the_apps_own_parts_and_nothing_else(client):
     page = client.get("/")
     policy = dict(p.strip().split(" ", 1) for p in page.headers["content-security-policy"].split(";"))
-    (script,) = re.findall(r"<script>(.*?)</script>", page.text, re.S)
+    assert page.text.count("<script>") == 1
+    script = page.text.split("<script>")[1].split("</script>")[0]
     own = f"'sha256-{base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()}'"
     assert policy == {
         "default-src": "'none'",

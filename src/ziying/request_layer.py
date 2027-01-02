@@ -23,7 +23,7 @@ PRIVATE = ("/api/", "/media/", "/resources/")  # what another site may not read
 MIB = 1 << 20
 LIMITS = {"/api/media": 20 * MIB, "/api/import": 50 * MIB}
 LIMIT = 2 * MIB  # every other write
-INLINE_SCRIPT = re.compile(r"<script(?![^>]*\ssrc\s*=)[^>]*>(.*?)</script\s*>", re.S | re.I)
+INLINE_SCRIPT = re.compile(r"<script(?![^>]*\ssrc\s*=)[^>]*>(.*?)</script[^>]*>", re.S | re.I)
 
 
 def content_security_policy(page: Path) -> str:

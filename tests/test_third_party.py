@@ -33,7 +33,7 @@ def test_the_dictionary_data_we_ship_says_it_is_changed_and_under_its_own_licenc
     for text in (*heads, page, NOTICES):
         assert "CC BY-SA 4.0" in text and "CC-CEDICT" in text and "change" in text.lower()
         assert "creativecommons.org/licenses/by-sa/4.0" in text
-        assert "creativecommons.org" in text and all(n in text for n in names if text in (page, NOTICES))
+        assert all(n in text for n in names if text in (page, NOTICES))
     rows, others, words = ([x.split("\t") for x in t.splitlines() if x and not x.startswith("#")][1:] for t in texts)
     assert (
         f"({len(others)} other readings of characters, a meaning for each)" in NOTICES

@@ -1,6 +1,6 @@
 // The API client: idempotency keys on writes, and the cache a write drops (stale-while-revalidate).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { affects, api, clearApiCache, isFresh, peek } from './api'
+import { affects, api, clearApiCache, isFresh, isHanzi, peek } from './api'
 
 type Sent = { method: string; url: string; key: string | null }
 
@@ -87,4 +87,8 @@ describe('the cache a write drops', () => {
     expect(peek('/api/levels')).not.toBeNull() // still there to show under a refresh, but the page waits
     spy.mockRestore()
   })
+})
+
+it('a Chinese character, a compatibility one too, and no Korean one', () => {
+  expect(['好', '\uF900', '한', 'a'].map(isHanzi)).toEqual([true, true, false, false])
 })
