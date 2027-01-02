@@ -22,6 +22,9 @@ What is different in Ziying, version by version.
 
 ### Fixed
 - Characters, Words, Levels and the Dashboard open much faster with a large collection.
+- Settings, Needs attention and New category ask before unsaved changes are lost.
+- If saving in Needs attention fails after the page was left, a message says so.
+- Saving the settings keeps labels that were typed but not saved yet.
 - Kana and single Korean letters no longer count as Chinese characters, and 〇 now does.
 
 ## [0.10.2] - 2027-01-02

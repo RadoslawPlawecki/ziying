@@ -1802,6 +1802,17 @@ details > :not(summary) {
   border-top: 1px solid var(--border);
   flex: none;
 }
+/* "Discard this new category?" in a small dialog: the question breaks, the two buttons stay on one line at the right; a phone gives it a line */
+.modal-confirm .modal-foot > [role='alert'] {
+  flex: 1 1 9em;
+  text-wrap: balance;
+}
+.modal-confirm .modal-foot > [role='alert'] + .spacer {
+  display: none;
+}
+.modal-confirm .modal-foot > [role='alert'] ~ .btn:first-of-type {
+  margin-left: auto;
+}
 .row-gap {
   display: flex;
   gap: var(--space-2);

@@ -9,6 +9,9 @@ import { EntityPicker, ObjectTokens } from '../components/Pickers'
 import { useTried } from '../components/useTried'
 import { characterProblems } from '../characterProblems'
 import { useLabels } from '../settings'
+import { failed as notDone, itemTitle } from '../toastText'
+import { useLeaveAsk } from '../components/LeaveForm'
+import { useSayFailed } from '../components/useSayFailed'
 import MoreBack from '../components/MoreBack'
 
 type Entity = 'guests' | 'places' | 'objects' | 'characters'
@@ -31,6 +34,10 @@ export default function NeedsAttentionPage() {
       .catch(setFailed)
   }, [])
   useEffect(load, [load])
+  // what is typed in any of the small forms: every way out asks first
+  const [typedIn, setTypedIn] = useState<string[]>([])
+  const unsavedIn = useCallback((form: string, on: boolean) => setTypedIn((t) => [...t.filter((x) => x !== form), ...(on ? [form] : [])]), [])
+  const { dialog } = useLeaveAsk({ dirty: typedIn.length > 0, unsaved: 'What you filled in here is not saved.' })
   if (failed && !d) return <ErrorPage error={failed} retry={load} />
   if (!d) return <PageSkeleton title="Needs attention" />
   const done = () => {
@@ -56,13 +63,14 @@ export default function NeedsAttentionPage() {
           {title} <span className="count-chip">{rows.length}</span>
         </h2>
         {rows.map((r) => (
-          <Fixer key={`${entity}-${r.id}-${r.fields.join()}`} entity={entity} row={r} onDone={done} />
+          <Fixer key={`${entity}-${r.id}-${r.fields.join()}`} entity={entity} row={r} onUnsaved={unsavedIn} onDone={done} />
         ))}
       </section>
     )
 
   return (
     <div className="page narrow">
+      {dialog}
       <MoreBack />
       <h1>Needs attention</h1>
       <p className="muted measure">
@@ -89,7 +97,7 @@ const EDIT_LINK: Record<Entity, (r: AttentionRow) => string> = {
   objects: () => '#/objects',
 }
 
-function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onDone: () => void }) {
+function Fixer({ entity, row, onUnsaved, onDone }: { entity: Entity; row: AttentionRow; onUnsaved: (form: string, on: boolean) => void; onDone: () => void }) {
   const L = useLabels()
   const has = (f: string) => row.fields.includes(f)
   const start = (k: string) => (row.values[k] == null ? '' : String(row.values[k]))
@@ -99,7 +107,16 @@ function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onD
   const [place, setPlace] = useState<Match | null>(null)
   const [objects, setObjects] = useState<Match[]>([])
   const [err, setErr] = useState('')
+  const sayFailed = useSayFailed(setErr)
   const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false) // saved, and the page is being loaded again
+  const form = `${entity}-${row.id}`
+  const typed = row.fields.some((f) => (v[f] ?? '').trim() !== start(f).trim()) || !!spotName.trim() || !!guest || !!place || objects.length > 0
+  const unsaved = typed && !busy && !done
+  useEffect(() => {
+    onUnsaved(form, unsaved)
+    return () => onUnsaved(form, false)
+  }, [form, unsaved, onUnsaved])
   const root = useRef<HTMLFormElement>(null)
 
   // what to do in each field that is still wrong, the same sentences as in the forms (characterProblems.ts)
@@ -202,9 +219,10 @@ function Fixer({ entity, row, onDone }: { entity: Entity; row: AttentionRow; onD
       } else {
         await api.put(`/api/content/${entity}/${row.id}`, Object.fromEntries(row.fields.map((f) => [f, v[f]])))
       }
+      setDone(true)
       onDone()
     } catch (e) {
-      setErr((e as Error).message)
+      sayFailed(e, (why) => notDone.save(itemTitle(row.key, row.name), why))
     } finally {
       setBusy(false)
     }

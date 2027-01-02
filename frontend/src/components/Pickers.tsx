@@ -488,12 +488,41 @@ export function NewCategory({ onClose, onMade }: { onClose: () => void; onMade: 
   const stillOpen = useStillOpen()
   const box = useRef<HTMLDivElement>(null)
   const saving = useRef(false)
-  const create = async () => {
+  const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState<{ then: () => void } | null>(null)
+  const before = useFocusBefore('.category-form', true)
+  const dirty = !!name.trim()
+  const question = (then: () => void) => {
+    before.keep()
+    setAsking({ then })
+  }
+  const unguard = useDialogGuard(dirty && !busy, (then) =>
+    question(() => {
+      onClose()
+      then()
+    }),
+  )
+  const discard = () => {
+    unguard()
+    asking?.then()
+  }
+  const close = () => {
     if (saving.current) return
+    if (asking) {
+      flushSync(() => setAsking(null))
+      before.giveBack()
+    } // Esc again: back to the name
+    else if (dirty) question(onClose)
+    else onClose()
+  }
+  const create = async () => {
+    if (saving.current || asking) return
     saving.current = true
+    setBusy(true)
     try {
       const r = await api.post<{ id: number; guest_categories: GuestCategory[] }>('/api/guest-categories', { name })
       setCategories(r.guest_categories)
+      unguard()
       onMade(r.id, r.guest_categories.find((c) => c.id === r.id)?.name ?? name.trim())
     } catch (e) {
       const mine = e instanceof ApiError && e.field === 'name' && stillOpen()
@@ -502,12 +531,13 @@ export function NewCategory({ onClose, onMade }: { onClose: () => void; onMade: 
       if (mine) box.current?.querySelector('input')?.focus()
     } finally {
       saving.current = false
+      setBusy(false)
     }
   }
   return (
     <Modal
       title="New category"
-      onClose={onClose}
+      onClose={close}
       size="confirm"
       noValidate
       onSubmit={(e) => {
@@ -515,16 +545,20 @@ export function NewCategory({ onClose, onMade }: { onClose: () => void; onMade: 
         void create()
       }}
       footer={
-        <>
-          <span className="spacer" />
-          <button type="button" className="btn ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn primary">Add category</button>
-        </>
+        asking ? (
+          <DiscardFoot question="Discard this new category?" onKeep={close} onDiscard={discard} />
+        ) : (
+          <>
+            <span className="spacer" />
+            <button type="button" className="btn ghost" onClick={close}>
+              Cancel
+            </button>
+            <button className="btn primary">Add category</button>
+          </>
+        )
       }
     >
-      <div className="mini-form" ref={box}>
+      <div className="mini-form category-form" ref={box}>
         <Field label="Name" error={err} hint={`Your ${L.lc('guests')} can share it, for example where you know them from.`}>
           <input
             autoFocus

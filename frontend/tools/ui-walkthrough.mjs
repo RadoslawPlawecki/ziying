@@ -3149,7 +3149,8 @@ async function linkedObjects(browser) {
   await box.scrollIntoViewIfNeeded()
   await shot('form')
   await page.keyboard.press('Control+s')
-  await page.waitForTimeout(1200)
+  // saved, and back at the list: a save that still waits for its answers asks "Discard changes?" on the way to the next page
+  await page.waitForFunction(() => !location.hash.startsWith('#/characters/new'))
   const you = (await objects()).find((o) => o.glyph === '由')
   if (you?.character) made.push(you.character)
   await go(page, '#/library/objects?q=由')
@@ -3165,7 +3166,7 @@ async function linkedObjects(browser) {
   await page.keyboard.press('Tab')
   await page.keyboard.type('Stretch')
   await page.keyboard.press('Control+Enter')
-  await page.waitForTimeout(900)
+  await page.waitForSelector('.create-dialog', { state: 'detached' })
   const object = async (glyph) => (await objects()).find((o) => o.glyph === glyph)
   const auto = await object('申')
   await go(page, `#/library/objects?open=${auto.id}`)
@@ -7383,7 +7384,32 @@ async function leavingRound(browser) {
       start: (p) => p.getByRole('button', { name: 'Edit spots' }).click(),
       input: (p) => p.getByLabel('Name of the spot for tone 1'),
     },
+    {
+      name: 'Settings',
+      at: '#/settings',
+      phone: '#/settings?section=review',
+      ahead: '#/levels',
+      input: (p) => p.locator('[data-setting="new_per_day"] input'),
+    },
+    {
+      name: 'a small form of Needs attention',
+      at: '#/attention',
+      before: (p) =>
+        p.route('**/api/needs-attention', (r) =>
+          r.fulfill({
+            json: {
+              total: 1,
+              characters: [{ id: 1, key: '好', name: null, level: 1, problems: ['No keyword'], fields: ['keyword'], values: {}, spot: null }],
+              guests: [],
+              places: [],
+              objects: [],
+            },
+          }),
+        ),
+      input: (p) => field(p, 'Keyword'),
+    },
   ]
+  const perDay = (await get('/api/settings')).settings.new_per_day
   const palette = async (page, text) => {
     await page.keyboard.press('Control+k')
     await page.waitForSelector('.command')
@@ -7395,7 +7421,7 @@ async function leavingRound(browser) {
     await settled(page)
     await page.keyboard.press('Enter')
   }
-  const ways = (phone) => [
+  const ways = (phone, ahead) => [
     {
       name: phone ? 'the bottom bar' : 'a sidebar link',
       to: phone ? '#/levels' : '#/library/objects',
@@ -7424,7 +7450,7 @@ async function leavingRound(browser) {
       },
     },
     { name: 'Back', to: '#/library/guests', take: (p) => p.evaluate(() => history.back()) },
-    { name: 'Forward', to: '#/settings', take: (p) => p.evaluate(() => history.forward()) },
+    { name: 'Forward', to: ahead, take: (p) => p.evaluate(() => history.forward()) },
   ]
   const hashIs = (page, h) => page.waitForFunction((x) => location.hash === x, h, { timeout: 5000 })
   for (const [where, size, extra] of [
@@ -7433,15 +7459,18 @@ async function leavingRound(browser) {
   ]) {
     for (const f of forms) {
       const wrong = [],
+        ahead = f.ahead ?? '#/settings',
+        at = (extra && f.phone) || f.at,
         { context, page } = await newPage(browser, size, extra)
+      await f.before?.(page)
       const box = page.locator('.modal:not(.is-leaving)', { hasText: 'Discard changes?' })
-      /** The form with something typed, Guests behind it and Settings ahead. */
+      /** The form with something typed, Guests behind it and another page ahead. */
       const typed = async () => {
         await go(page, '#/library/guests')
-        await go(page, f.at)
-        await go(page, '#/settings')
+        await go(page, at)
+        await go(page, ahead)
         await page.evaluate(() => history.back())
-        await hashIs(page, f.at)
+        await hashIs(page, at)
         await settled(page)
         await f.start?.(page)
         const input = f.input(page)
@@ -7454,7 +7483,7 @@ async function leavingRound(browser) {
         input.evaluate((e) =>
           [location.hash, e.value, document.activeElement === e || document.activeElement === document.body, history.length, history.state?.key].join(),
         )
-      for (const way of ways(where === 'a phone')) {
+      for (const way of ways(where === 'a phone', ahead)) {
         try {
           const input = await typed()
           if (way.out) await page.locator(H1).first().click()
@@ -7514,8 +7543,34 @@ async function leavingRound(browser) {
     (await get(`/api/content/characters/${character.id}`)).notes === character.notes,
     (await get(`/api/content/words/${word.id}`)).meaning === word.meaning,
     (await get('/api/content/characters')).length === CHARS.length,
+    (await get('/api/settings')).settings.new_per_day === perDay,
   ]
   step('nothing of it was saved', same.every(Boolean), same.join())
+
+  // New category in the widest font: its question breaks, its two buttons stay on one line at the right edge
+  const font = (await get('/api/settings')).settings.ui_font,
+    feet = []
+  await put('/api/settings', { ui_font: 'inter' })
+  for (const width of [1300, 360]) {
+    const { context, page } = await newPage(browser, { width, height: 900 })
+    await go(page, width < 760 ? '#/settings?section=categories' : '#/settings')
+    await page.locator('[data-setting="guest-categories"]').click()
+    await page.locator('.category-form input').fill('Choir')
+    await page.keyboard.press('Escape')
+    await page.locator('.modal-confirm .modal-foot [role="alert"]').waitFor()
+    await settled(page)
+    feet.push(
+      await page.evaluate(() => {
+        const foot = document.querySelector('.modal-confirm .modal-foot'),
+          r = (e) => e.getBoundingClientRect()
+        const [keep, discard] = [...foot.querySelectorAll('.btn')].map(r)
+        return [keep.top === discard.top, Math.round(r(foot).right - parseFloat(getComputedStyle(foot).paddingRight) - discard.right)]
+      }),
+    )
+    await context.close()
+  }
+  await put('/api/settings', { ui_font: font })
+  step('New category, "Discard this new category?": both buttons on one line at the right edge', feet.join() === 'true,0,true,0', feet.join())
 }
 
 /** A drawn card, Scene (write) and Object: no field, the canvas in the middle and on phones as wide as the card's content; the row over it
@@ -9054,10 +9109,12 @@ async function viewsRound(browser) {
     await context.close()
   }
   {
-    // the answer takes a while
+    // the answer takes a while: until the list was looked at, however long the page took to open
     const { context, page } = await newPage(browser, { width: 1277, height: 658 })
+    let arrive
+    const held = new Promise((r) => (arrive = r))
     await page.route('**/api/hsk/missing?*', async (r) => {
-      await pause(900)
+      await held
       await r.continue()
     })
     await page.goto(`${base}/#/library/characters?hsk=1`, { waitUntil: 'commit' }) // not go(): it waits for that answer
@@ -9065,6 +9122,7 @@ async function viewsRound(browser) {
     await page.getByRole('radio', { name: /^Missing/ }).click()
     await pause(300)
     const wait = await page.evaluate(state)
+    arrive()
     await page.waitForSelector('.miss-tile')
     await pause(400)
     const done = await page.evaluate(state)

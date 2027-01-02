@@ -25,7 +25,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 /** About how many seconds the slow rounds take, to share them out evenly; any other counts as 6. */
 const SECONDS = {
   screenshots: 198,
-  leaving: 120,
+  leaving: 185,
   whatsNewWidths: 20,
   redNumbers: 40,
   days: 109,

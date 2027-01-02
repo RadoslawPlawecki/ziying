@@ -26,7 +26,8 @@ paths:
 ## Leaving with unsaved changes
 
 - Every way out asks, once: links, G keys, the search, a toast's Open, Back and Forward through `setLeaveGuard()` (`App.tsx`), closing the tab in the
-  browser's own words. Forms: `useLeaveForm()`; dialogs: `useDialogGuard()`, asked before the page under them; never `window.confirm`
+  browser's own words. Forms: `useLeaveForm()`; a page that keeps its own keys (Settings on a wide screen, Needs attention): `useLeaveAsk()`, where another
+  setting of the same page is no way out (`stays`); dialogs: `useDialogGuard()`, asked before the page under them; never `window.confirm`
 - Keep editing leaves the address, the text, the focus (`useFocusBefore.ts`) and the history; Discard goes where the user was going. What was filled in by
   itself is no change, a save on its way does not ask. After saving, deleting or discarding no guard stays
 

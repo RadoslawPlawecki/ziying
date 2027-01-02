@@ -16,7 +16,8 @@ import GuestCategories from '../components/GuestCategories'
 import SegmentedControl from '../components/SegmentedControl'
 import Checkbox from '../components/Checkbox'
 import { showToast } from '../components/Toast'
-import { useLeaveForm } from '../components/LeaveForm'
+import { useLeaveAsk, useLeaveForm } from '../components/LeaveForm'
+import { hashOf } from '../entry'
 import { focusSetting } from '../focusSetting'
 import { fillGifs } from '../mediaFill'
 import { MORE } from '../nav'
@@ -49,6 +50,9 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
   const [err, setErr] = useState('')
   const sayFailed = useSayFailed(setErr)
   const [failed, setFailed] = useState<unknown>(null)
+  const [saving, setSaving] = useState<'settings' | 'labels' | null>(null) // on its way: nothing asks about it
+  const [categoryTyped, setCategoryTyped] = useState(false)
+  const labelsNow = useRef(false) // labels are typed and not saved: loading again leaves them
   const load = () =>
     api
       .get<SettingsResponse>('/api/settings')
@@ -57,7 +61,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
         setFailed(null)
         setGeneral(generalOf(d))
         setParams(paramsOf(d))
-        setLabels({ ...d.labels.labels })
+        if (!labelsNow.current) setLabels({ ...d.labels.labels })
       })
       .catch(setFailed)
   const [noRes, setNoRes] = useState<unknown>(null)
@@ -113,7 +117,10 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
 
   // what is typed and not saved yet
   const differs = (a: Record<string, unknown>, b: Record<string, unknown>) => Object.keys(b).some((k) => String(a[k] ?? '') !== String(b[k] ?? ''))
-  const dirty = differs(general, generalOf(data)) || differs(params, paramsOf(data)) || differs(labels, data.labels.labels)
+  const labelsTyped = differs(labels, data.labels.labels)
+  labelsNow.current = labelsTyped
+  const dirty =
+    categoryTyped || (saving !== 'labels' && labelsTyped) || (saving !== 'settings' && (differs(general, generalOf(data)) || differs(params, paramsOf(data))))
 
   const apply = async (patch: Partial<AppSettings>) => {
     setErr('')
@@ -128,6 +135,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
 
   const save = async () => {
     setErr('')
+    setSaving('settings')
     let sent: Partial<AppSettings> = {}
     try {
       const parsed: Record<string, unknown> = {}
@@ -141,14 +149,21 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
       sent = body as Partial<AppSettings>
       const r = await saveSettings(sent)
       showToast({ text: settingsSaved(data.settings, r.settings, L) })
-      load()
+      setData((d) => (d ? { ...d, ...r } : d))
       reload()
+      await load()
     } catch (e) {
       sayFailed(e, (why) => notDone.settings(data.settings, sent, L, why))
+    } finally {
+      setSaving(null)
     }
   }
 
-  const saveLabels = () => apply({ labels_preset: 'custom', labels })
+  const saveLabels = async () => {
+    setSaving('labels')
+    await apply({ labels_preset: 'custom', labels })
+    setSaving(null)
+  }
 
   const rebuild = async () => {
     if (!confirm('Recompute every card from its review history with the current scheduler settings? Ziying makes a backup first.')) return
@@ -174,7 +189,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
 
   return (
     <div className="page narrow">
-      {phone && <SectionBack dirty={dirty} />}
+      {phone ? <SectionBack dirty={dirty} /> : <AskFirst dirty={dirty} at={query} />}
       <h1>{title}</h1>
 
       <div className="settings-sections">
@@ -212,7 +227,7 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
         {show('categories') && (
           <section className="card-block">
             <h2>{L.t('guest')} categories</h2>
-            <GuestCategories />
+            <GuestCategories onUnsaved={setCategoryTyped} />
           </section>
         )}
 
@@ -376,9 +391,18 @@ export default function SettingsPage({ params: query }: { params?: URLSearchPara
   )
 }
 
+const UNSAVED = 'What you changed here is not saved.'
+const pathNow = () => hashOf(window.location.href).split('?')[0]
+
+/** All of Settings on one page: every way out asks. Another setting found by the search is no way out: the page stays. */
+function AskFirst({ dirty, at }: { dirty: boolean; at: unknown }) {
+  const [path] = useState(pathNow)
+  return useLeaveAsk({ dirty, unsaved: UNSAVED, stays: (to) => to.split('?')[0] === path, at }).dialog
+}
+
 /** A phone's section: "‹ More" above its title; leaving with something unsaved asks first. */
 function SectionBack({ dirty }: { dirty: boolean }) {
-  const { back, dialog } = useLeaveForm({ list: MORE, toList: true, dirty, unsaved: 'What you changed here is not saved.' })
+  const { back, dialog } = useLeaveForm({ list: MORE, toList: true, dirty, unsaved: UNSAVED })
   return (
     <>
       {back}

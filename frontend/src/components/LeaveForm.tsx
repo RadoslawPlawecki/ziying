@@ -26,6 +26,110 @@ type Question = { then: () => void } | null
 /** "Discard changes?" and what Discard does, kept by a form that has something else to hold back while it is asked. */
 export const useLeaveQuestion = () => useState<Question>(null)
 
+/** The question alone, for a page that keeps its keys and its way back to itself (Settings on a wide screen, Needs attention); a form uses
+ *  useLeaveForm(). */
+export function useLeaveAsk({
+  dirty,
+  unsaved,
+  busy = false,
+  question: shared,
+  onAsk,
+  stays,
+  at,
+}: {
+  dirty: boolean
+  unsaved: string
+  busy?: boolean
+  question?: ReturnType<typeof useLeaveQuestion>
+  onAsk?: () => void
+  /** an address that leaves this page as it is, with what was typed (another setting of Settings) */
+  stays?: (to: string) => boolean
+  /** changes with the address, which takes the guard away */
+  at?: unknown
+}) {
+  const own = useLeaveQuestion()
+  const [asking, setAsking] = shared ?? own
+  const focus = useFocusBefore('.page')
+  const question = (then: () => void) => {
+    focus.keep()
+    onAsk?.()
+    setAsking({ then })
+  }
+
+  // on its way out for good: the page stays drawn a little longer, but asks nothing any more
+  const released = useRef(false)
+  const unguard = useRef(() => {})
+  const release = () => {
+    released.current = true
+    unguard.current()
+  }
+  const asks = dirty && !busy
+  const guard = useRef(question)
+  guard.current = question
+  const staying = useRef(stays)
+  staying.current = stays
+  useEffect(() => {
+    if (!asks || released.current) return
+    unguard.current = setLeaveGuard((to, go) => {
+      if (staying.current?.(to)) return true
+      guard.current(() => {
+        release()
+        go()
+      })
+      return false
+    })
+    return unguard.current
+  }, [asks, at])
+
+  const ask = (then: () => void) => {
+    if (asks) question(then)
+    else then()
+  }
+
+  // at once: a frame later the focus could leave a field that is being typed in already
+  const keep = () => {
+    flushSync(() => setAsking(null))
+    focus.giveBack()
+  }
+  return {
+    /** leaves, or asks first */ ask,
+    question,
+    release,
+    released: () => released.current,
+    dialog: (
+      <Presence>
+        {asking && (
+          <Modal
+            title="Discard changes?"
+            size="confirm"
+            onClose={keep}
+            footer={
+              <>
+                <span className="spacer" />
+                <button type="button" className="btn" autoFocus onClick={keep}>
+                  Keep editing
+                </button>
+                <button
+                  type="button"
+                  className="btn danger"
+                  onClick={() => {
+                    setAsking(null)
+                    asking.then()
+                  }}
+                >
+                  Discard
+                </button>
+              </>
+            }
+          >
+            <p>{unsaved}</p>
+          </Modal>
+        )}
+      </Presence>
+    ),
+  }
+}
+
 export function useLeaveForm({
   list,
   toList = false,
@@ -71,36 +175,7 @@ export function useLeaveForm({
   const L = useLabels()
   const [entry] = useState(() => readEntry().from)
   const from = toList && entry !== list ? null : entry
-  const own = useLeaveQuestion()
-  const [asking, setAsking] = shared ?? own
-  const focus = useFocusBefore('.page')
-  const question = (then: () => void) => {
-    focus.keep()
-    onAsk?.()
-    setAsking({ then })
-  }
-
-  // on its way out for good: the page stays drawn a little longer, but asks nothing any more
-  const released = useRef(false)
-  const unguard = useRef(() => {})
-  const release = () => {
-    released.current = true
-    unguard.current()
-  }
-  const asks = dirty && !busy
-  const guard = useRef(question)
-  guard.current = question
-  useEffect(() => {
-    if (!asks || released.current) return
-    unguard.current = setLeaveGuard((_to, go) => {
-      guard.current(() => {
-        release()
-        go()
-      })
-      return false
-    })
-    return unguard.current
-  }, [asks])
+  const { ask, question, release, released, dialog } = useLeaveAsk({ dirty, unsaved, busy, question: shared, onAsk })
 
   const stillOpen = useStillOpen()
   const leave = () => {
@@ -108,10 +183,6 @@ export function useLeaveForm({
     release()
     if (from !== null) window.history.back()
     else navigate(list)
-  }
-  const ask = (then: () => void) => {
-    if (asks) question(then)
-    else then()
   }
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
@@ -133,16 +204,11 @@ export function useLeaveForm({
     return () => window.removeEventListener('keydown', on)
   }, [])
 
-  // at once: a frame later the focus could leave a field that is being typed in already
-  const keep = () => {
-    flushSync(() => setAsking(null))
-    focus.giveBack()
-  }
   return {
     leave,
     stillOpen,
     release,
-    released: () => released.current,
+    released,
     go: (then, loses) => {
       const out = () => {
         release()
@@ -156,36 +222,6 @@ export function useLeaveForm({
         {pageName(from ?? list, L.t)}
       </BackLink>
     ),
-    dialog: (
-      <Presence>
-        {asking && (
-          <Modal
-            title="Discard changes?"
-            size="confirm"
-            onClose={keep}
-            footer={
-              <>
-                <span className="spacer" />
-                <button type="button" className="btn" autoFocus onClick={keep}>
-                  Keep editing
-                </button>
-                <button
-                  type="button"
-                  className="btn danger"
-                  onClick={() => {
-                    setAsking(null)
-                    asking.then()
-                  }}
-                >
-                  Discard
-                </button>
-              </>
-            }
-          >
-            <p>{unsaved}</p>
-          </Modal>
-        )}
-      </Presence>
-    ),
+    dialog,
   }
 }

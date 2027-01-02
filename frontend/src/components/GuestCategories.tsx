@@ -1,10 +1,11 @@
 /* Settings, Guest categories: the user's own, none to begin with. A row each: its name (saved on Enter or when the field is
    left, Esc puts the old one back), how many guests it has, and ✕. Deleting one with guests asks first; the guests stay. */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type GuestCategory } from '../api'
 import { plural } from '../format'
 import { useLabels, useSettings } from '../settings'
 import { categoryBack, categoryDeleted, failed, renamed } from '../toastText'
+import { toDialog } from './DialogFrame'
 import Icon from './Icon'
 import { CATEGORY_MAX, Modal, NewCategory } from './Pickers'
 import { Presence } from './Presence'
@@ -21,12 +22,16 @@ interface Deleted extends Answer {
 }
 const say = (e: unknown) => showToast({ kind: 'error', text: failed.other((e as Error).message) })
 
-export default function GuestCategories() {
+/** `onUnsaved`: a name typed here is neither saved nor on its way: leaving the page would lose it. */
+export default function GuestCategories({ onUnsaved }: { onUnsaved?: (on: boolean) => void }) {
   const L = useLabels()
   const { categories, setCategories, reload } = useSettings()
   const [adding, setAdding] = useState(false)
   const [asking, setAsking] = useState<GuestCategory | null>(null)
   const add = useRef<HTMLButtonElement>(null)
+  const [typedIn, setTypedIn] = useState<number[]>([])
+  const unsavedIn = useCallback((id: number, on: boolean) => setTypedIn((ids) => [...ids.filter((x) => x !== id), ...(on ? [id] : [])]), [])
+  useEffect(() => onUnsaved?.(typedIn.length > 0), [onUnsaved, typedIn])
   useEffect(() => {
     reload().catch(() => {})
   }, [reload]) // the counts, since guests were saved
@@ -63,7 +68,7 @@ export default function GuestCategories() {
       {categories.length > 0 && (
         <ul className="category-list">
           {categories.map((c) => (
-            <Row key={c.id} c={c} count={count(c.guests)} onDelete={() => (c.guests ? setAsking(c) : void remove(c))} />
+            <Row key={c.id} c={c} count={count(c.guests)} onUnsaved={unsavedIn} onDelete={() => (c.guests ? setAsking(c) : void remove(c))} />
           ))}
         </ul>
       )}
@@ -117,12 +122,18 @@ export default function GuestCategories() {
   )
 }
 
-function Row({ c, count, onDelete }: { c: GuestCategory; count: string; onDelete: () => void }) {
+function Row({ c, count, onUnsaved, onDelete }: { c: GuestCategory; count: string; onUnsaved: (id: number, on: boolean) => void; onDelete: () => void }) {
   const { setCategories } = useSettings()
   const [name, setName] = useState(c.name)
   const [err, setErr] = useState('')
   const sayFailed = useSayFailed(setErr)
   const busy = useRef(false)
+  const [sending, setSending] = useState(false)
+  const unsaved = name.trim() !== c.name && !sending
+  useEffect(() => {
+    onUnsaved(c.id, unsaved)
+    return () => onUnsaved(c.id, false)
+  }, [c.id, unsaved, onUnsaved])
   useEffect(() => {
     setName(c.name)
     setErr('')
@@ -135,6 +146,7 @@ function Row({ c, count, onDelete }: { c: GuestCategory; count: string; onDelete
       return
     }
     busy.current = true
+    setSending(true)
     try {
       const r = await api.put<Answer>(`/api/guest-categories/${c.id}`, { name })
       const now = r.guest_categories.find((x) => x.id === c.id)?.name ?? name.trim()
@@ -145,6 +157,7 @@ function Row({ c, count, onDelete }: { c: GuestCategory; count: string; onDelete
       sayFailed(e, (why) => failed.rename(c.name, why))
     } finally {
       busy.current = false
+      setSending(false)
     }
   }
   const id = `category-${c.id}`
@@ -161,7 +174,9 @@ function Row({ c, count, onDelete }: { c: GuestCategory; count: string; onDelete
           setName(e.target.value)
           setErr('')
         }}
-        onBlur={() => void save()}
+        onBlur={(e) => {
+          if (!toDialog(e)) void save()
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault()
